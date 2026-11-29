@@ -66,6 +66,12 @@ def test_openapi_alert_list_supports_multi_value_filters():
     assert parameters["status"]["explode"] is True
     assert parameters["severity"]["schema"]["type"] == "array"
     assert parameters["service_id"]["schema"]["type"] == "array"
+    classifications = parameters["classification"]["schema"]["items"]["enum"]
+    result = _json_schema(spec["paths"]["/api/alert-groups"]["get"])
+    outcome = result["properties"]["items"]["items"]["properties"]["classification"]
+    assert outcome["nullable"] is True
+    assert set(classifications) - {"none"} == set(outcome["enum"]) - {None}
+    assert "none" in classifications and None in outcome["enum"]
 
 
 def test_openapi_has_alerts_tag_for_group_lifecycle():

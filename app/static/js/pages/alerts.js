@@ -453,6 +453,7 @@ function buildAlertsStateParams(options) {
     appendTableFilterParams(params, "status", getTableFilterValues("#status-filter"));
     appendTableFilterParams(params, "severity", getTableFilterValues("#severity-filter"));
     appendTableFilterParams(params, "priority", getTableFilterValues("#priority-filter"));
+    appendTableFilterParams(params, "classification", getTableFilterValues("#alerts-classification-filter"));
     appendTableFilterParams(params, "service_id", getTableFilterValues("#alerts-service-filter"));
 
     const search = String($("#alerts-search").val() || "").trim();
@@ -997,6 +998,7 @@ function renderActiveAlertFilters() {
     const statuses = getTableFilterValues("#status-filter");
     const severities = getTableFilterValues("#severity-filter");
     const priorities = getTableFilterValues("#priority-filter");
+    const classifications = getTableFilterValues("#alerts-classification-filter");
     const serviceIds = getTableFilterValues("#alerts-service-filter");
     const involvement = $("#alerts-involvement-filter").val();
     const shelvedOnly = $("#shelved-only-filter").is(":checked");
@@ -1038,6 +1040,12 @@ function renderActiveAlertFilters() {
         });
     }
 
+    if (classifications.length) {
+        chips.push({
+            label: i18n.t("alert_details.review.title"),
+            value: classifications.map(value => i18n.t("alert_details.review." + value)).join(", ")
+        });
+    }
     if (serviceIds.length) {
         chips.push({
             label: i18n.t("alerts.filters.service"),
@@ -1183,6 +1191,9 @@ function renderAlertPageRow(alert) {
         $("<td>")
             .addClass("alert-title-cell")
             .append($("<div>").addClass("table-title").text(alert.title || "-"))
+            .append(alert.classification
+                ? alertClassificationBadge(alert.classification, i18n.t("alert_details.review." + alert.classification))
+                : null)
             .append(
                 $("<div>").addClass("table-subtitle").text(buildAlertSubtitle(alert))
             )
@@ -3146,6 +3157,7 @@ function applyAlertsQueryParams() {
         "#priority-filter",
         getTableFilterParamValues(params, "priority", ["priorities"])
     );
+    setTableFilterValues("#alerts-classification-filter", getTableFilterParamValues(params, "classification"));
 
     setTableFilterValues(
         "#alerts-service-filter",
@@ -3179,11 +3191,11 @@ $(document).on("click", "#reload-alerts", function () {
 $(document)
     .off(
         "change.tableFilters",
-        "#status-filter, #severity-filter, #priority-filter, #alerts-service-filter, #alerts-involvement-filter, #shelved-only-filter"
+        "#status-filter, #severity-filter, #priority-filter, #alerts-classification-filter, #alerts-service-filter, #alerts-involvement-filter, #shelved-only-filter"
     )
     .on(
         "change.tableFilters",
-        "#status-filter, #severity-filter, #priority-filter, #alerts-service-filter, #alerts-involvement-filter, #shelved-only-filter",
+        "#status-filter, #severity-filter, #priority-filter, #alerts-classification-filter, #alerts-service-filter, #alerts-involvement-filter, #shelved-only-filter",
         function () {
             if (
                 typeof isTableFilterSilent === "function"

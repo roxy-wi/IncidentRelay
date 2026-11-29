@@ -62,6 +62,47 @@ def test_optional_review_records_author_time_and_history(client, admin_user, adm
     ]
 
 
+def test_inbox_classification_filters_before_pagination_and_respects_team_access(client):
+    team = create_team(create_group())
+    user = create_user(group=team.group, group_role="viewer")
+    add_user_to_team(team, user, "viewer")
+    auth = headers(user)
+    new, reviewed, cleared, known = [signal(team) for _ in range(4)]
+    foreign = signal(create_team(create_group()))
+    AlertGroupReview.create(group=reviewed, classification="false_positive", note="Review note")
+    AlertGroupReview.create(group=cleared, classification=None, version=2)
+    AlertGroupReview.create(group=known, classification="known_issue")
+    AlertGroupReview.create(group=foreign, classification="false_positive")
+    known.status = "resolved"
+    known.save()
+
+    def inbox(query=""):
+        response = client.get("/api/alert-groups?sort=id&order=asc" + query, headers=auth)
+        assert response.status_code == 200, response.get_json()
+        return response.get_json()
+
+    def outcomes(page):
+        return [(item["id"], item["classification"]) for item in page["items"]]
+
+    assert outcomes(inbox()) == [
+        (new.id, None), (reviewed.id, "false_positive"), (cleared.id, None), (known.id, "known_issue"),
+    ]
+    assert outcomes(inbox("&classification=none")) == [(new.id, None), (cleared.id, None)]
+    both = inbox("&classification=known_issue,false_positive")
+    assert outcomes(both) == [(reviewed.id, "false_positive"), (known.id, "known_issue")]
+    assert both["summary"]["resolved"] == 1
+    assert outcomes(inbox("&classification=known_issue,false_positive&status=resolved")) == [
+        (known.id, "known_issue"),
+    ]
+    page = inbox("&classification=none&classification=false_positive&page=2&page_size=1")
+    assert outcomes(page) == [(reviewed.id, "false_positive")]
+    assert page["pagination"]["total_items"] == page["summary"]["total"] == 3
+    assert page["pagination"]["total_pages"] == 3
+    assert "review" not in page["items"][0]
+    assert "Review note" not in str(page["items"][0])
+    assert client.get("/api/alert-groups?classification=unknown", headers=auth).status_code == 400
+
+
 def test_duplicate_requires_a_readable_canonical_target(client, admin_headers):
     own, other = create_team(create_group()), create_team(create_group())
     a, b = signal(own), signal(other)

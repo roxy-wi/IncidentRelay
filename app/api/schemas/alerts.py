@@ -6,6 +6,7 @@ from pydantic import AwareDatetime, Field, StringConstraints, field_validator, m
 
 from app.api.schemas.base import ApiModel
 from app.modules.db.alert_search import parse_label_search
+from app.modules.db.query_filters import normalize_filter_values
 
 
 AlertClassification = Literal[
@@ -130,6 +131,7 @@ class AlertListQuerySchema(ApiModel):
     source: list[str] = Field(default_factory=list)
     severity: list[str] = Field(default_factory=list)
     priority: list[str] = Field(default_factory=list)
+    classification: list[AlertClassification | Literal["none"]] = Field(default_factory=list)
     service_id: list[int] = Field(default_factory=list)
     service_slug: str | None = Field(default=None, min_length=1, max_length=120)
     service_status: str | None = Field(default=None, min_length=1, max_length=120)
@@ -146,6 +148,12 @@ class AlertListQuerySchema(ApiModel):
     )
     order: str = Field(default="desc", pattern=r"^(asc|desc)$")
     include_merged: bool = False
+
+    @field_validator("classification", mode="before")
+    @classmethod
+    def normalize_classifications(cls, value: Any) -> list[str]:
+        """Accept repeated or comma-separated outcomes, like the other inbox filters."""
+        return normalize_filter_values(value)
 
     @field_validator("search")
     @classmethod

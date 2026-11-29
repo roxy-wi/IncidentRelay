@@ -193,6 +193,7 @@ def list_alerts():
         source=payload.source,
         severity=payload.severity,
         priority=payload.priority,
+        classification=payload.classification,
         service_id=payload.service_id,
         service_slug=payload.service_slug,
         service_status=payload.service_status,
@@ -209,14 +210,14 @@ def list_alerts():
         include_merged=payload.include_merged,
     )
 
+    items = []
+    for group in page["items"]:
+        item = serialize_alert_group(group, current_user=current_user)
+        review = getattr(group, "list_review", None)
+        item["classification"] = review.classification if review else None
+        items.append(item)
     return jsonify({
-        "items": [
-            serialize_alert_group(
-                group,
-                current_user=current_user,
-            )
-            for group in page["items"]
-        ],
+        "items": items,
         "pagination": page["pagination"],
         "summary": page["summary"],
         "sort": page["sort"],

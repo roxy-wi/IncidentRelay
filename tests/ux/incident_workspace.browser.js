@@ -179,6 +179,12 @@ async function main() {
         ]);
         assert.equal(classified.status(), 200, await classified.text());
         await waitForText("#alert-review [data-review-summary]", "Ложное срабатывание");
+        const inboxRow = page.locator("#alerts-table tr").filter({
+            has: page.getByRole("link", {name: "#" + fixture.groupId, exact: true, includeHidden: true}),
+        });
+        const inboxBadge = inboxRow.locator(".alert-title-cell .ui-status-badge-orange");
+        await inboxBadge.waitFor({state: "attached"});
+        assert.equal(await inboxBadge.textContent(), "Ложное срабатывание");
         await page.setViewportSize(desktop);
         await context.addCookies([{name: "incidentrelay_locale", value: "en", url: fixture.baseUrl}]);
         await page.reload();
@@ -186,6 +192,7 @@ async function main() {
         await review.locator("[data-review-edit]").click();
         await review.locator("[data-review-clear]").click();
         await waitForText("#alert-review [data-review-summary]", "Unclassified");
+        await inboxBadge.waitFor({state: "detached"});
         await review.locator("[data-review-edit]").click();
         const reviewUrl = "/api/alert-groups/" + fixture.groupId + "/classification";
         const savedReview = await (await context.request.get(reviewUrl)).json();

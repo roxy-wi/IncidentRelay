@@ -1,3 +1,7 @@
+.alerts-table-card .table-toolbar {
+    flex-wrap: wrap;
+}
+
 .alerts-table .alert-title-cell {
     min-width: 360px;
 }

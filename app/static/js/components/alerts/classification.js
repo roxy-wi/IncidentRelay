@@ -150,8 +150,12 @@ function renderAlertReview(alert, modal) {
                     .text(t("reload")).on("click", reload));
             }
         };
-        if (clear) apiDelete(url + "?version=" + review.version, reload, failed);
-        else apiPut(url, data, reload, failed);
+        const saved = () => {
+            reload();
+            loadAlerts();
+        };
+        if (clear) apiDelete(url + "?version=" + review.version, saved, failed);
+        else apiPut(url, data, saved, failed);
     }
     form.find("button").add(edit).prop("disabled", false);
     form.off("submit").on("submit", event => { event.preventDefault(); submit(false); });

@@ -72,6 +72,11 @@ Read `GET /api/alert-groups/{id}/classification` for the current assessment and 
 Use `DELETE /api/alert-groups/{id}/classification?version=N` to clear it. A conflicting edit
 returns 409. The technical timeline and audit record each change.
 
+The Alerts list shows the outcome next to the group title. Use the **Classification** filter
+to select one or more outcomes. **Unclassified** includes groups whose assessment was cleared.
+The API applies the same filter before pagination, for example
+`GET /api/alert-groups?classification=false_positive&classification=none`.
+
 The 2.6 migration creates the `alert_group_review` table. Existing groups start unclassified.
 Downgrade of this migration is supported while the table is empty.
 

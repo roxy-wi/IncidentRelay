@@ -734,12 +734,14 @@ def alert_group_schema(include_details=False):
 def alert_list_schema():
     """Build list alert groups response schema."""
 
+    item = alert_group_schema()
+    item["properties"]["classification"] = review_schema()["properties"]["classification"]
     return {
         "type": "object",
         "properties": {
             "items": {
                 "type": "array",
-                "items": alert_group_schema(),
+                "items": item,
             },
             "pagination": {
                 "type": "object",
@@ -1187,6 +1189,11 @@ def paths():
                         "status",
                         "Filter by one or more group statuses.",
                         status_schema,
+                    ),
+                    query_array_param(
+                        "classification",
+                        "Match any selected classification. Use none for groups with no current assessment.",
+                        {"type": "string", "enum": [*get_args(AlertClassification), "none"]},
                     ),
                     query_array_param(
                         "severity",
