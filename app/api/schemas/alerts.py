@@ -131,7 +131,7 @@ class AlertListQuerySchema(ApiModel):
     source: list[str] = Field(default_factory=list)
     severity: list[str] = Field(default_factory=list)
     priority: list[str] = Field(default_factory=list)
-    classification: list[AlertClassification | Literal["none"]] = Field(default_factory=list)
+    classification: list[AlertClassification | Literal["none", "review_required"]] = Field(default_factory=list)
     service_id: list[int] = Field(default_factory=list)
     service_slug: str | None = Field(default=None, min_length=1, max_length=120)
     service_status: str | None = Field(default=None, min_length=1, max_length=120)

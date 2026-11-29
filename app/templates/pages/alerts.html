@@ -117,6 +117,7 @@
             <select id="alerts-classification-filter" multiple data-table-multi-select
                     data-placeholder="{{ _('alert_details.review.title') }}" aria-label="{{ _('alert_details.review.title') }}">
                 <option value="none">{{ _('alert_details.review.none') }}</option>
+                <option value="review_required">{{ _('alert_details.review.review_required') }}</option>
                 {% for outcome in alert_classifications %}
                     <option value="{{ outcome }}">{{ _('alert_details.review.' ~ outcome) }}</option>
                 {% endfor %}

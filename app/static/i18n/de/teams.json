@@ -1,4 +1,8 @@
 {
+  "teams.form.classification_policy": "Alert-Klassifizierung",
+  "teams.form.classification_off": "Aus",
+  "teams.form.classification_optional": "Optional",
+  "teams.form.classification_required": "Vor manuellem Auflösen erforderlich",
   "teams.summary.teams": "Teams",
   "teams.summary.teams_hint": "Aktueller Geltungsbereich",
   "teams.summary.active": "Aktiv",

@@ -32,9 +32,12 @@ function renderAlertReview(alert, modal) {
     if (!alert?.review) return;
 
     const review = alert.review;
+    if (review.classification_policy === "off" && !review.classification) return;
     const url = "/api/alert-groups/" + alert.id + "/classification";
     const result = section.removeClass("is-hidden").find("[data-review-summary]").empty()
-        .append(alertClassificationBadge(review.classification, t(review.classification || "none")));
+        .append(review.review_required
+            ? uiStatusBadge(t("review_required"), "warning")
+            : alertClassificationBadge(review.classification, t(review.classification || "none")));
     if (review.classified_by) {
         result.append(UserAppearance.label({
             id: review.classified_by_id, username: review.classified_by, color: review.classified_by_color,

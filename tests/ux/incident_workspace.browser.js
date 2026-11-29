@@ -227,7 +227,9 @@ async function main() {
         await review.locator("[data-review-clear]").click();
         await waitForText("#alert-review [data-review-summary]", "Unclassified");
         await inboxBadge.waitFor({state: "detached"});
-        await review.locator("[data-review-edit]").click();
+        await page.locator("#modal-alert-resolve").click();
+        await waitForText("#alert-review [data-review-error]", "Classify this alert group, then resolve it.");
+        assert.equal(await review.locator("[data-review-edit]").getAttribute("aria-expanded"), "true");
         const reviewUrl = "/api/alert-groups/" + fixture.groupId + "/classification";
         const savedReview = await (await context.request.get(reviewUrl)).json();
         await context.request.put(reviewUrl, {data: {classification: "other", version: savedReview.version}});

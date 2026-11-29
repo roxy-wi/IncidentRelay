@@ -1,4 +1,7 @@
 {
+  "alert_details.review.disabled": "Классификация отключена для этой команды.",
+  "alert_details.review.review_required": "Требует проверки",
+  "alert_details.review.before_resolve": "Выберите и сохраните классификацию группы алертов, затем закройте её.",
   "alert_details.events.classification_set": "Классификация назначена",
   "alert_details.events.classification_changed": "Классификация изменена",
   "alert_details.events.classification_cleared": "Классификация снята",

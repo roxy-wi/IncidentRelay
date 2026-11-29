@@ -1,4 +1,7 @@
 {
+  "alert_details.review.disabled": "La clasificación está desactivada para este equipo.",
+  "alert_details.review.review_required": "Requiere revisión",
+  "alert_details.review.before_resolve": "Guarde la clasificación del grupo de alertas y luego resuélvalo.",
   "alert_details.events.classification_set": "Clasificación asignada",
   "alert_details.events.classification_changed": "Clasificación modificada",
   "alert_details.events.classification_cleared": "Clasificación eliminada",

@@ -46,6 +46,8 @@ def test_alert_filter_preferences():
 def test_dashboard_filters_browser(app, db):
     group = create_group()
     team = create_team(group, name="Platform")
+    team.classification_policy = "required_before_manual_close"
+    team.save()
     other_team = create_team(group, name="Network")
     other_group = create_group()
     foreign_team = create_team(other_group, name="Other group team")

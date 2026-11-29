@@ -1,4 +1,8 @@
 {
+  "teams.form.classification_policy": "Классификация алертов",
+  "teams.form.classification_off": "Выключена",
+  "teams.form.classification_optional": "Необязательна",
+  "teams.form.classification_required": "Обязательна перед ручным закрытием",
   "teams.summary.teams": "Команды",
   "teams.summary.teams_hint": "В текущей области доступа",
   "teams.summary.active": "Активные",

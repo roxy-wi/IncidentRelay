@@ -1,4 +1,8 @@
 {
+  "teams.form.classification_policy": "Classification des alertes",
+  "teams.form.classification_off": "Désactivée",
+  "teams.form.classification_optional": "Facultative",
+  "teams.form.classification_required": "Obligatoire avant la résolution manuelle",
   "teams.summary.teams": "Équipes",
   "teams.summary.teams_hint": "Portée actuelle",
   "teams.summary.active": "Actives",

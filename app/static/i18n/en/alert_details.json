@@ -1,4 +1,7 @@
 {
+  "alert_details.review.disabled": "Classification is disabled for this team.",
+  "alert_details.review.review_required": "Needs review",
+  "alert_details.review.before_resolve": "Classify this alert group, then resolve it.",
   "alert_details.events.classification_set": "Classification set",
   "alert_details.events.classification_changed": "Classification changed",
   "alert_details.events.classification_cleared": "Classification cleared",

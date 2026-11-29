@@ -143,6 +143,7 @@ class Team(SoftDeleteModel):
     description = TextField(null=True)
     escalation_enabled = BooleanField(default=True)
     escalation_after_reminders = IntegerField(default=2)
+    classification_policy = CharField(max_length=32, default="optional", constraints=[SQL("DEFAULT 'optional'")])
     active = BooleanField(default=True)
     created_at = DateTimeField(default=utc_now)
 

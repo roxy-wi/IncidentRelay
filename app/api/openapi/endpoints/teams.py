@@ -1,3 +1,5 @@
+from typing import get_args
+
 from app.api.schemas.limits import (
     DESCRIPTION_MAX_LENGTH,
     NAME_MAX_LENGTH,
@@ -7,6 +9,7 @@ from app.api.schemas.limits import (
     SLUG_MIN_LENGTH,
 )
 from app.api.schemas.roles import TEAM_ROLE_VALUES, TEAM_VIEWER_ROLE
+from app.api.schemas.teams import ClassificationPolicy
 from app.api.openapi.common import (
     catalog_list_schema, catalog_page_parameters, json_body, path_param, query_param, response,
 )
@@ -40,6 +43,10 @@ TEAM_SCHEMA = {
         "name": {"type": "string", "minLength": NAME_MIN_LENGTH, "maxLength": NAME_MAX_LENGTH, "description": "Human-readable team name.", "example": "Infrastructure"},
         "description": {"type": "string", "nullable": True, "maxLength": DESCRIPTION_MAX_LENGTH, "description": "Optional team description.", "example": "Infrastructure administrators"},
         "escalation_enabled": {"type": "boolean", "description": "Enable escalation to the next rotation member after repeated reminders.", "default": True},
+        "classification_policy": {
+            "type": "string", "enum": list(get_args(ClassificationPolicy)), "default": "optional",
+            "description": "AlertGroup review mode. Omit on update to preserve the current policy.",
+        },
         "escalation_after_reminders": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Number of reminders before the alert is escalated.", "example": 2},
         "active": {"type": "boolean", "description": "Whether the team is active. Use false to disable the team without deleting it.", "default": True},
     },

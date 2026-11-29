@@ -9,6 +9,21 @@ from app.views import teams_view
 from tests.factories import add_user_to_team, create_group, create_team, create_user, unique
 
 
+def test_team_classification_policy_preserved_for_older_clients(client, admin_headers):
+    group = create_group()
+    fields = {"group_id": group.id, "name": "Review team", "slug": "review-team"}
+    created = client.post("/api/teams", json=fields, headers=admin_headers)
+    assert created.status_code == 201
+    assert created.json["classification_policy"] == "optional"
+    target = f"/api/teams/{created.json['id']}"
+    for policy in ("required_before_manual_close", "off"):
+        updated = client.put(target, json={**fields, "classification_policy": policy}, headers=admin_headers)
+        assert updated.status_code == 200 and updated.json["classification_policy"] == policy
+        assert client.put(target, json=fields, headers=admin_headers).json["classification_policy"] == policy
+    assert client.put(target, json={**fields, "classification_policy": "unknown"}, headers=admin_headers).status_code == 400
+    assert client.get(target, headers=admin_headers).json["classification_policy"] == "off"
+
+
 def test_add_team_user_respects_active_checkbox(client, admin_headers):
     group = create_group()
     team = create_team(group=group)

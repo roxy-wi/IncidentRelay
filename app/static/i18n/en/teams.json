@@ -1,4 +1,8 @@
 {
+  "teams.form.classification_policy": "Alert classification",
+  "teams.form.classification_off": "Off",
+  "teams.form.classification_optional": "Optional",
+  "teams.form.classification_required": "Required before manual resolution",
   "teams.summary.teams": "Teams",
   "teams.summary.teams_hint": "Current scope",
   "teams.summary.active": "Active",

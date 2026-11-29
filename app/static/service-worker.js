@@ -133,6 +133,7 @@ const IR_SW_MESSAGES = {
         alert: "Alert",
         action_failed: "Action failed: {error}",
         unknown_error: "unknown error",
+        classification_required: "Open the alert group in IncidentRelay and classify it before resolving it.",
         network_error: "network error",
         acknowledged: "{alert} acknowledged",
         resolved: "{alert} resolved",
@@ -147,6 +148,7 @@ const IR_SW_MESSAGES = {
         alert: "Алерт",
         action_failed: "Не удалось выполнить действие: {error}",
         unknown_error: "неизвестная ошибка",
+        classification_required: "Откройте группу алертов в IncidentRelay и сохраните классификацию перед закрытием.",
         network_error: "ошибка сети",
         acknowledged: "{alert} подтверждён",
         resolved: "{alert} закрыт",
@@ -161,6 +163,7 @@ const IR_SW_MESSAGES = {
         alert: "Alarm",
         action_failed: "Aktion fehlgeschlagen: {error}",
         unknown_error: "unbekannter Fehler",
+        classification_required: "Öffnen Sie die Alarmgruppe in IncidentRelay und klassifizieren Sie sie vor dem Schließen.",
         network_error: "Netzwerkfehler",
         acknowledged: "{alert} bestätigt",
         resolved: "{alert} gelöst",
@@ -175,6 +178,7 @@ const IR_SW_MESSAGES = {
         alert: "Alerte",
         action_failed: "Échec de l’action : {error}",
         unknown_error: "erreur inconnue",
+        classification_required: "Ouvrez le groupe d’alertes dans IncidentRelay et classez-le avant de le résoudre.",
         network_error: "erreur réseau",
         acknowledged: "{alert} acquittée",
         resolved: "{alert} résolue",
@@ -189,6 +193,7 @@ const IR_SW_MESSAGES = {
         alert: "Alerta",
         action_failed: "La acción falló: {error}",
         unknown_error: "error desconocido",
+        classification_required: "Abra el grupo de alertas en IncidentRelay y clasifíquelo antes de resolverlo.",
         network_error: "error de red",
         acknowledged: "{alert} reconocida",
         resolved: "{alert} resuelta",
@@ -203,6 +208,7 @@ const IR_SW_MESSAGES = {
         alert: "告警",
         action_failed: "操作失败：{error}",
         unknown_error: "未知错误",
+        classification_required: "请在 IncidentRelay 中打开告警组并进行分类，然后再解决。",
         network_error: "网络错误",
         acknowledged: "已确认 {alert}",
         resolved: "已解决 {alert}",
@@ -566,17 +572,11 @@ self.addEventListener("notificationclick", function (event) {
             });
 
             if (!response.ok || result.ok === false) {
+                const error = result.error === "classification_required"
+                    ? incidentRelaySwText(locale, "classification_required")
+                    : result.error || incidentRelaySwText(locale, "unknown_error");
                 return self.registration.showNotification("IncidentRelay", {
-                    body: incidentRelaySwText(
-                        locale,
-                        "action_failed",
-                        {
-                            error: (
-                                result.error
-                                || incidentRelaySwText(locale, "unknown_error")
-                            )
-                        }
-                    ),
+                    body: incidentRelaySwText(locale, "action_failed", {error}),
                     tag: `incidentrelay-action-error-${Date.now()}`,
                     data: {url, locale}
                 });

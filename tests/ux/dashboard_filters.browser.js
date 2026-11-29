@@ -59,6 +59,9 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await page.locator('.menu-link[data-page][href="' + pathname + '"]').click();
     }
     try {
+        await page.goto(`/alerts?team=${f.team}&classification=review_required`);
+        await alertsRows([f.resolved]);
+        await page.locator("#alerts-table .alert-title-cell").getByText("Needs review", {exact: true}).waitFor();
         await page.goto(`/alerts?team=${f.team}&status=firing&classification=none`);
         await alertsRows([f.responder, f.stakeholder, f.unrelated]);
         const control = page.locator("#alerts-classification-filter + .ts-wrapper .ts-control");

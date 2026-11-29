@@ -585,6 +585,7 @@ function collectTeamPayload() {
         name: String($("#team-name").val() || "").trim(),
         description: String($("#team-description").val() || "").trim(),
         escalation_enabled: $("#team-escalation-enabled").is(":checked"),
+        classification_policy: $("#team-classification-policy").val(),
         escalation_after_reminders: Number($("#team-escalation-after").val()),
         active: $("#team-active").is(":checked"),
     };
@@ -640,6 +641,7 @@ function editTeam(id) {
     $("#team-slug").val(team.slug);
     $("#team-name").val(team.name);
     $("#team-description").val(team.description || "");
+    $("#team-classification-policy").val(team.classification_policy || "optional");
     $("#team-escalation-enabled").prop("checked", !!team.escalation_enabled);
     $("#team-escalation-after").val(team.escalation_after_reminders || 0);
     $("#team-active").prop("checked", !!team.active);
@@ -666,6 +668,7 @@ function resetTeamForm() {
     $("#team-slug").val("");
     $("#team-name").val("");
     $("#team-description").val("");
+    $("#team-classification-policy").val("optional");
     $("#team-escalation-enabled").prop("checked", true);
     $("#team-escalation-after").val(2);
     $("#team-active").prop("checked", true);

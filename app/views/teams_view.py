@@ -103,6 +103,7 @@ def create_team():
             name=payload.name,
             description=payload.description,
             escalation_enabled=payload.escalation_enabled,
+            classification_policy=payload.classification_policy,
             escalation_after_reminders=payload.escalation_after_reminders,
             active=payload.active,
         )
@@ -156,7 +157,7 @@ def update_team(team_id):
             return group_error
 
     try:
-        team = team_management.update_team(team_id, {
+        changes = {
             "group": payload.group_id,
             "slug": payload.slug,
             "name": payload.name,
@@ -164,7 +165,10 @@ def update_team(team_id):
             "escalation_enabled": payload.escalation_enabled,
             "escalation_after_reminders": payload.escalation_after_reminders,
             "active": payload.active,
-        })
+        }
+        if "classification_policy" in payload.model_fields_set:
+            changes["classification_policy"] = payload.classification_policy
+        team = team_management.update_team(team_id, changes)
     except IntegrityError as exc:
         error_text = str(exc).lower()
 
@@ -183,7 +187,7 @@ def update_team(team_id):
         object_id=team.id,
         group_id=team.group_id,
         team_id=team.id,
-        data=payload.model_dump(),
+        data={**payload.model_dump(), "classification_policy": team.classification_policy},
     )
     return jsonify(serialize_team(team, current_user=request.current_user))
 

@@ -27,6 +27,7 @@ from app.services.serializers.alerts import serialize_alert_processing_result
 from app.settings import Config
 from app.modules.db import channels_repo, users_repo, alerts_repo, routes_repo
 from app.services.alerts.actions import acknowledge_alert, resolve_alert
+from app.services.alerts.review_policy import ClassificationRequired
 from app.services.alerts.shelving import shelve_alert_group, unshelve_alert_group
 from app.services.alerts.lifecycle import upsert_alert
 from app.services.authorization import require_intake_route
@@ -613,7 +614,7 @@ def _process_pagerduty_events_v2(alert_data):
         if action == "acknowledge":
             acknowledge_alert(group_id, source="integration", intake_route=intake_route)
         elif action == "resolve":
-            resolve_alert(group_id, source="integration", intake_route=intake_route)
+            resolve_alert(group_id, source="integration", intake_route=intake_route, source_driven=True)
 
     logging.getLogger("oncall.alerts").info(
         "PagerDuty Events API v2 lifecycle event processed",
@@ -889,7 +890,10 @@ def mattermost_action():
         alert = acknowledge_alert(int(alert_id), user_id=user.id, source="mattermost")
         text = f"Alert #{alert.id} acknowledged"
     elif action == "resolve":
-        alert = resolve_alert(int(alert_id), user_id=user.id, source="mattermost")
+        try:
+            alert = resolve_alert(int(alert_id), user_id=user.id, source="mattermost")
+        except ClassificationRequired as exc:
+            return jsonify({"ephemeral_text": str(exc)})
         text = f"Alert #{alert.id} resolved"
     elif action == "shelve":
         alert, _ = shelve_alert_group(
@@ -1035,7 +1039,7 @@ def _process_voice_rule_callback_event(delivery, event):
         and group.team_id
         and can_respond_team(user, group.team_id)
     )
-    action_rejected = bool(action and not authorized)
+    rejection_reason = "access_denied" if action and not authorized else None
 
     alerts_repo.create_alert_event(
         group_id=group.id,
@@ -1044,7 +1048,7 @@ def _process_voice_rule_callback_event(delivery, event):
         user_id=user.id if user else None,
     )
 
-    if action_rejected:
+    if rejection_reason:
         logging.getLogger("oncall.alerts").warning(
             "unauthorized voice callback action skipped",
             extra={"extra": {
@@ -1058,15 +1062,19 @@ def _process_voice_rule_callback_event(delivery, event):
     elif action == "acknowledge":
         acknowledge_alert(group.id, user_id=user.id, source="voice")
     elif action == "resolve":
-        resolve_alert(group.id, user_id=user.id, source="voice")
+        try:
+            resolve_alert(group.id, user_id=user.id, source="voice")
+        except ClassificationRequired:
+            rejection_reason = "classification_required"
 
     return {
         "call_id": event.call_id,
         "event_type": event.event_type,
         "status": event.status,
         "digit": event.digit,
-        "action": None if action_rejected else action,
-        "action_rejected": action_rejected,
+        "action": None if rejection_reason else action,
+        "action_rejected": rejection_reason is not None,
+        "rejection_reason": rejection_reason,
         "alert_group_id": group.id,
         "delivery_id": delivery.id,
     }

@@ -176,9 +176,15 @@ def build_alert_groups_query(
 ):
     """Build the base alert groups query with filters."""
 
+    review_required = (
+        (Team.classification_policy == "required_before_manual_close")
+        & (AlertGroup.status == "resolved")
+        & AlertGroupReview.classification.is_null()
+    )
     query = (
         AlertGroup
-        .select(AlertGroup, Team, AlertRoute, Rotation, User, AlertGroupReview.classification)
+        .select(AlertGroup, Team, AlertRoute, Rotation, User, AlertGroupReview.classification,
+                review_required.alias("review_required"))
         .join(Team, JOIN.LEFT_OUTER)
         .switch(AlertGroup)
         .join(AlertRoute, JOIN.LEFT_OUTER)
@@ -210,6 +216,8 @@ def build_alert_groups_query(
         matches = AlertGroupReview.classification.in_(outcomes)
         if "none" in outcomes:
             matches |= AlertGroupReview.classification.is_null()
+        if "review_required" in outcomes:
+            matches |= review_required
         query = query.where(matches)
 
     if involvement:

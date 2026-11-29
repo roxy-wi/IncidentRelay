@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify, request
 
 from app.notifiers.browser_push import service as browser_push
+from app.services.alerts.review_policy import ClassificationRequired
 from app.services.audit import write_audit
 from app.services.validation import make_error_response, safe_exception_response
 
@@ -87,10 +88,10 @@ def run_push_action():
     """Execute ACK/Resolve from notification action token."""
     payload = request.json or {}
 
-    result = browser_push.execute_push_action(
-        token=payload.get("token"),
-        action=payload.get("action"),
-    )
+    try:
+        result = browser_push.execute_push_action(token=payload.get("token"), action=payload.get("action"))
+    except ClassificationRequired as exc:
+        return jsonify({"ok": False, "error": "classification_required", "message": str(exc)}), 409
 
     status = 200 if result.get("ok") else 400
     return jsonify(result), status

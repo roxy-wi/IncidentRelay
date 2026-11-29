@@ -1194,6 +1194,7 @@ function renderAlertPageRow(alert) {
             .append(alert.classification
                 ? alertClassificationBadge(alert.classification, i18n.t("alert_details.review." + alert.classification))
                 : null)
+            .append(alert.review_required ? uiStatusBadge(i18n.t("alert_details.review.review_required"), "warning") : null)
             .append(
                 $("<div>").addClass("table-subtitle").text(buildAlertSubtitle(alert))
             )
@@ -3476,15 +3477,28 @@ $(document).on("click", "#modal-alert-resolve", function () {
         AppLoading.setButtonLoading(button, true);
     }
 
-    apiPost("/api/alert-groups/" + currentDetailsAlertId + "/resolve", {}, function () {
+    const alertId = currentDetailsAlertId;
+    apiPost("/api/alert-groups/" + alertId + "/resolve", {}, function () {
         if (window.AppLoading) {
             AppLoading.setButtonLoading(button, false);
         }
-        showAlertDetails(currentDetailsAlertId);
+        if (currentDetailsAlertId === alertId) showAlertDetails(alertId);
         loadAlerts();
     }, function (xhr) {
         if (window.AppLoading) {
             AppLoading.setButtonLoading(button, false);
+        }
+        if (currentDetailsAlertId !== alertId) return;
+        if (xhr.responseJSON?.error === "classification_required") {
+            setAlertDetailsTab("summary");
+            const section = $("#alert-review");
+            const edit = section.find("[data-review-edit]:visible");
+            if (edit.length) {
+                if (edit.attr("aria-expanded") !== "true") edit.trigger("click");
+                section.find("[data-review-error]").text(i18n.t("alert_details.review.before_resolve")).removeClass("is-hidden");
+                section[0].scrollIntoView({block: "center"});
+                return;
+            }
         }
         showApiError(xhr);
     });

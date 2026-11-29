@@ -93,6 +93,8 @@ function translateKnownApiMessage(message) {
 
     const text = String(message);
     const messageKeys = {
+        "Classify the alert group in IncidentRelay before resolving it.": "alert_details.review.before_resolve",
+        "Classification is disabled for this team": "alert_details.review.disabled",
         "incident was modified after preview": "incidents.links.preview_stale",
         "incident or alert group link was modified after preview": "incidents.links.preview_stale",
         "the selected alert group has been merged": "incidents.links.group_merged",

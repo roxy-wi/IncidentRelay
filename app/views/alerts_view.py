@@ -15,6 +15,7 @@ from app.api.schemas.alerts import (
 )
 from app.modules.db import alerts_repo, incident_core_repo, incidents_repo, notifications_repo
 from app.services.alerts.actions import acknowledge_alert, resolve_alert
+from app.services.alerts.review_policy import ClassificationRequired
 from app.services.alerts.analytics import build_alert_analytics_v1, select_analytics_groups
 from app.services.alerts.assignment import set_alert_group_assignee
 from app.services.alerts.classification import can_classify, review_data, update_review
@@ -215,6 +216,7 @@ def list_alerts():
         item = serialize_alert_group(group, current_user=current_user)
         review = getattr(group, "list_review", None)
         item["classification"] = review.classification if review else None
+        item["review_required"] = bool(group.review_required)
         items.append(item)
     return jsonify({
         "items": items,
@@ -399,10 +401,12 @@ def resolve_alert_view(alert_id):
         return error
 
     user_id = getattr(_request_user(), "id", None)
-    group = resolve_alert(
-        alert_id, user_id=user_id, source="api",
-        api_token_id=current_api_token_id(),
-    )
+    try:
+        group = resolve_alert(
+            alert_id, user_id=user_id, source="api", api_token_id=current_api_token_id(),
+        )
+    except ClassificationRequired as exc:
+        return make_error_response("classification_required", str(exc), 409)
 
     return jsonify(
         serialize_alert_group(

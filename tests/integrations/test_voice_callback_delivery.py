@@ -100,6 +100,21 @@ def test_callback_finishes_before_place_call_returns(
     assert delivery.provider_payload == payload
 
 
+def test_voice_resolution_reports_required_classification(voice_group):
+    team = voice_group.team
+    team.classification_policy = "required_before_manual_close"
+    team.save()
+    delivery = rules.create_delivery(
+        voice_group, voice_group.assignee, None, "voice_call", "notification", utc_now(),
+    )
+    result = integrations_view._process_voice_rule_callback_event(delivery, SimpleNamespace(
+        call_id="call-1", status="completed", raw={}, action=None, digit="2", event_type="dtmf",
+    ))
+    assert result["action_rejected"] and result["rejection_reason"] == "classification_required"
+    assert result["action"] is None
+    assert AlertGroup.get_by_id(voice_group.id).status == "firing"
+
+
 def test_late_callback_cannot_restore_stale_delivery_status(db, voice_group):
     delivery = rules.create_delivery(
         voice_group, voice_group.assignee, None, "voice_call", "notification", utc_now(),

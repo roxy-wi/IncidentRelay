@@ -51,6 +51,8 @@ def test_overdue_heartbeat_creates_regular_alert_group(db):
 
 def test_ping_recovers_overdue_heartbeat_and_resolves_alert(db):
     _, team, service, route = _fixture()
+    team.classification_policy = "required_before_manual_close"
+    team.save()
     heartbeat = create_heartbeat(
         team,
         route,

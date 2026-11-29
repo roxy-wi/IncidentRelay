@@ -1,4 +1,7 @@
 {
+  "alert_details.review.disabled": "此团队已禁用分类。",
+  "alert_details.review.review_required": "待审核",
+  "alert_details.review.before_resolve": "请先保存告警组的分类，再手动解决。",
   "alert_details.events.classification_set": "已设置分类",
   "alert_details.events.classification_changed": "已更改分类",
   "alert_details.events.classification_cleared": "已清除分类",

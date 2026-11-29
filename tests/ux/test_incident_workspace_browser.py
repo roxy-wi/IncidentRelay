@@ -31,6 +31,8 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
     monkeypatch.setattr("app.services.incidents.stakeholders.notify_stakeholders", lambda *a, **k: None)
     group = create_group()
     team = create_team(group)
+    team.classification_policy = "required_before_manual_close"
+    team.save()
     admin = create_user(group=group, is_admin=True)
     user = create_user(group=group)
     add_user_to_team(team, user, role="responder")

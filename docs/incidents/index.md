@@ -85,6 +85,17 @@ to select one or more outcomes. **Unclassified** includes groups whose assessmen
 The API applies the same filter before pagination, for example
 `GET /api/alert-groups?classification=false_positive&classification=none`.
 
+In **Teams**, edit the owning team and set **Alert classification**. **Optional** is the
+default. **Off** makes existing assessments read-only. **Required before manual resolution**
+requires an assessment when resolving a group in the UI, via the API or from a notification.
+A manual resolve without an assessment returns HTTP 409 with code `classification_required`.
+Classify the group and retry the action.
+
+Recovery from the alert source still resolves the group. In **Alerts → Classification → Needs review**,
+you can find resolved groups without an assessment whose team currently requires classification.
+This includes older groups when a team first enables the policy. Saving an assessment removes
+the group from this view. The corresponding API filter is `classification=review_required`.
+
 The 2.6 migration creates the `alert_group_review` table. Existing groups start unclassified.
 Downgrade of this migration is supported while the table is empty.
 

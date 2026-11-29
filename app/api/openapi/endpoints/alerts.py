@@ -2,6 +2,7 @@ from typing import get_args
 
 from app.api.openapi.common import response, path_param, json_body, query_param
 from app.api.schemas.alerts import AlertClassification
+from app.api.schemas.teams import ClassificationPolicy
 from app.api.openapi.endpoints.business_services import BUSINESS_SERVICE_IMPACT_SCHEMA
 from app.api.openapi.endpoints.incidents import INCIDENT_RELATION_TYPE_SCHEMA
 
@@ -27,6 +28,8 @@ def review_schema(*, writable=False):
             "classified_by_color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "nullable": True},
             "classified_at": {"type": "string", "format": "date-time", "nullable": True},
             "can_classify": {"type": "boolean"},
+            "classification_policy": {"type": "string", "enum": list(get_args(ClassificationPolicy))},
+            "review_required": {"type": "boolean"},
         })
     return {"type": "object", "properties": fields, "additionalProperties": False,
             "required": ["version", "classification"] if writable else list(fields)}
@@ -736,6 +739,7 @@ def alert_list_schema():
 
     item = alert_group_schema()
     item["properties"]["classification"] = review_schema()["properties"]["classification"]
+    item["properties"]["review_required"] = {"type": "boolean"}
     return {
         "type": "object",
         "properties": {
@@ -1192,8 +1196,8 @@ def paths():
                     ),
                     query_array_param(
                         "classification",
-                        "Match any selected classification. Use none for groups with no current assessment.",
-                        {"type": "string", "enum": [*get_args(AlertClassification), "none"]},
+                        "Match any selected outcome, none for unclassified, or review_required for resolved groups awaiting mandatory review.",
+                        {"type": "string", "enum": [*get_args(AlertClassification), "none", "review_required"]},
                     ),
                     query_array_param(
                         "severity",
@@ -1771,6 +1775,7 @@ def paths():
                 ),
                 "responses": {
                     "200": response("Alert group resolved.", alert_group_schema()),
+                    "409": response("Team policy requires classification before manual resolution."),
                     "401": response("Authentication required."),
                     "403": response("Access denied."),
                     "404": response("Alert group not found."),

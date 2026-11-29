@@ -1,4 +1,7 @@
 {
+  "alert_details.review.disabled": "La classification est désactivée pour cette équipe.",
+  "alert_details.review.review_required": "À examiner",
+  "alert_details.review.before_resolve": "Enregistrez la classification du groupe d’alertes, puis résolvez-le.",
   "alert_details.events.classification_set": "Classification définie",
   "alert_details.events.classification_changed": "Classification modifiée",
   "alert_details.events.classification_cleared": "Classification retirée",

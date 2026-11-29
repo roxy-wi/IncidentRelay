@@ -1,4 +1,7 @@
 {
+  "alert_details.review.disabled": "Die Klassifizierung ist für dieses Team deaktiviert.",
+  "alert_details.review.review_required": "Prüfung erforderlich",
+  "alert_details.review.before_resolve": "Klassifizieren und speichern Sie die Alertgruppe, bevor Sie sie auflösen.",
   "alert_details.events.classification_set": "Klassifizierung festgelegt",
   "alert_details.events.classification_changed": "Klassifizierung geändert",
   "alert_details.events.classification_cleared": "Klassifizierung entfernt",

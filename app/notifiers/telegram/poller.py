@@ -10,6 +10,7 @@ from app.settings import Config
 from app.db import database_proxy as db
 from app.modules.db import alerts_repo, channels_repo, users_repo
 from app.services.alerts.actions import acknowledge_alert, resolve_alert
+from app.services.alerts.review_policy import ClassificationRequired
 from app.services.alerts.shelving import shelve_alert_group, unshelve_alert_group
 from app.services.rbac import can_respond_team
 from app.notifiers.telegram.templates import format_telegram_alert_message
@@ -305,7 +306,11 @@ def handle_telegram_callback(channel, callback):
             event_type = "acknowledged"
             answer_text = f"Alert #{alert.id} acknowledged"
         elif action == "resolve":
-            alert = resolve_alert(alert_id, user_id=user.id, source="telegram")
+            try:
+                alert = resolve_alert(alert_id, user_id=user.id, source="telegram")
+            except ClassificationRequired as exc:
+                answer_telegram_callback(channel, callback.id, str(exc), show_alert=True)
+                return
             event_type = "resolved"
             answer_text = f"Alert #{alert.id} resolved"
         elif action == "shelve":

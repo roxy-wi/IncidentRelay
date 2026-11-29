@@ -103,6 +103,67 @@ def test_inbox_classification_filters_before_pagination_and_respects_team_access
     assert client.get("/api/alert-groups?classification=unknown", headers=auth).status_code == 400
 
 
+def test_required_policy_blocks_manual_resolution_until_reviewed(client, admin_headers):
+    team = create_team(create_group())
+    team.classification_policy = "required_before_manual_close"
+    team.save()
+    group = signal(team)
+    resolve = f"/api/alert-groups/{group.id}/resolve"
+    with patch("app.services.alerts.actions.update_alert_messages") as notify:
+        blocked = client.post(resolve, headers=admin_headers)
+        assert blocked.status_code == 409 and blocked.json["error"] == "classification_required"
+        assert AlertGroup.get_by_id(group.id).status == "firing"
+        assert not AlertEvent.select().exists()
+        assert not AuditLog.select().where(AuditLog.action == "alert_group.resolve").exists()
+        notify.assert_not_called()
+        assert client.put(path(group), headers=admin_headers,
+                          json={"version": 0, "classification": "known_issue"}).status_code == 200
+        assert client.post(resolve, headers=admin_headers).json["status"] == "resolved"
+        assert client.delete(path(group) + "?version=1", headers=admin_headers).json["review_required"]
+        assert client.post(resolve, headers=admin_headers).status_code == 200
+        notify.assert_called_once()
+
+
+def test_off_policy_preserves_existing_assessment_and_allows_unclassified_resolution(client, admin_headers):
+    team = create_team(create_group())
+    group = signal(team)
+    assert client.put(path(group), headers=admin_headers, json={"version": 0, "classification": "other"}).status_code == 200
+    team.classification_policy = "off"
+    team.save()
+    existing = client.get(path(group), headers=admin_headers).json
+    assert existing["classification"] == "other" and not existing["can_classify"]
+    assert client.delete(path(group) + "?version=1", headers=admin_headers).status_code == 409
+    assert client.put(path(group), headers=admin_headers, json={"version": 1, "classification": "test_alert"}).status_code == 409
+    unclassified = signal(team)
+    assert client.post(f"/api/alert-groups/{unclassified.id}/resolve", headers=admin_headers).status_code == 200
+    assert not client.get(path(unclassified), headers=admin_headers).json["review_required"]
+
+
+def test_review_queue_filters_before_pagination_without_exposing_other_teams(client):
+    team = create_team(create_group())
+    foreign = create_team(create_group())
+    reader = create_user(group=team.group, group_role="viewer")
+    add_user_to_team(team, reader, "viewer")
+    for owner in (team, foreign):
+        owner.classification_policy = "required_before_manual_close"
+        owner.save()
+    pending, cleared, classified, hidden = (signal(owner) for owner in (team, team, team, foreign))
+    signal(team)  # An active group has no pending post-resolution review.
+    for group in (pending, cleared, classified, hidden):
+        group.status = "resolved"
+        group.save()
+    AlertGroupReview.create(group=cleared, version=2)
+    AlertGroupReview.create(group=classified, classification="known_issue")
+    url = "/api/alert-groups?classification=review_required&sort=id&order=asc&page_size=1"
+    page = client.get(url, headers=headers(reader)).json
+    assert page["pagination"]["total_items"] == page["summary"]["resolved"] == 2
+    assert page["items"][0]["id"] == pending.id and page["items"][0]["review_required"] is True
+    assert client.get(url + "&page=2", headers=headers(reader)).json["items"][0]["id"] == cleared.id
+    team.classification_policy = "optional"
+    team.save()
+    assert client.get(url, headers=headers(reader)).json["items"] == []
+
+
 def test_duplicate_requires_a_readable_canonical_target(client, admin_headers):
     own, other = create_team(create_group()), create_team(create_group())
     a, b = signal(own), signal(other)

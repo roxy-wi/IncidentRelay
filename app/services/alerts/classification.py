@@ -6,6 +6,7 @@ from app.modules.db.models import AlertGroupReview, User
 from app.modules.db.transactions import write_transaction
 from app.modules.user_colors import user_color
 from app.services.audit import record_audit
+from app.services.alerts.review_policy import classification_policy
 from app.services.authorization import current_authorization, refresh_authority, token_allows_operation
 from app.services.incidents import core
 from app.services.incidents.stakeholders import notify_stakeholders
@@ -36,6 +37,7 @@ def review_data(group, user):
     """Serialize a review, exposing a reference only to readers of its target."""
     review = AlertGroupReview.get_or_none(AlertGroupReview.group == group.id)
     author = review.classified_by if review and review.classified_by_id else None
+    policy = classification_policy(group)
     group_id = incident_id = None
     if review and review.canonical_group_id and _token_permits("alerts:read") and _readable(review.canonical_group, user):
         group_id = review.canonical_group_id
@@ -51,7 +53,12 @@ def review_data(group, user):
         "classified_at": serialize_utc_datetime(review.classified_at) if review else None,
         "canonical_group_id": group_id,
         "incident_id": incident_id,
-        "can_classify": can_classify(user, group.team_id) and _token_permits("alerts:write"),
+        "classification_policy": policy,
+        "review_required": (
+            policy == "required_before_manual_close" and group.status == "resolved"
+            and not (review and review.classification)
+        ),
+        "can_classify": policy != "off" and can_classify(user, group.team_id) and _token_permits("alerts:write"),
     }
 
 
@@ -122,6 +129,8 @@ def update_review(group_id, *, expected_version, update=None):
             raise LookupError("AlertGroup not found")
         if not can_classify(actor, group.team_id):
             raise PermissionError("Permission to classify this AlertGroup is required")
+        if classification_policy(group) == "off":
+            raise core.IncidentConflictError("Classification is disabled for this team")
 
         review = AlertGroupReview.get_or_none(AlertGroupReview.group == group.id)
         if expected_version != (review.version if review else 0):
