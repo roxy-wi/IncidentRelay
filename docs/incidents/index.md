@@ -51,6 +51,14 @@ main signal, `related` for additional context, `symptom` for an observed effect
 and `duplicate` for a group that reports the same problem. Only one active link
 per Incident can be primary. An AlertGroup can belong to at most one open Incident.
 
+Choosing **Link** or **Unlink** opens a preview with the Incident, the AlertGroup and the link type.
+Confirm to apply the change. Unlinking keeps the group's technical history and records the removal
+in the Incident activity. If another operator changes the link while the preview is open, reload
+the Incident and review the current association.
+
+API clients can send the observed Incident `row_version` in the link POST body. For DELETE, pass
+`link_id` and `row_version` as query parameters to guard against removing a replacement link.
+
 To edit an active link, send `PATCH /api/incidents/{incident_id}/alert-groups/{group_id}`
 with the link's `id` as `link_id`, its `incident_row_version` as `row_version`, and
 the new `relation_type`. A successful edit keeps the link ID and original creator

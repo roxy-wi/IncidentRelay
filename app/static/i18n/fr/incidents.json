@@ -1,4 +1,12 @@
 {
+  "incidents.links.preview_link": "Lier le groupe d’alertes {group} à l’incident {incident} avec le type « {relation} » ? Le groupe conserve son statut et son routage de notifications.",
+  "incidents.links.preview_unlink": "Supprimer le lien entre le groupe d’alertes {group} et l’incident {incident} (« {relation} ») ? L’historique du groupe est conservé et la suppression est consignée dans l’activité de l’incident.",
+  "incidents.links.preview_conflict": "{reason} Rechargez l’incident pour vérifier ses liens.",
+  "incidents.links.preview_stale": "L’incident ou son lien a changé depuis l’aperçu.",
+  "incidents.links.group_merged": "Le groupe d’alertes sélectionné a été fusionné.",
+  "incidents.links.different_type": "Le groupe est déjà lié à cet incident avec un autre type de lien.",
+  "incidents.links.other_incident": "Le groupe est déjà lié à un autre incident ouvert.",
+  "incidents.links.primary_exists": "Cet incident a déjà un groupe d’alertes principal.",
   "incidents.help.title": "Demander l’aide d’une autre équipe",
   "incidents.help.message": "Message (facultatif)",
   "incidents.help.send": "Demander de l’aide",

@@ -1,4 +1,12 @@
 {
+  "incidents.links.preview_link": "将告警组 {group} 关联到事件 {incident}，关联类型为“{relation}”？告警组将保留当前状态和通知路由。",
+  "incidents.links.preview_unlink": "移除告警组 {group} 与事件 {incident} 之间的“{relation}”关联？告警组将保留历史记录，移除操作将记入事件动态。",
+  "incidents.links.preview_conflict": "{reason} 请重新加载事件以查看当前关联。",
+  "incidents.links.preview_stale": "预览后，事件或其关联已更改。",
+  "incidents.links.group_merged": "所选告警组已被合并。",
+  "incidents.links.different_type": "该告警组已通过其他类型的关联链接到此事件。",
+  "incidents.links.other_incident": "该告警组已关联到另一个尚未关闭的事件。",
+  "incidents.links.primary_exists": "此事件已有一个主要告警组。",
   "incidents.help.title": "请求其他团队协助",
   "incidents.help.message": "留言（可选）",
   "incidents.help.send": "请求协助",

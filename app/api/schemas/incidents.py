@@ -82,6 +82,14 @@ class IncidentAssignmentSchema(ApiModel):
 class IncidentLinkSchema(ApiModel):
     alert_group_id: int = Field(ge=1)
     relation_type: IncidentRelationType = "related"
+    row_version: int | None = Field(default=None, ge=1)
+
+
+class IncidentUnlinkQuerySchema(ApiModel):
+    """Optional preconditions for removing the link shown to an operator."""
+
+    link_id: int | None = Field(default=None, ge=1)
+    row_version: int | None = Field(default=None, ge=1)
 
 
 class IncidentLinkUpdateSchema(ApiModel):

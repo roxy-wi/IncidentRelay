@@ -135,6 +135,8 @@ INCIDENT_LINK_SCHEMA = {
     "properties": {
         "alert_group_id": {"type": "integer", "minimum": 1},
         "relation_type": {**INCIDENT_RELATION_TYPE_SCHEMA, "default": "related"},
+        "row_version": {"type": "integer", "minimum": 1, "nullable": True,
+                        "description": "Incident revision seen when previewing the link."},
     },
 }
 
@@ -819,6 +821,8 @@ def paths():
                 "parameters": [
                     path_param("incident_id", "Incident id."),
                     path_param("group_id", "AlertGroup id."),
+                    query_param("link_id", "Only remove this specific link.", {"type": "integer", "minimum": 1}),
+                    query_param("row_version", "Expected Incident revision.", {"type": "integer", "minimum": 1}),
                 ],
                 "responses": {
                     "200": response(

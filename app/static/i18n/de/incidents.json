@@ -1,4 +1,12 @@
 {
+  "incidents.links.preview_link": "Alertgruppe {group} mit Incident {incident} als „{relation}“ verknüpfen? Status und Benachrichtigungsweg der Gruppe bleiben erhalten.",
+  "incidents.links.preview_unlink": "Verknüpfung zwischen Alertgruppe {group} und Incident {incident} („{relation}“) entfernen? Der Gruppenverlauf bleibt erhalten und die Entfernung wird im Incident protokolliert.",
+  "incidents.links.preview_conflict": "{reason} Laden Sie den Incident neu, um seine Verknüpfungen zu prüfen.",
+  "incidents.links.preview_stale": "Der Incident oder seine Verknüpfung wurde seit der Vorschau geändert.",
+  "incidents.links.group_merged": "Die ausgewählte Alertgruppe wurde zusammengeführt.",
+  "incidents.links.different_type": "Die Gruppe ist mit diesem Incident bereits über einen anderen Verknüpfungstyp verbunden.",
+  "incidents.links.other_incident": "Die Gruppe ist bereits mit einem anderen offenen Incident verknüpft.",
+  "incidents.links.primary_exists": "Der Incident hat bereits eine primäre Alertgruppe.",
   "incidents.help.title": "Anderes Team um Hilfe bitten",
   "incidents.help.message": "Nachricht (optional)",
   "incidents.help.send": "Hilfe anfordern",

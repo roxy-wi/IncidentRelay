@@ -1,4 +1,12 @@
 {
+  "incidents.links.preview_link": "Связать группу алертов {group} с инцидентом {incident}? Тип связи — «{relation}». Группа сохранит свой статус и маршрут уведомлений.",
+  "incidents.links.preview_unlink": "Удалить связь группы алертов {group} с инцидентом {incident} («{relation}»)? История группы сохранится, а удаление связи появится в истории инцидента.",
+  "incidents.links.preview_conflict": "{reason} Обновите инцидент, чтобы проверить связи.",
+  "incidents.links.preview_stale": "После открытия предпросмотра изменился инцидент или его связь.",
+  "incidents.links.group_merged": "Выбранную группу алертов уже объединили с другой группой.",
+  "incidents.links.different_type": "У группы уже есть связь другого типа с этим инцидентом.",
+  "incidents.links.other_incident": "Группа уже связана с другим открытым инцидентом.",
+  "incidents.links.primary_exists": "У инцидента уже есть основная группа алертов.",
   "incidents.help.title": "Запросить помощь другой команды",
   "incidents.help.message": "Сообщение (необязательно)",
   "incidents.help.send": "Запросить помощь",

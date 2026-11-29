@@ -50,10 +50,16 @@ async function main() {
         assert.equal(await relationEditor.inputValue(), "symptom");
         const linksUrl = `/api/incidents/${fixture.incidentId}/alert-groups`;
         const [link] = await (await context.request.get(linksUrl)).json();
+        const unlink = page.locator("#incident-linked-alert-groups").getByRole("button", {name: "Unlink"});
+        const confirm = page.locator("#app-dialog-confirm");
+        await unlink.click();
         const concurrentEdit = await context.request.patch(linksUrl + "/" + fixture.groupId, {
             data: {link_id: link.id, row_version: link.incident_row_version, relation_type: "primary"},
         });
         assert.equal(concurrentEdit.status(), 200);
+        await confirm.click();
+        await waitForText("#incident-details-error", "The incident or its link has changed since the preview.");
+        assert.ok(await page.locator("#incident-details-reload").isVisible());
         await relationEditor.selectOption("duplicate");
         await waitForText("#incident-details-error", "The link type could not be saved.");
         assert.equal(await relationEditor.inputValue(), "symptom");
@@ -61,6 +67,33 @@ async function main() {
         await page.waitForFunction(() => document.querySelector(".incident-relation-editor")?.value === "primary");
         await relationEditor.selectOption("duplicate");
         await waitForText("#incident-events", "Primary → Duplicate");
+        const cancel = page.locator("#app-dialog-cancel");
+        const readLinks = async () => (await context.request.get(linksUrl)).json();
+        await unlink.click();
+        const preview = await page.locator("#app-dialog-message").innerText();
+        assert.ok(preview.includes("#" + fixture.groupId + " " + link.alert_group.title));
+        assert.ok(preview.includes("#" + fixture.incidentId + " Workspace browser regression"));
+        assert.ok(preview.includes("Duplicate"));
+        await cancel.click();
+        assert.equal((await readLinks())[0].id, link.id);
+        await unlink.click();
+        await confirm.click();
+        await unlink.waitFor({state: "detached"});
+        assert.equal((await readLinks()).length, 0);
+
+        const picker = page.locator("#incident-link-alert-group-id + .ts-wrapper");
+        await picker.locator(".ts-control input").fill("#" + fixture.groupId);
+        await picker.locator('[data-selectable][data-value="' + fixture.groupId + '"]').click();
+        await page.locator("#incident-link-relation").selectOption("duplicate");
+        const addLink = page.locator("#incident-link-alert-group");
+        await addLink.click();
+        assert.ok((await page.locator("#app-dialog-message").innerText()).includes("Duplicate"));
+        await cancel.click();
+        assert.equal((await readLinks()).length, 0);
+        await addLink.click();
+        await confirm.click();
+        await unlink.waitFor();
+        assert.equal((await readLinks())[0].relation_type, "duplicate");
         assert.equal(await page.locator(".incidents-workspace .incidents-card-description").count(), 0);
         assert.equal(await page.locator(".incidents-operation-card > .card-header .card-subtitle").count(), 1);
         assert.equal(await page.locator(".incidents-links-card > .card-header .card-subtitle").count(), 1);

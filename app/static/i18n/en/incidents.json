@@ -1,4 +1,12 @@
 {
+  "incidents.links.preview_link": "Link AlertGroup {group} to Incident {incident} as “{relation}”? The group keeps its current status and notification routing.",
+  "incidents.links.preview_unlink": "Remove the link between AlertGroup {group} and Incident {incident} ({relation})? The group keeps its history and the removal is recorded in the incident activity.",
+  "incidents.links.preview_conflict": "{reason} Reload the incident to review its current links.",
+  "incidents.links.preview_stale": "The incident or its link has changed since the preview.",
+  "incidents.links.group_merged": "The selected alert group has been merged.",
+  "incidents.links.different_type": "The group already has a different link type in this incident.",
+  "incidents.links.other_incident": "The group is already linked to another open incident.",
+  "incidents.links.primary_exists": "This incident already has a primary alert group.",
   "incidents.help.title": "Request help from another team",
   "incidents.help.message": "Message (optional)",
   "incidents.help.send": "Request help",

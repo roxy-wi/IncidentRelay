@@ -1,4 +1,12 @@
 {
+  "incidents.links.preview_link": "¿Vincular el grupo de alertas {group} al incidente {incident} como «{relation}»? El grupo conserva su estado y sus rutas de notificación.",
+  "incidents.links.preview_unlink": "¿Quitar el vínculo entre el grupo de alertas {group} y el incidente {incident} («{relation}»)? El grupo conserva su historial y la acción se registra en la actividad del incidente.",
+  "incidents.links.preview_conflict": "{reason} Recargue el incidente para revisar sus vínculos.",
+  "incidents.links.preview_stale": "El incidente o su vínculo ha cambiado desde la vista previa.",
+  "incidents.links.group_merged": "El grupo de alertas seleccionado se ha fusionado.",
+  "incidents.links.different_type": "El grupo ya tiene otro tipo de vínculo con este incidente.",
+  "incidents.links.other_incident": "El grupo ya está vinculado a otro incidente abierto.",
+  "incidents.links.primary_exists": "Este incidente ya tiene un grupo de alertas principal.",
   "incidents.help.title": "Pedir ayuda a otro equipo",
   "incidents.help.message": "Mensaje (opcional)",
   "incidents.help.send": "Pedir ayuda",

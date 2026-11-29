@@ -108,6 +108,35 @@ def test_concurrent_adds_have_one_record_and_one_audit(
     assert IncidentEvent.select().count() == AuditLog.select().count() == 1
 
 
+def test_competing_link_previews_preserve_one_winner(app, db):
+    incident, actors = _context()
+    group = AlertGroup.create(
+        team=incident.team, source="manual", title="Signal",
+        group_key=unique("key"), group_key_hash=unique("hash"),
+    )
+    headers = [_headers(actor) for actor in actors]
+
+    def add(index, relation_type):
+        with app.test_client() as client:
+            response = client.post(
+                f"/api/incidents/{incident.id}/alert-groups",
+                headers=headers[index],
+                json={
+                    "alert_group_id": group.id,
+                    "row_version": incident.row_version,
+                    "relation_type": relation_type,
+                },
+            )
+            return response.status_code, relation_type
+
+    results = _concurrent(lambda: add(0, "symptom"), lambda: add(1, "duplicate"))
+    assert sorted(status for status, _ in results) == [201, 409]
+    winner = next(relation for status, relation in results if status == 201)
+    assert IncidentAlertGroupLink.select().count() == 1
+    assert incident_core_repo.active_link(incident.id, group.id).relation_type == winner
+    assert IncidentEvent.select().count() == AuditLog.select().count() == 1
+
+
 def test_competing_relation_edits_preserve_one_winner(app, db):
     incident, actors = _context()
     group = AlertGroup.create(team=incident.team, source="manual", title="Signal",

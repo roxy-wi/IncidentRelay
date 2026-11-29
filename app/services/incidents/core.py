@@ -318,17 +318,16 @@ def _require_link_responder(user, team_id):
     )
     if not actor or not (is_admin_user(actor) or (team_id and can_respond_team(actor, team_id))):
         raise PermissionError("Team responder role is required for this incident")
+    return actor
 
 
 def link_alert_group(
     incident_id, alert_group_id, *, relation_type="related", user_id=None,
-    api_token_id=None, source="system", user=None,
+    api_token_id=None, source="system", user=None, expected_version=None,
 ):
     incident = incident_core_repo.get_incident(incident_id)
     if not incident:
         raise IncidentValidationError("incident not found")
-    if incident.workflow_status in TERMINAL_STATUSES:
-        raise IncidentValidationError("cannot link alert groups to a terminal incident")
     relation_type = str(relation_type or "related").strip().lower()
     _validate_relation_type(relation_type)
     alert_group = AlertGroup.get_or_none(AlertGroup.id == int(alert_group_id))
@@ -341,14 +340,20 @@ def link_alert_group(
             _require_link_responder(user, locked_incident.team_id)
         # The AlertGroup lock also serializes links from different Incidents.
         locked_group = incident_core_repo.lock_alert_group(alert_group.id)
-        if locked_incident.workflow_status in TERMINAL_STATUSES:
-            raise IncidentValidationError("cannot link alert groups to a terminal incident")
         if not locked_group:
             raise IncidentValidationError("incident or alert group disappeared during linking")
         if locked_group.team_id != locked_incident.team_id:
             raise IncidentValidationError("alert group belongs to another team")
+        if expected_version is not None and locked_incident.row_version != expected_version:
+            raise IncidentConflictError("incident was modified after preview")
+        if locked_incident.workflow_status in TERMINAL_STATUSES:
+            raise IncidentValidationError("cannot link alert groups to a terminal incident")
+        if expected_version is not None and (locked_group.merged_into_id or locked_group.status == "merged"):
+            raise IncidentConflictError("the selected alert group has been merged")
         existing = incident_core_repo.active_link(incident.id, alert_group.id)
         if existing:
+            if expected_version is not None and existing.relation_type != relation_type:
+                raise IncidentConflictError("alert group is already linked with a different relation type")
             return existing
         conflicting = incident_core_repo.active_link_for_group(alert_group.id)
         if conflicting and conflicting.incident_id != incident.id:
@@ -410,15 +415,27 @@ def change_alert_group_relation(
 
 def unlink_alert_group(
     incident_id, alert_group_id, *, user_id=None, api_token_id=None,
-    source="system",
+    source="system", user=None, link_id=None, expected_version=None,
 ):
     incident = incident_core_repo.get_incident(incident_id)
     if not incident:
         raise IncidentValidationError("incident not found")
-    with incident_core_repo.incident_transaction(incident.id):
+    with incident_core_repo.incident_transaction(incident.id) as locked_incident:
+        if user is not None:
+            actor = _require_link_responder(user, locked_incident.team_id)
+            group = incident_core_repo.lock_alert_group(alert_group_id)
+            if group is None:
+                return None
+            if group.team_id != locked_incident.team_id and not (
+                is_admin_user(actor) or (group.team_id and can_respond_team(actor, group.team_id))
+            ):
+                raise PermissionError("Team responder role is required for this alert group")
         link = incident_core_repo.active_link(incident.id, alert_group_id)
         if not link:
             return None
+        if ((link_id is not None and link.id != link_id)
+                or (expected_version is not None and locked_incident.row_version != expected_version)):
+            raise IncidentConflictError("incident or alert group link was modified after preview")
         removed = incident_core_repo.remove_link(link.id, user_id=user_id)
         data = {"alert_group_id": int(alert_group_id), "relation_type": link.relation_type}
         incident_core_repo.create_event(incident.id, "incident_group_unlinked", user_id=user_id, data=data)

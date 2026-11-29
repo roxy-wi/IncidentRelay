@@ -15,6 +15,7 @@ from app.api.schemas.incidents import (
     IncidentLinkSchema,
     IncidentLinkUpdateSchema,
     IncidentTransitionSchema,
+    IncidentUnlinkQuerySchema,
     IncidentUpdateSchema,
 )
 from app.modules.db import incident_core_repo, incidents_repo
@@ -54,7 +55,9 @@ from app.services.serializers.incidents import (
     serialize_incident_event,
     serialize_incident_link,
 )
-from app.services.validation import make_error_response, safe_exception_response, validate_body
+from app.services.validation import (
+    make_error_response, safe_exception_response, validate_body, validate_query,
+)
 
 
 from app.services.incidents.responders import (
@@ -378,6 +381,7 @@ def link_incident_alert_group(incident_id):
             incident.id,
             payload.alert_group_id,
             relation_type=payload.relation_type,
+            expected_version=payload.row_version,
             user=_request_user(),
             user_id=_request_user_id(),
             api_token_id=current_api_token_id(),
@@ -418,11 +422,13 @@ def unlink_incident_alert_group(incident_id, group_id):
     incident, error = _get_incident_or_error(incident_id, respond=True)
     if error:
         return error
-    # Do not allow Incident operators to mutate an unrelated team's signal.
-    link = next((item for item in incident_core_repo.list_active_links(incident.id)
-                 if item.alert_group_id == group_id), None)
+    payload, error = validate_query(IncidentUnlinkQuerySchema)
+    if error:
+        return error
+    link = incident_core_repo.active_link(incident.id, group_id)
     if link is None:
         return make_error_response("not_found", "Active Incident/AlertGroup link not found", 404)
+    # Do not allow Incident operators to mutate an unrelated team's signal.
     group = link.alert_group
     if group.team_id:
         error = require_team_respond(group.team_id)
@@ -432,9 +438,12 @@ def unlink_incident_alert_group(incident_id, group_id):
         return make_error_response("forbidden", "Alert group has no team scope", 403)
     try:
         link = unlink_alert_group(
-            incident.id, group_id, user_id=_request_user_id(),
+            incident.id, group_id, user_id=_request_user_id(), user=_request_user(),
+            link_id=payload.link_id, expected_version=payload.row_version,
             api_token_id=current_api_token_id(), source="api",
         )
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
     except (IncidentValidationError, IncidentConflictError) as exc:
         return _service_error(exc)
     if not link:

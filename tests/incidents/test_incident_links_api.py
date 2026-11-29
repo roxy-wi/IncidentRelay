@@ -134,6 +134,51 @@ def test_edit_rejects_invalid_primary_stale_link_and_terminal_incident(client, d
     assert Incident.get_by_id(incident.id).row_version == incident.row_version
 
 
+def test_link_preview_conflicts_preserve_the_current_link_and_history(client, admin_headers):
+    team = create_team(create_group())
+    group = _alert_group(team)
+    incident = Incident.create(team=team, title="Database outage")
+    collection = f"/api/incidents/{incident.id}/alert-groups"
+    target = f"{collection}/{group.id}"
+    payload = {"alert_group_id": group.id, "relation_type": "symptom", "row_version": incident.row_version}
+    current = core.update_incident(incident.id, expected_version=incident.row_version, title="Updated outage")
+    assert client.post(collection, json=payload, headers=admin_headers).status_code == 409
+    assert incident_core_repo.active_link(incident.id, group.id) is None
+
+    payload["row_version"] = current.row_version
+    created = client.post(collection, json=payload, headers=admin_headers)
+    assert created.status_code == 201
+    observed = {"link_id": created.json["id"], "row_version": current.row_version}
+    assert client.post(collection, json=payload, headers=admin_headers).json["id"] == observed["link_id"]
+    assert client.post(collection, json={**payload, "relation_type": "primary"}, headers=admin_headers).status_code == 409
+    assert client.delete(target, query_string={**observed, "row_version": 1}, headers=admin_headers).status_code == 409
+    assert client.delete(target, query_string={**observed, "link_id": "invalid"}, headers=admin_headers).status_code == 400
+    removed = client.delete(target, query_string=observed, headers=admin_headers)
+    assert removed.status_code == 200 and removed.json["link"]["active"] is False
+
+    replacement = core.link_alert_group(incident.id, group.id, relation_type="duplicate")
+    assert client.delete(target, query_string=observed, headers=admin_headers).status_code == 409
+    assert incident_core_repo.active_link(incident.id, group.id).id == replacement.id
+    assert AlertGroup.get_by_id(group.id).status == group.status
+    assert IncidentEvent.select().where(IncidentEvent.event_type == "incident_group_linked").count() == 2
+    assert AuditLog.select().where(AuditLog.action == "incident.group_unlink").count() == 1
+
+
+def test_link_preview_rejects_group_merged_after_selection(client, admin_headers):
+    team = create_team(create_group())
+    group = _alert_group(team)
+    incident = Incident.create(team=team, title="Database outage")
+    payload = {"alert_group_id": group.id, "row_version": incident.row_version}
+    AlertGroup.update(status="merged", merged_into=_alert_group(team)).where(AlertGroup.id == group.id).execute()
+
+    response = client.post(f"/api/incidents/{incident.id}/alert-groups", headers=admin_headers, json=payload)
+
+    assert response.status_code == 409
+    assert response.json["message"] == "the selected alert group has been merged"
+    assert incident_core_repo.active_link(incident.id, group.id) is None
+    assert IncidentEvent.select().count() == AuditLog.select().count() == 0
+
+
 def test_alert_group_incident_endpoint_returns_null_after_unlink(client, db):
     group = create_group()
     team = create_team(group)
@@ -158,7 +203,8 @@ def test_alert_group_incident_endpoint_returns_null_after_unlink(client, db):
     assert response.get_json() is None
 
 
-def test_responder_permission_is_rechecked_inside_relation_edit(client, db, monkeypatch):
+@pytest.mark.parametrize("method", ["patch", "delete"])
+def test_responder_permission_is_rechecked_inside_link_mutation(client, db, monkeypatch, method):
     team = create_team(create_group())
     actor = create_user(group=team.group, group_role="viewer")
     membership = add_user_to_team(team, actor, role="responder")
@@ -173,10 +219,12 @@ def test_responder_permission_is_rechecked_inside_relation_edit(client, db, monk
         return original_lock(incident_id)
 
     monkeypatch.setattr(incident_core_repo, "lock_incident", lock_after_demotion)
-    response = client.patch(
-        f"/api/incidents/{incident.id}/alert-groups/{group.id}", headers=_headers(actor),
-        json={"link_id": link.id, "row_version": incident.row_version, "relation_type": "symptom"},
-    )
+    path = f"/api/incidents/{incident.id}/alert-groups/{group.id}"
+    observed = {"link_id": link.id, "row_version": incident.row_version}
+    if method == "patch":
+        response = client.patch(path, headers=_headers(actor), json={**observed, "relation_type": "symptom"})
+    else:
+        response = client.delete(path, headers=_headers(actor), query_string=observed)
     assert response.status_code == 403
     assert incident_core_repo.active_link(incident.id, group.id).relation_type == "related"
 

@@ -745,7 +745,9 @@ function renderIncidentLinks(links, canRespond) {
                     .attr("type", "button")
                     .addClass("btn btn-danger btn-small")
                     .text(i18n.t("incidents.actions.unlink"))
-                    .on("click", function () { unlinkIncidentAlertGroup(link.alert_group_id); })
+                    .on("click", function () {
+                        previewIncidentLinkChange(this, group, link.relation_type, link);
+                    })
             );
         }
         target.append(item);
@@ -1164,10 +1166,10 @@ function clearIncidentDetailsErrors() {
     $("#incident-details-reload").addClass("is-hidden");
 }
 
-function showIncidentDetailsError(xhr, conflictKey = "incidents.workspace.conflict") {
+function showIncidentDetailsError(xhr, conflictKey = "incidents.workspace.conflict", conflictParams = {}) {
     $("#incident-details-error")
         .removeClass("is-hidden")
-        .text(xhr && xhr.status === 409 ? i18n.t(conflictKey) : incidentInlineErrorMessage(xhr));
+        .text(xhr && xhr.status === 409 ? i18n.t(conflictKey, conflictParams) : incidentInlineErrorMessage(xhr));
     $("#incident-details-reload").toggleClass("is-hidden", !xhr || xhr.status !== 409);
 }
 
@@ -1235,27 +1237,6 @@ function changeIncidentRelation(link, select) {
             select.val(link.relation_type).prop("disabled", false);
             showIncidentDetailsError(xhr, "incidents.links.conflict");
         });
-}
-
-function unlinkIncidentAlertGroup(groupId) {
-    if (!currentIncident) { return; }
-    const incidentId = Number(currentIncident.id);
-    apiDelete(
-        "/api/incidents/" + encodeURIComponent(incidentId) + "/alert-groups/" + encodeURIComponent(groupId),
-        function () {
-            if (!currentIncident || Number(currentIncident.id) !== incidentId) {
-                return;
-            }
-            currentIncidentLinks = currentIncidentLinks.filter(function (link) {
-                return Number(link.alert_group_id) !== Number(groupId);
-            });
-            renderIncidentLinks(currentIncidentLinks, incidentCanRespond(currentIncident));
-            loadIncidentEvents(currentIncident, false);
-        },
-        function (xhr) {
-            $("#incident-details-error").removeClass("is-hidden").text(getApiErrorMessage(xhr));
-        }
-    );
 }
 
 function initIncidentAlertGroupLinkPicker() {
@@ -1341,7 +1322,7 @@ function initIncidentAlertGroupLinkPicker() {
                         const label = "#" + group.id + " · " + (group.title || "-")
                             + " · " + (group.status || "-")
                             + " · " + (group.service_name || group.service_slug || "-");
-                        return {id: String(group.id), label: label};
+                        return {id: String(group.id), label: label, title: group.title};
                     }).filter(function (option) {
                         // Backend search also matches payload/labels which are
                         // not shown here; visible matches are less confusing.
@@ -1364,52 +1345,59 @@ function escapeIncidentAlertGroupPickerText(value) {
         .replace(/"/g, "&quot;");
 }
 
-function linkIncidentAlertGroup(groupId, relationType) {
-    if (!currentIncident) { return; }
-
-    const incidentId = Number(currentIncident.id);
-    const button = $("#incident-link-alert-group");
-    if (window.AppLoading) {
-        AppLoading.setButtonLoading(button, true);
-    }
-
-    apiPost(
-        "/api/incidents/" + encodeURIComponent(incidentId) + "/alert-groups",
-        {
-            alert_group_id: Number(groupId),
-            relation_type: relationType || "related",
-        },
-        function (link) {
-            if (window.AppLoading) {
-                AppLoading.setButtonLoading(button, false);
-            }
-            if (!currentIncident || Number(currentIncident.id) !== incidentId) {
-                return;
-            }
-
-            currentIncidentLinks = currentIncidentLinks.filter(function (item) {
-                return Number(item.alert_group_id) !== Number(link.alert_group_id);
-            });
-            currentIncidentLinks.push(link);
-            renderIncidentLinks(currentIncidentLinks, incidentCanRespond(currentIncident));
-            const picker = document.getElementById("incident-link-alert-group-id");
-            if (picker && picker.tomselect) {
-                picker.tomselect.clear(true);
-                picker.tomselect.clearOptions();
-                picker.tomselect.loadedSearches = {};
+function previewIncidentLinkChange(button, group, relationType, existingLink) {
+    const incident = currentIncident;
+    if (!incident || !group || !incidentCanRespond(incident)) { return; }
+    const version = incident.row_version;
+    const action = existingLink ? "unlink" : "link";
+    const actionLabel = i18n.t("incidents.actions." + action);
+    showAppConfirm({
+        title: actionLabel,
+        message: i18n.t("incidents.links.preview_" + action, {
+            group: "#" + group.id + " " + group.title,
+            incident: "#" + incident.id + " " + incident.title,
+            relation: i18n.t("incidents.links." + relationType),
+        }),
+        confirmText: actionLabel,
+        type: existingLink ? "warning" : "info",
+        confirmClass: existingLink ? "btn-danger" : "btn-primary",
+    }).done(function () {
+        if (!incidentIsCurrent(incident)) { return; }
+        clearIncidentDetailsErrors();
+        window.AppLoading?.setButtonLoading(button, true);
+        const url = "/api/incidents/" + incident.id + "/alert-groups";
+        const saved = response => {
+            window.AppLoading?.setButtonLoading(button, false);
+            if (!incidentIsCurrent(incident)) return;
+            if (existingLink) {
+                currentIncidentLinks = currentIncidentLinks.filter(item => item.id !== existingLink.id);
             } else {
-                $("#incident-link-alert-group-id").val("");
+                currentIncidentLinks = currentIncidentLinks.filter(item => item.alert_group_id !== response.alert_group_id);
+                currentIncidentLinks.push(response);
+                const picker = initIncidentAlertGroupLinkPicker();
+                if (picker && picker.getValue() === String(group.id)) {
+                    picker.clear(true);
+                    picker.clearOptions();
+                    picker.loadedSearches = {};
+                }
             }
-            $("#incident-details-error").addClass("is-hidden").text("");
-            loadIncidentEvents(currentIncident, false);
-        },
-        function (xhr) {
-            if (window.AppLoading) {
-                AppLoading.setButtonLoading(button, false);
-            }
-            $("#incident-details-error").removeClass("is-hidden").text(getApiErrorMessage(xhr));
+            renderIncidentLinks(currentIncidentLinks, incidentCanRespond(incident));
+            loadIncidentEvents(incident, false);
+        };
+        const failed = xhr => {
+            window.AppLoading?.setButtonLoading(button, false);
+            if (!incidentIsCurrent(incident)) return;
+            const reason = translateKnownApiMessage(xhr.responseJSON?.message) || i18n.t("shared.api.request_failed");
+            showIncidentDetailsError(xhr, "incidents.links.preview_conflict", {reason});
+            if (xhr.status === 404) $("#incident-details-reload").removeClass("is-hidden");
+        };
+        if (existingLink) {
+            const params = new URLSearchParams({link_id: existingLink.id, row_version: version});
+            apiDelete(url + "/" + group.id + "?" + params, saved, failed);
+        } else {
+            apiPost(url, {alert_group_id: Number(group.id), relation_type: relationType, row_version: version}, saved, failed);
         }
-    );
+    });
 }
 
 $(document).on("click", "#reload-incidents", function () { loadIncidents(); });
@@ -1464,12 +1452,10 @@ $(document).on("click", "#incident-reopen-action", function () {
     transitionIncident("/reopen", {row_version: currentIncident.row_version});
 });
 $(document).on("click", "#incident-link-alert-group", function () {
-    const groupId = Number($("#incident-link-alert-group-id").val() || 0);
-    if (!groupId) { return; }
-    linkIncidentAlertGroup(
-        groupId,
-        $("#incident-link-relation").val() || "related"
-    );
+    const picker = initIncidentAlertGroupLinkPicker();
+    if (picker) {
+        previewIncidentLinkChange(this, picker.options[picker.getValue()], $("#incident-link-relation").val());
+    }
 });
 
 $(document).on("click", "#incident-details-reload", refreshCurrentIncident);
