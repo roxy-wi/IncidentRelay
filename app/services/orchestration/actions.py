@@ -701,12 +701,13 @@ def _execute_action(action: Mapping[str, Any], state: EventActionState, *, path:
         references = ()
         if "label_key" in action:
             key = action["label_key"]
-            slug = state.labels.get(key)
-            if not isinstance(slug, str) or not slug.strip():
-                raise ActionValidationError(f"Label {key!r} must contain a nonempty {root} slug", path=path)
+            value = state.labels.get(key)
+            if not isinstance(value, str) or not value.strip():
+                expected = "team name or slug" if root == "team" else "service slug"
+                raise ActionValidationError(f"Label {key!r} must contain a nonempty {expected}", path=path)
             if state.lookup_label_target is None:
                 raise ActionValidationError("Catalog lookup is unavailable", path=path)
-            identifier = state.lookup_label_target(root, slug, state)
+            identifier = state.lookup_label_target(root, value, state)
             if identifier is None:
                 scope = "the orchestration group" if root == "team" else "the selected team"
                 raise ActionValidationError(f"No active {root} matches label {key!r} in {scope}", path=path)

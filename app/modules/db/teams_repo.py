@@ -132,6 +132,20 @@ def get_team_by_slug(slug):
     )
 
 
+def active_team_label_candidates(group_id, value):
+    """Find active teams in one group with a matching name or slug."""
+    scope = (
+        Team.select(Team.id, Team.name, Team.slug)
+        .join(Group)
+        .where(
+            Team.group == group_id, Team.active == True, Team.deleted == False,
+            Group.active == True, Group.deleted == False,
+        )
+    )
+    # Each branch can use its own index. UNION returns a team matching both fields once.
+    return scope.where(Team.name == value).union(scope.where(Team.slug == value)).iterator()
+
+
 def list_team_users(team_id):
     """Return users assigned to a team."""
     return list(

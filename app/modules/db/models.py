@@ -146,6 +146,9 @@ class Team(SoftDeleteModel):
     active = BooleanField(default=True)
     created_at = DateTimeField(default=utc_now)
 
+    class Meta:
+        indexes = ((("group", "name"), False),)
+
 
 class MatcherPreset(SoftDeleteModel):
     """Reusable alert matcher owned by a team."""

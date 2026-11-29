@@ -150,14 +150,17 @@ def test_label_routing_reuses_one_rule_for_multiple_teams_and_services(db):
         {"type": "set_service", "label_key": "tech.service"},
     ]))
     # These catalog entries did not exist at publication. Both teams own a compute service.
-    for team_slug in ("l3", "sre"):
-        team = create_team(group, slug=team_slug)
+    for name, slug, label in [
+        ("L3 Support", "jira-l3-support-12ab34cd56ef", "L3 Support"),
+        ("Site Reliability", "sre", "sre"),
+    ]:
+        team = create_team(group, name=name, slug=slug)
         route = create_route(team, source="alertmanager")
         service = create_service(team, slug="compute")
         event = {
             "source": route.source, "orchestration_group_id": group.id,
-            "title": "Compute unavailable", "dedup_key": team_slug,
-            "labels": {"owner.example/l3_team": team_slug, "tech.service": "compute"},
+            "title": "Compute unavailable", "dedup_key": slug,
+            "labels": {"owner.example/l3_team": label, "tech.service": "compute"},
         }
         simulation = simulate_event(orchestration.id, event, version_id=orchestration.active_version_id)
         assert simulation["selected"]["team"]["id"] == team.id
@@ -168,10 +171,72 @@ def test_label_routing_reuses_one_rule_for_multiple_teams_and_services(db):
         assert (alert.team_id, alert.service_id, alert.route_id) == (team.id, service.id, route.id)
 
 
-@pytest.mark.parametrize("case", ["missing", "non_string", "foreign", "inactive", "deleted"])
-def test_team_label_failure_respects_scope_and_failure_policy(db, case):
+def test_team_label_prefers_a_unique_active_name_in_the_group_over_a_slug(db):
     group = create_group()
-    team = create_team(create_group() if case == "foreign" else group)
+    create_team(group, slug="support")
+    expected = create_team(group, name="support")
+    create_team(create_group(), name="support")
+    inactive = create_team(group, name="support")
+    inactive.active = False
+    inactive.save()
+    deleted = create_team(group, name="support")
+    deleted.deleted = True
+    deleted.save()
+    _publish(group, _always([{"type": "set_team", "label_key": "owner"}]))
+    event = {"source": "alertmanager", "orchestration_group_id": group.id, "labels": {"owner": "support"}}
+
+    assert run_event_orchestration(event).team.id == expected.id
+
+
+def test_unmatched_stop_rule_allows_fallback_team_in_simulation_and_runtime(db):
+    group = create_group()
+    fallback = create_team(group)
+    orchestration = _publish(group, [
+        {
+            "name": "Team from alert label",
+            "condition_tree": {"field": "labels.l3_team", "operator": "exists"},
+            "actions": [{"type": "set_team", "label_key": "l3_team"}],
+            "processing_mode": "stop",
+        },
+        {
+            "name": "Fallback team",
+            "condition_tree": {},
+            "actions": [{"type": "set_team", "team_id": fallback.id}],
+        },
+    ])
+    event = {
+        "source": "alertmanager", "orchestration_group_id": group.id, "labels": {},
+        "dedup_key": "disk-full", "title": "Disk full",
+    }
+    simulation = simulate_event(orchestration.id, event, version_id=orchestration.active_version_id)
+    runtime = run_event_orchestration(event)
+    assert simulation["selected"]["team"]["id"] == runtime.team.id == fallback.id
+    recorded = OrchestrationExecution.get_by_id(runtime.execution_ids[0])
+    for trace in (simulation["execution"], recorded.trace_json["result"]):
+        first, second = trace["rules"]
+        assert first["code"] == "rule_not_matched"
+        assert first["actions"] == []
+        assert second["matched"]
+        assert trace["stopped_at"] is None
+
+
+@pytest.mark.parametrize(
+    ("case", "labels", "reason"),
+    [
+        ("missing", {}, "nonempty team name or slug"),
+        ("non_string", {"support": 123}, "nonempty team name or slug"),
+        ("foreign", {"support": "support-team"}, "No active team"),
+        ("inactive", {"support": "support-team"}, "No active team"),
+        ("deleted", {"support": "support-team"}, "No active team"),
+        ("ambiguous", {"support": "support"}, "Multiple active teams"),
+        ("wrong_case", {"support": "SUPPORT"}, "No active team"),
+    ],
+)
+def test_team_label_failure_respects_scope_and_failure_policy(db, case, labels, reason):
+    group = create_group()
+    team = create_team(create_group() if case == "foreign" else group, name="support", slug="support-team")
+    if case == "ambiguous":
+        create_team(group, name=team.name, slug=team.name)
     if case in {"inactive", "deleted"}:
         team.active = case != "inactive"
         team.deleted = case == "deleted"
@@ -182,7 +247,7 @@ def test_team_label_failure_respects_scope_and_failure_policy(db, case):
     ]))
     event = {
         "source": "alertmanager", "orchestration_group_id": group.id, "title": "Original",
-        "labels": {} if case == "missing" else {"support": 123 if case == "non_string" else team.slug},
+        "labels": labels,
     }
     runtime = run_event_orchestration(event)
     assert runtime.team is None
@@ -190,7 +255,7 @@ def test_team_label_failure_respects_scope_and_failure_policy(db, case):
     execution = OrchestrationExecution.get_by_id(runtime.execution_ids[0])
     action, = execution.trace_json["result"]["rules"][0]["actions"]
     assert not action["success"] and action["outcome"] == "stop_rule"
-    assert "support" in action["reason"]
+    assert reason in action["reason"]
 
 
 @pytest.mark.parametrize("case", ["wrong_team", "disabled", "deleted", "no_team"])

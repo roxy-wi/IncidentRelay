@@ -139,8 +139,9 @@ ACTION_SCHEMA = {
         "label_key": {
             "type": "string", "minLength": 1, "maxLength": 128,
             "description": (
-                "For set_team or set_service, use the value of this literal alert label "
-                "as the catalog slug. Service lookup requires a selected team."
+                "Use the value of this literal alert label. set_team matches an active team "
+                "in the orchestration group by exact name, then by slug if no name matches. "
+                "Duplicate names fail the action. set_service matches a slug in the selected team."
             ),
         },
         "escalation_policy_id": {"type": "integer", "minimum": 1},

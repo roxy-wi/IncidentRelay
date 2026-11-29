@@ -644,7 +644,9 @@ For `set_team` and `set_service`, select **From alert label** and enter any labe
 ]
 ```
 
-For an alert with labels `{"l3_team":"l3","service":"compute"}`, the first action finds the active team with slug `l3` in the orchestration group. The second finds the enabled service with slug `compute` in that team. The same rule picks up new teams and services as they appear in the catalog. If the label is missing or the lookup fails, the action records the reason in its trace and follows **On failure**. In this example, a failed team lookup skips the remaining actions in the rule.
+For an alert with labels `{"l3_team":"L3 Support","service":"compute"}`, the first action looks for an active team named `L3 Support` in the orchestration group. If no name matches, it looks up the same value as a team slug. Both matches are exact and case-sensitive. This lets an alert identify a CMDB team by its display name even when synchronization generated its slug.
+
+If the label is missing, no team matches, or several active teams in the group have that name, the action follows **On failure** and records the reason in the trace. In this example, a failed team lookup skips the remaining actions in the rule. After a successful lookup, the second action finds the enabled service with slug `compute` in the selected team.
 
 The Builder loads allowed objects from the current group. Runtime validates that the selected route, team, service and policies form a consistent combination.
 

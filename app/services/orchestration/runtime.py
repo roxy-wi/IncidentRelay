@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from app.modules.common import utc_now
 from app.settings import Config
-from app.modules.db import orchestrations_repo, services_repo
+from app.modules.db import orchestrations_repo, services_repo, teams_repo
 from app.modules.db.models import (
     AlertRoute,
     EscalationPolicy,
@@ -28,7 +28,6 @@ from app.services.orchestration.engine import execute_rule_tree
 from app.services.orchestration.fields import build_context
 from app.services.orchestration.safety import safe_trace_value
 from app.services.alerts.event_history import ALERT_EVENT_HISTORY_LEVELS
-from app.services.routing.routing import get_active_team_by_slug
 
 logger = logging.getLogger("oncall.orchestration.runtime")
 
@@ -332,15 +331,29 @@ def _safe_record_execution(**kwargs):
         return None
 
 
-def execute_catalog_rules(rules, context, *, group_id):
-    """Evaluate rules with group-scoped, indexed slug lookups for label actions."""
+def _team_id_from_label(group_id, value):
+    """Prefer a unique exact team name over a slug in the same group."""
+    name_match = slug_match = None
+    for team in teams_repo.active_team_label_candidates(group_id, value):
+        # Database collations can also return case-insensitive candidates.
+        if team.name == value:
+            if name_match is not None:
+                raise ActionValidationError(
+                    "Multiple active teams in the orchestration group have this name. "
+                    "Use a unique team slug in the alert label."
+                )
+            name_match = team.id
+        if team.slug == value:
+            slug_match = team.id
+    return name_match if name_match is not None else slug_match
 
-    def lookup_label_target(kind, slug, state):
+
+def execute_catalog_rules(rules, context, *, group_id):
+    """Evaluate rules with group-scoped catalog lookups for label actions."""
+
+    def lookup_label_target(kind, value, state):
         if kind == "team":
-            team = get_active_team_by_slug(slug)
-            if team and team.group_id == group_id and not team.group.deleted and team.slug == slug:
-                return team.id
-            return None
+            return _team_id_from_label(group_id, value)
 
         routing = state.result["routing"]
         team_id = routing.get("team_id")
@@ -356,9 +369,9 @@ def execute_catalog_rules(rules, context, *, group_id):
             team_id = state.team.get("id")
         if team_id is None:
             raise ActionValidationError("Select a team before resolving a service from an alert label")
-        service = services_repo.get_service_by_team_and_slug(team_id, slug)
+        service = services_repo.get_service_by_team_and_slug(team_id, value)
         if (
-            service and service.group_id == group_id and service.slug == slug
+            service and service.group_id == group_id and service.slug == value
             and services_repo.is_service_active(service)
         ):
             return service.id
