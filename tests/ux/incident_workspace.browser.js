@@ -162,12 +162,13 @@ async function main() {
         await review.locator("[data-review-edit]").click();
         const desktop = page.viewportSize();
         await review.screenshot({path: "tests/.tmp/classification-desktop.png"});
-        await page.setViewportSize({width: 390, height: 844});
+        const mobileWidth = 320;
+        await page.setViewportSize({width: mobileWidth, height: 844});
         const fields = await review.locator(".alert-review-fields .alert-review-field:visible").evaluateAll(
             nodes => nodes.map(node => node.getBoundingClientRect().toJSON())
         );
         assert.equal(fields.length, 3);
-        assert(fields.every((field, i) => field.right <= 391 && field.left >= 0
+        assert(fields.every((field, i) => field.right <= mobileWidth + 1 && field.left >= 0
             && (i === 0 || field.top >= fields[i - 1].bottom)));
         await review.screenshot({path: "tests/.tmp/classification-mobile.png"});
         await selectOutcome("false_positive");

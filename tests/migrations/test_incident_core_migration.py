@@ -5,6 +5,7 @@ import pytest
 from app.modules.db import migrations
 from app.modules.db.models import (
     AlertGroup,
+    AlertGroupReview,
     ChangeIncidentLink,
     IncidentComment,
     IncidentNotificationDelivery,
@@ -28,6 +29,7 @@ def isolated_core_schema(db):
     """Remove later dependants while testing the reversible 2.3 migration."""
     with db.atomic() as transaction:
         db.drop_tables([
+            AlertGroupReview,
             ChangeIncidentLink,
             IncidentNotificationDelivery,
             IncidentComment,

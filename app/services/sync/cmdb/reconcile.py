@@ -8,7 +8,7 @@ from app.modules.common import utc_now
 from app.modules.db import business_services_repo
 from app.modules.db.models import (
     BusinessService, BusinessServiceComponent, DirectorySyncBinding as Binding,
-    DirectorySyncSource as Source, Service, ServiceChannel, ServiceDependency, Team,
+    Service, ServiceChannel, ServiceDependency, Team,
 )
 from app.modules.db.transactions import lock_row
 from app.services.service_catalog import mutations as service_mutations

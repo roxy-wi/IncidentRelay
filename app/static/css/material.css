@@ -1162,6 +1162,9 @@ body.md-theme .details-body {
 .alert-review-field { display: grid; gap: 5px; min-width: 0; }
 .alert-review-field label { color: var(--md-text-soft); font-size: 0.875rem; font-weight: 600; }
 .alert-review-field .ts-wrapper { min-width: 0; }
+/* Blurring the picker must not move the Save button during a click. */
+.alert-review-field .ts-wrapper.single .ts-control { flex-wrap: nowrap; }
+.alert-review-field .ts-control > input { min-width: 1ch; }
 .alert-review-field textarea { width: 100%; resize: vertical; font-family: inherit; }
 
 body.md-theme .details-empty {
