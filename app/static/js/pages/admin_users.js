@@ -12,7 +12,7 @@ let adminUsersPagination = {
     has_next: false,
 };
 let adminUsersSearchTimer = null;
-let adminUsersLastAppliedQueryString = null;
+let adminUsersRequest = 0;
 
 
 function isCurrentAdminUser(user) {
@@ -52,9 +52,15 @@ function refreshAdminUsers() {
     /*
      * Refresh admin user table.
      */
-    applyAdminUsersQueryParams();
+    clearTimeout(adminUsersSearchTimer);
+    if (normalizeAppRoutePath(location.pathname) !== "/admin/users") return;
+
+    const requestId = ++adminUsersRequest;
+    const isCurrent = () => requestId === adminUsersRequest
+        && normalizeAppRoutePath(location.pathname) === "/admin/users";
 
     apiGet(buildAdminUsersApiUrl(), function (response) {
+        if (!isCurrent()) return;
         adminUsersCache = adminUsersResponseItems(response);
         adminUsersPagination = adminUsersResponsePagination(response);
         adminUsersCurrentPage = adminUsersPagination.page || adminUsersCurrentPage;
@@ -64,6 +70,8 @@ function refreshAdminUsers() {
         renderAdminUsersSummaryFromResponse(response, adminUsersCache);
         renderAdminUsersTable(adminUsersCache);
         renderAdminUsersPagination(adminUsersPagination);
+    }, function (xhr) {
+        if (isCurrent()) showApiError(xhr);
     });
 }
 
@@ -447,15 +455,7 @@ function resetAdminUsersPagination() {
 
 
 function applyAdminUsersQueryParams() {
-    const queryString = window.location.search || "";
-
-    if (adminUsersLastAppliedQueryString === queryString) {
-        return;
-    }
-
-    adminUsersLastAppliedQueryString = queryString;
-
-    const params = new URLSearchParams(queryString);
+    const params = new URLSearchParams(window.location.search);
 
     $("#admin-users-search").val(params.get("search") || "");
 
@@ -493,7 +493,6 @@ function writeAdminUsersQueryParams() {
     const nextUrl = window.location.pathname + (query ? "?" + query : "");
 
     history.replaceState({path: nextUrl}, "", nextUrl);
-    adminUsersLastAppliedQueryString = window.location.search || "";
 }
 
 
@@ -879,15 +878,11 @@ function applyAdminUserFormPermissions(user) {
 
 $(document).on("click", "#reload-admin-users", refreshAdminUsers);
 $(document).on("input", "#admin-users-search", function () {
-    if (adminUsersSearchTimer) {
-        clearTimeout(adminUsersSearchTimer);
-    }
-
-    adminUsersSearchTimer = setTimeout(function () {
-        resetAdminUsersPagination();
-        writeAdminUsersQueryParams();
-        refreshAdminUsers();
-    }, 250);
+    ++adminUsersRequest;
+    clearTimeout(adminUsersSearchTimer);
+    resetAdminUsersPagination();
+    writeAdminUsersQueryParams();
+    adminUsersSearchTimer = setTimeout(refreshAdminUsers, 250);
 });
 $(document).on("click", "#new-admin-user", openNewAdminUserModal);
 $(document).on("click", "#admin-save-user", saveAdminUser);
@@ -927,9 +922,5 @@ $(document).on("click", "#admin-users-next-page", function () {
 
     adminUsersCurrentPage += 1;
     writeAdminUsersQueryParams();
-    refreshAdminUsers();
-});
-window.addEventListener("popstate", function () {
-    adminUsersLastAppliedQueryString = null;
     refreshAdminUsers();
 });

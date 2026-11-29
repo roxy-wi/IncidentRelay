@@ -1,8 +1,4 @@
-from functools import reduce
-from operator import or_
-
-from peewee import fn
-
+from app.modules.db.catalog_pagination import catalog_search
 from app.modules.db.models import (
     ApiToken,
     SsoIdentity,
@@ -39,27 +35,26 @@ def _normalize_page_size(value):
 
 
 def _build_user_search_condition(search):
-    """Build a simple user search condition."""
+    """Match user or contact text by substring, and numeric user IDs exactly."""
     search = str(search or "").strip()
 
     if not search:
         return None
 
-    pattern = f"%{search.lower()}%"
-    conditions = [
-        fn.LOWER(User.username) % pattern,
-        fn.LOWER(User.display_name) % pattern,
-        fn.LOWER(User.email) % pattern,
-        fn.LOWER(User.phone) % pattern,
-        fn.LOWER(User.telegram_user_id) % pattern,
-        fn.LOWER(User.slack_user_id) % pattern,
-        fn.LOWER(User.mattermost_user_id) % pattern,
-    ]
+    fields = (
+        User.username, User.display_name, User.email, User.phone,
+        User.telegram_user_id, User.slack_user_id, User.mattermost_user_id,
+    )
+    matches = catalog_search(fields, search)
 
-    if search.isdigit():
-        conditions.append(User.id == int(search))
+    # Long numeric contact identifiers can exceed the database integer range.
+    digits = search.lstrip("0") or "0"
+    if digits.isdecimal() and len(digits) <= 19:
+        user_id = int(digits)
+        if user_id <= 2**63 - 1:
+            matches |= User.id == user_id
 
-    return reduce(or_, conditions)
+    return matches
 
 
 def apply_user_search(query, search=None):
