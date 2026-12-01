@@ -109,6 +109,13 @@ PROFILE_SCHEMA = {
             "description": "Preferred interface color theme.",
             "example": "dark",
         },
+        "max_user_id": {
+            "type": "string",
+            "nullable": True,
+            "readOnly": True,
+            "description": "MAX contact ID, assigned by a global admin or linked through POST /api/profile/max-link and the private bot command.",
+            "example": "123456789",
+        },
         "telegram_user_id": {
             "type": "string",
             "nullable": True,
@@ -517,6 +524,42 @@ def paths():
                     "200": response("Updated current user profile.", PROFILE_SCHEMA),
                     "400": response("Validation error.", ERROR_SCHEMA),
                     "401": response("Valid JWT token is required.", ERROR_SCHEMA),
+                },
+            },
+        },
+        "/api/profile/max-link": {
+            "post": {
+                "tags": ["profile"],
+                "summary": "Create a single-use MAX account linking command",
+                "description": (
+                    "Requires profile:write for API tokens. Send the returned "
+                    "command privately to the MAX bot within ten minutes."
+                ),
+                "operationId": "createMaxLinkCode",
+                "security": [{"bearerAuth": []}],
+                "responses": {
+                    "200": response(
+                        "Linking command. Do not log or share it.",
+                        {
+                            "type": "object",
+                            "properties": {
+                                "command": {"type": "string"},
+                                "expires_in": {"type": "integer", "example": 600},
+                            },
+                        },
+                    ),
+                    "401": response("Authentication required.", ERROR_SCHEMA),
+                    "403": response("Insufficient scope.", ERROR_SCHEMA),
+                },
+            },
+            "delete": {
+                "tags": ["profile"],
+                "summary": "Unlink the current MAX account and revoke pending link codes",
+                "operationId": "unlinkMaxAccount",
+                "security": [{"bearerAuth": []}],
+                "responses": {
+                    "200": response("Account unlinked."),
+                    "401": response("Authentication required.", ERROR_SCHEMA),
                 },
             },
         },

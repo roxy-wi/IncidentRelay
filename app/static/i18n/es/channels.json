@@ -1,4 +1,12 @@
 {
+  "channels.max.comments": "Sincronizar comentarios del canal",
+  "channels.max.comments_help": "Solo canales MAX. Envía nuevos comentarios de alerta e importa los de usuarios vinculados con permiso de respuesta. Active comentarios en MAX y suscríbase a comment_created.",
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "Token del bot de MAX",
+  "channels.max.chat_id": "ID del chat de MAX",
+  "channels.max.mode": "Modo de conexión de MAX",
+  "channels.max.webhook_secret": "Secreto webhook (32–256 caracteres, solo webhook)",
+  "channels.max.actions": "Activar acciones ChatOps",
   "channels.summary.channels": "Canales",
   "channels.summary.channels_hint": "Destinos de notificación",
   "channels.summary.enabled": "Habilitados",

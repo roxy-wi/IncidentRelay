@@ -50,6 +50,7 @@ Monitoring system -> Incoming integration -> Route -> Notification channels -> U
 |-----------------|--------------------------------------------------------------------------------|-----------------------------------------------|
 | Mattermost      | Уведомления в чате, опциональные кнопки ACK/Resolve/Shelve, обновления сообщений       | [Канал Mattermost](mattermost.md)             |
 | Telegram        | Уведомления через Telegram Bot API, опциональные inline-действия                | [Канал Telegram](telegram.md)                 |
+| MAX             | Уведомления, обновление сообщений и ChatOps с подтверждённой привязкой аккаунта | [MAX ChatOps](max.md)                         |
 | Email           | Отправляет на email пользователя, резервный или фиксированный адрес                 | [Канал Email](email.md)                       |
 | Slack           | Уведомления через входящий webhook или Bot API с действиями ACK/Resolve/Shelve и обновлениями | [Канал Slack](slack.md)                      |
 | Discord         | Отправляет уведомления в вебхук Discord                                         | [Каналы на основе вебхуков](webhook-channels.md) |

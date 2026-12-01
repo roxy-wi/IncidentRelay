@@ -1,4 +1,12 @@
 {
+  "channels.max.comments": "Synchronize channel comments",
+  "channels.max.comments_help": "MAX channels only. New alert comments are sent under the post; comments from linked responders are imported. Enable comments in MAX and subscribe to comment_created.",
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "MAX Bot Token",
+  "channels.max.chat_id": "MAX chat ID",
+  "channels.max.mode": "MAX connection mode",
+  "channels.max.webhook_secret": "Webhook secret (32–256 characters, webhook mode only)",
+  "channels.max.actions": "Enable ChatOps actions",
   "channels.summary.channels": "Channels",
   "channels.summary.channels_hint": "Notification targets",
   "channels.summary.enabled": "Enabled",

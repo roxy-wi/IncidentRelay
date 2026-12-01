@@ -1,4 +1,5 @@
 {
+  "alert_details.comments.max_unknown_author": "MAX — автор не раскрыт; показана учётная запись системного автора",
   "alert_details.title": "Детали алерта",
   "alert_details.close": "Закрыть",
   "alert_details.tabs.aria": "Вкладки деталей алерта",

@@ -58,6 +58,7 @@ class UserCreateSchema(UserFieldsSchema):
     """Validate global-admin user creation input."""
 
     active: bool = True
+    max_user_id: str | None = Field(default=None, max_length=19, pattern=r"^[1-9]\d{0,18}$")
     is_admin: bool = False
     password: str | None = Field(default=None, min_length=8, max_length=256)
     group_id: int | None = Field(default=None, ge=1)
@@ -92,6 +93,7 @@ class UserUpdateSchema(UserFieldsSchema):
     """
 
     active: bool = True
+    max_user_id: str | None = Field(default=None, max_length=19, pattern=r"^[1-9]\d{0,18}$")
     is_admin: bool = False
     password: str | None = Field(default=None, min_length=8, max_length=256)
     group_id: int | None = Field(default=None, ge=1)

@@ -1,4 +1,8 @@
 {
+  "profile.max.id": "ID utilisateur MAX",
+  "profile.max.link": "Lier MAX",
+  "profile.max.unlink": "Délier MAX",
+  "profile.max.help": "Générez un code et envoyez la commande en privé au bot MAX sous 10 minutes. Actualisez ensuite cette page.",
   "profile.title": "Profil",
   "profile.loading": "Chargement du profil...",
   "profile.actions.save": "Enregistrer le profil",

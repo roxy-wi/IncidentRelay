@@ -1,4 +1,9 @@
 {
+  "users.max.check": "Verknüpfungsstatus aktualisieren",
+  "users.max.help": "Für einen gespeicherten Benutzer einen Befehl erstellen. Der Benutzer muss ihn innerhalb von 10 Minuten privat an den MAX-Bot senden. Danach die gespeicherte ID prüfen.",
+  "users.max.linked": "Gespeicherte MAX Benutzer-ID: {id}",
+  "users.max.not_linked": "Keine MAX Benutzer-ID gespeichert.",
+  "users.form.max": "MAX Benutzer-ID",
   "users.summary.users": "Benutzer",
   "users.summary.users_hint": "Registrierte Nutzer",
   "users.summary.active": "Aktiv",

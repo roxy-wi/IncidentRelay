@@ -91,6 +91,7 @@ nav:
           - Mattermost: integrations/mattermost.md
           - Feishu / Lark: integrations/lark.md
           - Telegram: integrations/telegram.md
+          - MAX ChatOps: integrations/max.md
           - Email: integrations/email.md
           - Email Templates: integrations/email-channel-templates.md
           - Webhook-based Channels: integrations/webhook-channels.md

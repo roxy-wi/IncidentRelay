@@ -1010,6 +1010,17 @@ def alert_comment_schema():
                 "example": 7,
             },
             "user": alert_comment_user_schema(),
+            "source": {
+                "type": "string",
+                "readOnly": True,
+                "description": "Comment origin: web or max.",
+                "example": "max",
+            },
+            "author_is_fallback": {
+                "type": "boolean",
+                "readOnly": True,
+                "description": "MAX did not disclose the author; user is the default system administrator, not the verified sender.",
+            },
             "body": {
                 "type": "string",
                 "description": "Comment text.",

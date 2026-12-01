@@ -133,6 +133,7 @@ config:
     file: /var/log/incidentrelay/incidentrelay.log
     scheduler_file: /var/log/incidentrelay/incidentrelay-scheduler.log
     telegram_worker_file: /var/log/incidentrelay/incidentrelay-telegram-worker.log
+    max_worker_file: /var/log/incidentrelay/incidentrelay-max-worker.log
     slack_worker_file: /var/log/incidentrelay/incidentrelay-slack-worker.log
   mattermost:
     # Empty inherits main.secret_key in the rendered Helm config.
@@ -236,6 +237,19 @@ scheduler:
 # configured bot (it idles), disable it if you do not use Telegram.
 telegram:
   enabled: true
+  strategy:
+    type: Recreate
+  resources: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraEnv: []
+
+# MAX worker handles polling and the durable webhook inbox.
+max:
+  enabled: false
   strategy:
     type: Recreate
   resources: {}

@@ -749,6 +749,8 @@ def serialize_alert_comment(comment):
             "color": user_color(user),
         } if user else None,
         "body": comment.body,
+        "source": comment.source,
+        "author_is_fallback": comment.author_is_fallback,
         "created_at": created_at,
         "updated_at": updated_at,
         "edited": bool(

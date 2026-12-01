@@ -31,6 +31,7 @@ USER_RESPONSE_SCHEMA = {
         "display_name": {"type": "string", "nullable": True, "description": "Human-readable display name.", "example": "Ivan"},
         "email": {"type": "string", "format": "email", "nullable": True, "description": "User email address.", "example": "ivan@example.com"},
         "phone": {"type": "string", "nullable": True, "description": "Phone number for voice integrations.", "example": "+77001234567"},
+        "max_user_id": {"type": "string", "nullable": True, "description": "MAX ChatOps contact ID, assigned by a global admin or verified through the bot.", "example": "123456789"},
         "telegram_user_id": {"type": "string", "nullable": True, "description": "Telegram user ID used for direct notifications.", "example": "123456789"},
         "slack_user_id": {"type": "string", "nullable": True, "description": "Slack user ID used to attribute interactive Slack ACK/Resolve actions to an IncidentRelay user.", "example": "U012ABCDEF"},
         "mattermost_user_id": {
@@ -77,6 +78,15 @@ USER_BASE_PROPERTIES = {
     "email": {"type": "string", "format": "email", "nullable": True, "description": "User email address.", "example": "ivan@example.com"},
     "phone": {"type": "string", "nullable": True, "maxLength": PHONE_MAX_LENGTH, "description": "Phone number for voice integrations.", "example": "+77001234567"},
     "telegram_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "description": "Telegram user ID used for direct notifications.", "example": "123456789"},
+    "max_user_id": {
+        "type": "string", "nullable": True, "maxLength": 19, "pattern": "^[1-9][0-9]{0,18}$",
+        "description": (
+            "MAX user ID. Global administrators may assign or clear it. "
+            "Omitting it on update preserves the current ID; null unlinks it. "
+            "Assignment revokes pending self-service link codes."
+        ),
+        "example": "123456789",
+    },
     "slack_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "description": "Slack user ID used to attribute interactive Slack ACK/Resolve actions to an IncidentRelay user.", "example": "U012ABCDEF"},
     "mattermost_user_id": {
         "type": "string",
@@ -212,6 +222,46 @@ def paths():
                     "403": response("Admin role is required.", ERROR_SCHEMA),
                     "404": response("Selected group was not found.", ERROR_SCHEMA),
                     "409": response("User already exists.", ERROR_SCHEMA),
+                },
+            },
+        },
+        "/api/admin/users/{user_id}/max-link": {
+            "post": {
+                "tags": ["users"],
+                "summary": "Create a MAX linking command for the selected user",
+                "description": (
+                    "Global admin only; API tokens require users:write. "
+                    "The selected active user sends the single-use command privately "
+                    "to the MAX bot within ten minutes. Does not link the acting admin."
+                ),
+                "operationId": "createAdminUserMaxLinkCode",
+                "security": [{"bearerAuth": []}],
+                "parameters": [path_param("user_id", "User to link to MAX.")],
+                "responses": {
+                    "200": response("Single-use linking command. Do not log or share publicly.", {
+                        "type": "object",
+                        "properties": {
+                            "command": {"type": "string"},
+                            "expires_in": {"type": "integer", "example": 600},
+                        },
+                    }),
+                    "400": response("User is inactive.", ERROR_SCHEMA),
+                    "401": response("Authentication required.", ERROR_SCHEMA),
+                    "403": response("Global admin or required scope missing.", ERROR_SCHEMA),
+                    "404": response("User not found.", ERROR_SCHEMA),
+                },
+            },
+            "delete": {
+                "tags": ["users"],
+                "summary": "Unlink MAX for the selected user and revoke pending link codes",
+                "operationId": "unlinkAdminUserMaxAccount",
+                "security": [{"bearerAuth": []}],
+                "parameters": [path_param("user_id", "User to unlink from MAX.")],
+                "responses": {
+                    "200": response("Selected user's MAX account unlinked."),
+                    "401": response("Authentication required.", ERROR_SCHEMA),
+                    "403": response("Global admin or required scope missing.", ERROR_SCHEMA),
+                    "404": response("User not found.", ERROR_SCHEMA),
                 },
             },
         },

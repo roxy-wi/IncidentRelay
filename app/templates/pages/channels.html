@@ -253,6 +253,25 @@
                 </div>
               </div>
 
+              <div class="channel-config" data-channel-config="max">
+                <div class="form-section">
+                  <label for="cfg-max-bot-token">{{ _('channels.max.bot_token') }}</label>
+                  <input id="cfg-max-bot-token" class="input" type="password" autocomplete="off">
+                  <label for="cfg-max-chat-id">{{ _('channels.max.chat_id') }}</label>
+                  <input id="cfg-max-chat-id" class="input" type="text" autocomplete="off">
+                  <label for="cfg-max-mode">{{ _('channels.max.mode') }}</label>
+                  <select id="cfg-max-mode" class="input">
+                    <option value="polling">Polling</option>
+                    <option value="webhook">Webhook</option>
+                  </select>
+                  <label for="cfg-max-webhook-secret">{{ _('channels.max.webhook_secret') }}</label>
+                  <input id="cfg-max-webhook-secret" class="input" type="password" autocomplete="off">
+                  <label><input id="cfg-max-actions" type="checkbox" checked> {{ _('channels.max.actions') }}</label>
+                  <label><input id="cfg-max-comments" type="checkbox"> {{ _('channels.max.comments') }}</label>
+                  <p class="muted">{{ _('channels.max.comments_help') }}</p>
+                </div>
+              </div>
+
               <div class="channel-config" data-channel-config="mattermost">
                 <div class="form-section">
                   <label for="cfg-mm-mode">{{ _('channels.mattermost.mode') }}</label>

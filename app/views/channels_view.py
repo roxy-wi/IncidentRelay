@@ -7,6 +7,7 @@ from app.services.db_errors import handle_integrity_error
 from app.api.schemas.channels import ChannelCreateSchema, ChannelUpdateSchema
 from app.modules.db import channels_repo, teams_repo
 from app.notifiers.registry import get_notifier, list_notifier_types
+from app.notifiers.max.client import MaxApiError
 from app.notifiers.email.email_templates import DEFAULT_EMAIL_HTML_TEMPLATE
 from app.services.audit import write_audit
 from app.services.rbac import (
@@ -433,6 +434,14 @@ def test_channel(channel_id):
             message="Channel test failed.",
             status_code=400,
             status="failed",
+            **({
+                "provider_error": exc.diagnostics,
+                "details": [{
+                    "field": "max",
+                    "type": exc.cause_type or "MaxApiError",
+                    "message": str(exc),
+                }],
+            } if isinstance(exc, MaxApiError) else {}),
         )
 
     write_audit(

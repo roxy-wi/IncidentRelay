@@ -1,4 +1,8 @@
 {
+  "profile.max.id": "MAX 用户 ID",
+  "profile.max.link": "关联 MAX",
+  "profile.max.unlink": "解除关联 MAX",
+  "profile.max.help": "生成代码后，请在 10 分钟内私信 MAX 机器人发送该命令。关联后刷新此页面。",
   "profile.title": "个人资料",
   "profile.loading": "正在加载个人资料...",
   "profile.actions.save": "保存个人资料",

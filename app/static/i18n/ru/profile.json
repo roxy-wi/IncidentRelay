@@ -1,4 +1,8 @@
 {
+  "profile.max.id": "ID пользователя MAX",
+  "profile.max.link": "Привязать MAX",
+  "profile.max.unlink": "Отвязать MAX",
+  "profile.max.help": "Создайте код и отправьте команду личным сообщением боту MAX в течение 10 минут. После привязки обновите страницу.",
   "profile.title": "Профиль",
   "profile.loading": "Загрузка профиля...",
   "profile.actions.save": "Сохранить профиль",

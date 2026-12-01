@@ -1,4 +1,8 @@
 {
+  "profile.max.id": "ID de usuario de MAX",
+  "profile.max.link": "Vincular MAX",
+  "profile.max.unlink": "Desvincular MAX",
+  "profile.max.help": "Genere un código y envíe el comando en privado al bot de MAX en 10 minutos. Después actualice esta página.",
   "profile.title": "Perfil",
   "profile.loading": "Cargando perfil...",
   "profile.actions.save": "Guardar perfil",

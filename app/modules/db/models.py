@@ -46,6 +46,18 @@ class JSONTextField(TextField):
             return value
 
 
+class EncryptedJSONTextField(TextField):
+    """Portable encrypted JSON for short-lived inbox secrets."""
+
+    def db_value(self, value):
+        from app.modules.crypto import encrypt_json
+        return encrypt_json(value)
+
+    def python_value(self, value):
+        from app.modules.crypto import decrypt_json
+        return decrypt_json(value)
+
+
 class BaseModel(Model):
     """Base model for all tables."""
     _compiled_write_sql = False
@@ -189,6 +201,9 @@ class User(SoftDeleteModel):
     locale = CharField(null=True)
     theme = CharField(default="system")
     telegram_user_id = CharField(null=True)
+    max_user_id = CharField(null=True, unique=True)
+    max_link_token_hash = CharField(null=True)
+    max_link_expires_at = DateTimeField(null=True)
     slack_user_id = CharField(null=True)
     mattermost_user_id = CharField(null=True)
     notify_oncall_shift_start_email = BooleanField(default=True)
@@ -427,6 +442,29 @@ class NotificationChannel(SoftDeleteModel):
         indexes = (
             (("team", "name"), True),
         )
+
+
+class MaxBotCursor(BaseModel):
+    """Persistent polling position, shared by all channels using one MAX bot."""
+
+    bot_key = CharField(primary_key=True, max_length=64)
+    marker = BigIntegerField(null=True)
+
+
+class MaxBotUpdate(BaseModel):
+    """Durable webhook/polling inbox; event keys deduplicate provider retries."""
+
+    id = AutoField()
+    event_key = CharField(unique=True, max_length=64)
+    channel = ForeignKeyField(NotificationChannel, on_delete="CASCADE")
+    bot_key = CharField(max_length=64)
+    ingestion_source = CharField(default="webhook", max_length=16)
+    reply_pending = BooleanField(default=False)
+    payload = EncryptedJSONTextField()
+    created_at = DateTimeField(default=utc_now)
+    processed_at = DateTimeField(null=True, index=True)
+    attempts = IntegerField(default=0)
+    retry_at = DateTimeField(default=utc_now)
 
 
 class EscalationPolicy(SoftDeleteModel):
@@ -2363,6 +2401,8 @@ class AlertComment(BaseModel):
     )
 
     body = TextField()
+    source = CharField(default="web", max_length=16)
+    author_is_fallback = BooleanField(default=False)
 
     created_at = DateTimeField(default=utc_now)
     updated_at = DateTimeField(default=utc_now)
@@ -2690,6 +2730,32 @@ class AlertNotification(BaseModel):
         indexes = (
             (("group", "channel"), True),
             (("channel", "external_message_id"), False),
+        )
+
+
+class MaxCommentDelivery(BaseModel):
+    """Durable channel-comment outbox and inbound idempotency mapping."""
+
+    id = AutoField()
+    comment = ForeignKeyField(AlertComment, on_delete="CASCADE")
+    notification = ForeignKeyField(AlertNotification, on_delete="CASCADE")
+    direction = CharField(max_length=8)  # inbound / outbound
+    part = IntegerField(default=0)
+    bot_key = CharField(max_length=64)
+    post_id = CharField()
+    chat_id = CharField()
+    external_comment_id = CharField(null=True)
+    payload = EncryptedJSONTextField(null=True)
+    status = CharField(default="pending", index=True)
+    attempts = IntegerField(default=0)
+    retry_at = DateTimeField(default=utc_now, index=True)
+    created_at = DateTimeField(default=utc_now)
+
+    class Meta:
+        table_name = "max_comment_delivery"
+        indexes = (
+            (("comment", "notification", "part"), True),
+            (("bot_key", "post_id", "external_comment_id"), True),
         )
 
 

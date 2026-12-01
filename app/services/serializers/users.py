@@ -59,6 +59,7 @@ def serialize_user(user, groups=None):
         "locale": getattr(user, "locale", None),
         "theme": getattr(user, "theme", "system") or "system",
         "telegram_user_id": user.telegram_user_id,
+        "max_user_id": user.max_user_id,
         "slack_user_id": user.slack_user_id,
         "mattermost_user_id": user.mattermost_user_id,
         "active": user.active,
@@ -97,6 +98,7 @@ def serialize_user_short(user):
         "color": user_color(user),
         "email": user.email,
         "telegram_user_id": user.telegram_user_id,
+        "max_user_id": user.max_user_id,
         "slack_user_id": user.slack_user_id,
         "mattermost_user_id": user.mattermost_user_id,
     }

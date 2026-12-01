@@ -17,6 +17,7 @@ from app.views.alerts_view import alerts_bp
 from app.views.auth_view import auth_bp
 from app.views.calendar_view import calendar_bp
 from app.views.channels_view import channels_bp
+from app.views.max_view import max_bp
 from app.views.escalation_policies_view import escalation_policies_bp
 from app.views.docs_view import docs_bp
 from app.views.groups_view import groups_bp
@@ -128,6 +129,7 @@ def register_blueprints(flask_app):
     """
 
     flask_app.register_blueprint(pages_bp)
+    flask_app.register_blueprint(max_bp)
     flask_app.register_blueprint(docs_bp)
     flask_app.register_blueprint(health_bp)
     flask_app.register_blueprint(metrics_bp)

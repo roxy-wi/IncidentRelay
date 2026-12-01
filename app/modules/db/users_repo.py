@@ -52,6 +52,7 @@ def _build_user_search_condition(search):
         fn.LOWER(User.email) % pattern,
         fn.LOWER(User.phone) % pattern,
         fn.LOWER(User.telegram_user_id) % pattern,
+        fn.LOWER(User.max_user_id) % pattern,
         fn.LOWER(User.slack_user_id) % pattern,
         fn.LOWER(User.mattermost_user_id) % pattern,
     ]
@@ -291,6 +292,7 @@ def update_user(user_id, data):
         "locale",
         "theme",
         "telegram_user_id",
+        "max_user_id",
         "slack_user_id",
         "mattermost_user_id",
         "notify_oncall_shift_start_email",
@@ -302,8 +304,20 @@ def update_user(user_id, data):
     ]:
         if field in data:
             setattr(user, field, data[field])
+    if "max_user_id" in data:
+        # An administrative assignment/revocation supersedes outstanding
+        # self-service codes, which must not overwrite the chosen identity.
+        user.max_link_token_hash = None
+        user.max_link_expires_at = None
     user.save()
     return user
+
+
+def clear_max_identity(user_id):
+    """Unlink one MAX account and revoke all outstanding link codes."""
+    return User.update(
+        max_user_id=None, max_link_token_hash=None, max_link_expires_at=None,
+    ).where(User.id == user_id).execute()
 
 
 def get_user_or_none(user_id, include_deleted=False):
@@ -358,6 +372,9 @@ def soft_delete_user(user_id):
         ).execute()
 
         user.active = False
+        user.max_user_id = None
+        user.max_link_token_hash = None
+        user.max_link_expires_at = None
         user.is_admin = False
         user.deleted = True
         user.deleted_at = now
@@ -469,6 +486,17 @@ def get_user_by_telegram_id(telegram_user_id):
 
     return User.get_or_none(
         (User.telegram_user_id == str(telegram_user_id))
+        & (User.deleted == False)
+        & (User.active == True)
+    )
+
+
+def get_user_by_max_id(max_user_id):
+    """Only active, non-deleted identities can perform MAX ChatOps actions."""
+    if not max_user_id:
+        return None
+    return User.get_or_none(
+        (User.max_user_id == str(max_user_id))
         & (User.deleted == False)
         & (User.active == True)
     )

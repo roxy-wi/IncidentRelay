@@ -1,4 +1,8 @@
 {
+  "profile.max.id": "MAX Benutzer-ID",
+  "profile.max.link": "MAX verknüpfen",
+  "profile.max.unlink": "MAX trennen",
+  "profile.max.help": "Code erzeugen und den Befehl innerhalb von 10 Minuten privat an den MAX-Bot senden. Danach die Seite aktualisieren.",
   "profile.title": "Profil",
   "profile.loading": "Ladeprofil ...",
   "profile.actions.save": "Speicherprofil",

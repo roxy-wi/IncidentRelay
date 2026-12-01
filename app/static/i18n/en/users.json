@@ -1,4 +1,9 @@
 {
+  "users.max.check": "Refresh link status",
+  "users.max.help": "For a saved user, generate a command and ask this user to send it privately to the MAX bot within 10 minutes. Then check the saved ID.",
+  "users.max.linked": "Stored MAX user ID: {id}",
+  "users.max.not_linked": "MAX user ID is not set.",
+  "users.form.max": "MAX user ID",
   "users.summary.users": "Users",
   "users.summary.users_hint": "Registered users",
   "users.summary.active": "Active",

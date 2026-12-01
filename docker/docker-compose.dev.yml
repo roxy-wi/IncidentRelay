@@ -16,3 +16,9 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
+
+  incidentrelay-max:
+    image: incidentrelay:dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile

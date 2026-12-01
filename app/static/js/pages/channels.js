@@ -104,6 +104,10 @@ function loadChannelTypes() {
 function showChannelFields() {
     const type = $("#channel-type").val();
     $(".channel-config").hide();
+    if (type === "max") {
+        $('[data-channel-config="max"]').show();
+        return;
+    }
 
     if (type === "telegram") {
         $('[data-channel-config="telegram"]').show();
@@ -271,6 +275,19 @@ function buildChannelConfig() {
         delete config.notify_on_severities;
     }
 
+    if (type === "max") {
+        config.bot_token = $("#cfg-max-bot-token").val().trim();
+        config.chat_id = $("#cfg-max-chat-id").val().trim();
+        config.connection_mode = $("#cfg-max-mode").val();
+        config.actions_enabled = $("#cfg-max-actions").prop("checked");
+        config.comments_enabled = $("#cfg-max-comments").prop("checked");
+        if (config.connection_mode === "webhook") {
+            config.webhook_secret = $("#cfg-max-webhook-secret").val().trim();
+        } else {
+            delete config.webhook_secret;
+        }
+        return config;
+    }
     if (type === "telegram") {
         config.bot_token = $("#cfg-telegram-bot-token").val();
         config.chat_id = $("#cfg-telegram-chat-id").val();
@@ -567,6 +584,11 @@ function editChannel(id) {
 
 function stripVisibleChannelConfig(type, config) {
     config = Object.assign({}, config || {});
+    if (type === "max") {
+        ["bot_token", "chat_id", "connection_mode", "webhook_secret", "actions_enabled", "comments_enabled"].forEach(function (key) {
+            delete config[key];
+        });
+    }
     if (type === "telegram") {
         delete config.bot_token;
         delete config.chat_id;
@@ -606,6 +628,14 @@ function stripVisibleChannelConfig(type, config) {
 function fillChannelFields(type, config) {
     clearChannelFields();
     setChannelNotifySeverities(config.notify_on_severities || []);
+    if (type === "max") {
+        $("#cfg-max-bot-token").val(config.bot_token || "");
+        $("#cfg-max-chat-id").val(config.chat_id || "");
+        $("#cfg-max-mode").val(config.connection_mode || "polling");
+        $("#cfg-max-webhook-secret").val(config.webhook_secret || "");
+        $("#cfg-max-actions").prop("checked", config.actions_enabled !== false);
+        $("#cfg-max-comments").prop("checked", config.comments_enabled === true);
+    }
 
     if (type === "telegram") {
         $("#cfg-telegram-bot-token").val(config.bot_token || "");
@@ -674,6 +704,10 @@ function fillChannelFields(type, config) {
 }
 
 function clearChannelFields() {
+    $("#cfg-max-bot-token, #cfg-max-chat-id, #cfg-max-webhook-secret").val("");
+    $("#cfg-max-mode").val("polling");
+    $("#cfg-max-actions").prop("checked", true);
+    $("#cfg-max-comments").prop("checked", false);
     $("#cfg-telegram-bot-token").val("");
     $("#cfg-telegram-chat-id").val("");
     $("#cfg-webhook-url").val("");
@@ -786,6 +820,7 @@ function resetChannelForm() {
 function getChannelTypeLabel(type) {
     const labels = {
         telegram: "channels.type.telegram",
+        max: "channels.type.max",
         mattermost: "channels.type.mattermost",
         slack: "channels.type.slack",
         lark: "channels.type.lark",
@@ -812,6 +847,9 @@ function getChannelSeverityValueLabel(severity) {
 
 function getChannelModeLabel(channel) {
     const config = channel.config || {};
+    if (channel.channel_type === "max") {
+        return config.connection_mode === "webhook" ? "Webhook" : "Polling";
+    }
     if (channel.channel_type === "mattermost") {
         return getChannelModeTranslation(config.mode || (config.api_url ? "bot_api" : "webhook"));
     }
@@ -969,7 +1007,7 @@ function getSafeChannelConfigSummary(channel) {
     if (["lark", "webhook", "discord", "teams"].includes(channel.channel_type)) {
         return config.webhook_url ? i18n.t("channels.config.webhook_ready") : i18n.t("channels.config.webhook_missing");
     }
-    if (channel.channel_type === "telegram") {
+    if (["telegram", "max"].includes(channel.channel_type)) {
         return config.chat_id ? i18n.t("channels.config.chat_ready") : i18n.t("channels.config.chat_missing");
     }
     return "-";

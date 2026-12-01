@@ -1,4 +1,8 @@
 {
+  "profile.max.id": "MAX user ID",
+  "profile.max.link": "Link MAX",
+  "profile.max.unlink": "Unlink MAX",
+  "profile.max.help": "Generate a code and send the command privately to your MAX bot within 10 minutes. Refresh this page after linking.",
   "profile.title": "Profile",
   "profile.loading": "Loading profile...",
   "profile.actions.save": "Save profile",

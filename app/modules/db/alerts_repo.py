@@ -994,6 +994,8 @@ def create_alert_comment(
     alert_id: int | None = None,
     user_id: int | None = None,
     body: str,
+    source: str = "web",
+    author_is_fallback: bool = False,
 ) -> AlertComment:
     if not group_id and not alert_id:
         raise ValueError("group_id or alert_id is required")
@@ -1003,6 +1005,8 @@ def create_alert_comment(
         alert=alert_id,
         user=user_id,
         body=body,
+        source=source,
+        author_is_fallback=author_is_fallback,
         created_at=utc_now(),
         updated_at=utc_now(),
     )

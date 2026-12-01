@@ -1,4 +1,12 @@
 {
+  "channels.max.comments": "Kanalkommentare synchronisieren",
+  "channels.max.comments_help": "Nur MAX-Kanäle. Neue Alarmkommentare erscheinen unter dem Beitrag; Kommentare verknüpfter Responder werden importiert. Kommentare in MAX aktivieren und comment_created abonnieren.",
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "MAX Bot-Token",
+  "channels.max.chat_id": "MAX Chat-ID",
+  "channels.max.mode": "MAX Verbindungsmodus",
+  "channels.max.webhook_secret": "Webhook-Geheimnis (32–256 Zeichen, nur Webhook)",
+  "channels.max.actions": "ChatOps-Aktionen aktivieren",
   "channels.summary.channels": "Kanäle",
   "channels.summary.channels_hint": "Meldeziele",
   "channels.summary.enabled": "Aktiviert",

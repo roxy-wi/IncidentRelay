@@ -245,6 +245,34 @@ def admin_get_user(user_id):
     return jsonify(serialize_admin_user(users_repo.get_user(user_id)))
 
 
+@admin_users_bp.route("/<int:user_id>/max-link", methods=["POST", "DELETE"])
+def admin_max_user_link(user_id):
+    """Issue a link code or unlink the selected user, never the acting admin."""
+    admin_error = require_admin_user()
+    if admin_error:
+        return admin_error
+    user = users_repo.get_user(user_id)
+    if request.method == "DELETE":
+        with db.atomic():
+            users_repo.clear_max_identity(user.id)
+            write_audit("user.max.unlink", object_type="user", object_id=user.id)
+        return jsonify({"status": "unlinked"})
+    if not user.active:
+        return make_error_response(
+            error="user_inactive",
+            message="Activate the user before linking a MAX account.",
+            status_code=400,
+        )
+    from app.notifiers.max.updates import create_link_token
+
+    with db.atomic():
+        command = f"/link {create_link_token(user)}"
+        write_audit("user.max.link_code.create", object_type="user", object_id=user.id)
+    response = jsonify({"command": command, "expires_in": 600})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @admin_users_bp.route("/<int:user_id>", methods=["PUT"])
 def admin_update_user(user_id):
     """Update a user from the admin workspace."""
@@ -259,6 +287,8 @@ def admin_update_user(user_id):
         return error
 
     data = payload.model_dump()
+    if "max_user_id" not in payload.model_fields_set:
+        data.pop("max_user_id", None)
     group_update_requested = "group_id" in payload.model_fields_set
     group_id = data.pop("group_id", None)
     group_role = data.pop("group_role", GROUP_VIEWER_ROLE)

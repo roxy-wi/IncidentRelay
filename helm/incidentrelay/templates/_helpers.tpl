@@ -409,7 +409,7 @@ A Deployment can't hold the same variable twice (server-side apply rejects
 it, and a plain create keeps only one of them), and the application refuses
 a variable together with its __FILE form.
 */ -}}
-{{- range $component := list "web" "scheduler" "telegram" "slack" -}}
+{{- range $component := list "web" "scheduler" "telegram" "slack" "max" -}}
 {{- $values := default (dict) (get $.Values $component) -}}
 {{- if or (eq $component "web") $values.enabled -}}
 {{- range (default (list) $values.extraEnv) -}}

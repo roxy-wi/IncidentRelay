@@ -23,6 +23,8 @@ RUN python -m venv /opt/venv \
 FROM base AS runtime
 
 ENV PATH="/opt/venv/bin:$PATH"
+# Use system CA store for requests(python)
+ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 
 WORKDIR /opt/incidentrelay
 
@@ -32,6 +34,9 @@ RUN apt-get update \
         ca-certificates \
         passwd \
         util-linux \
+    && curl --fail https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt -o /usr/local/share/ca-certificates/russian_trusted_root_ca_pem.crt \
+    && curl --fail https://gu-st.ru/content/lending/russian_trusted_sub_ca_pem.crt -o /usr/local/share/ca-certificates/russian_trusted_sub_ca_pem.crt \
+    && update-ca-certificates -v \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 10001 incidentrelay \

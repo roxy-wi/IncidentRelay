@@ -1,4 +1,12 @@
 {
+  "channels.max.comments": "Синхронизировать комментарии канала",
+  "channels.max.comments_help": "Только каналы MAX. Новые комментарии алерта отправляются под постом; ответы привязанных пользователей с правом реагирования загружаются в алерт. Включите комментарии в MAX и подпишитесь на comment_created.",
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "Токен бота MAX",
+  "channels.max.chat_id": "ID чата MAX",
+  "channels.max.mode": "Режим подключения MAX",
+  "channels.max.webhook_secret": "Секрет webhook (32–256 символов, только для webhook)",
+  "channels.max.actions": "Включить действия ChatOps",
   "channels.summary.channels": "Каналы",
   "channels.summary.channels_hint": "Цели доставки уведомлений",
   "channels.summary.enabled": "Включены",

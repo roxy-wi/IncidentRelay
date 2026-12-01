@@ -1,4 +1,12 @@
 {
+  "channels.max.comments": "同步频道评论",
+  "channels.max.comments_help": "仅限 MAX 频道。发送新告警评论，并导入已关联且有响应权限的用户评论。请在 MAX 启用评论并订阅 comment_created。",
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "MAX 机器人令牌",
+  "channels.max.chat_id": "MAX 聊天 ID",
+  "channels.max.mode": "MAX 连接模式",
+  "channels.max.webhook_secret": "Webhook 密钥（32–256 个字符，仅 webhook 模式）",
+  "channels.max.actions": "启用 ChatOps 操作",
   "channels.summary.channels": "通知渠道",
   "channels.summary.channels_hint": "通知目标",
   "channels.summary.enabled": "已启用",

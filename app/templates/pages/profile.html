@@ -120,6 +120,15 @@
                                 placeholder="123456789"
                             >
 
+                            <label for="profile-max">{{ _('profile.max.id') }}</label>
+                            <input id="profile-max" class="input" type="text" readonly>
+                            <div class="table-actions">
+                                <button id="profile-max-link" type="button" class="btn btn-secondary">{{ _('profile.max.link') }}</button>
+                                <button id="profile-max-unlink" type="button" class="btn btn-secondary">{{ _('profile.max.unlink') }}</button>
+                            </div>
+                            <p class="muted">{{ _('profile.max.help') }}</p>
+                            <code id="profile-max-command"></code>
+
                             <label for="profile-slack">{{ _('profile.fields.slack') }}</label>
                             <input
                                 id="profile-slack"
