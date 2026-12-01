@@ -4,7 +4,8 @@ from app.api.schemas.auth import ChangePasswordSchema, LoginSchema
 from app.db import database_proxy as db
 from app.login import create_access_token, hash_password, verify_password
 from app.middleware import jwt_required
-from app.modules.db import users_repo, groups_repo
+from app.modules.db import users_repo
+from app.services.profile_groups import get_profile_groups
 from app.services.serializers.users import serialize_user
 from app.services.auth_throttle import (
     clear_login_account_failures,
@@ -92,7 +93,8 @@ def me():
     Return the current JWT user.
     """
 
-    return jsonify(serialize_user(request.current_user, groups=groups_repo.list_user_groups(request.current_user.id)))
+    user = request.current_user
+    return jsonify(serialize_user(user, groups=get_profile_groups(user)))
 
 
 @auth_bp.route("/change-password", methods=["POST"])

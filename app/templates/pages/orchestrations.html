@@ -9,9 +9,11 @@
   <section id="orchestration-list-card" class="card">
     <div class="card-header">
       <div><h2>{{ _('orchestrations.list.title') }}</h2><div class="card-subtitle"><span id="orchestration-filtered-count">0</span> / <span id="orchestration-total-count">0</span> {{ _('orchestrations.list.items') }}</div></div>
-      <div class="card-header-actions"><button id="create-orchestration" class="btn btn-primary" type="button">{{ _('orchestrations.actions.create') }}</button><button id="reload-orchestrations" class="btn btn-reload" type="button">{{ _('common.reload') }}</button></div>
+      <div class="card-header-actions"><button id="create-orchestration" class="btn btn-primary" type="button" disabled>{{ _('orchestrations.actions.create') }}</button><button id="reload-orchestrations" class="btn btn-reload" type="button">{{ _('common.reload') }}</button></div>
     </div>
     <div class="page-toolbar is-flush-top">
+      <label for="orchestration-group">{{ _('teams.form.group') }}</label>
+      <select id="orchestration-group" class="input page-toolbar-filter" disabled></select>
       <div class="page-toolbar-search"><span class="page-toolbar-search-icon">⌕</span><input id="orchestration-search" class="input" type="search" placeholder="{{ _('orchestrations.search.placeholder') }}"></div>
       <select id="orchestration-mode-filter" class="input page-toolbar-filter"><option value="">{{ _('orchestrations.filters.all_modes') }}</option><option value="active">{{ _('orchestrations.mode.active') }}</option><option value="shadow">{{ _('orchestrations.mode.shadow') }}</option><option value="disabled">{{ _('orchestrations.mode.disabled') }}</option></select>
       <select id="orchestration-scope-filter" class="input page-toolbar-filter"><option value="">{{ _('orchestrations.filters.all_scopes') }}</option><option value="global">{{ _('orchestrations.scope.global') }}</option><option value="service">{{ _('orchestrations.scope.service') }}</option></select>
