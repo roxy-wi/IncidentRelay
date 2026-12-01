@@ -4,6 +4,7 @@ import hmac
 import time
 
 from app.notifiers.base import BaseNotifier
+from app.services.notifications.templates import channel_content
 from app.services.outbound_http import safe_request
 
 
@@ -20,9 +21,10 @@ class LarkNotifier(BaseNotifier):
         if not webhook_url:
             raise RuntimeError("webhook_url is missing")
 
+        custom = channel_content(channel, alert, event_type)
         payload = {
             "msg_type": "text",
-            "content": {"text": text},
+            "content": {"text": custom.text if custom else text},
         }
 
         signing_secret = config.get("signing_secret")

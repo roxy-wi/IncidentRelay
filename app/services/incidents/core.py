@@ -449,6 +449,7 @@ def unlink_alert_group(
 def create_incident_from_alert_group(
     alert_group_id,
     *,
+    user=None,
     user_id=None,
     api_token_id=None,
     source="system",
@@ -466,6 +467,8 @@ def create_incident_from_alert_group(
         raise IncidentValidationError("alert group has no owning team")
     effective_priority = priority_slug or getattr(group, "priority_slug", None)
     with incident_core_repo.write_transaction():
+        if user is not None:
+            _require_link_responder(user, group.team_id)
         incident = create_incident(
             team_id=group.team_id,
             service_id=group.service_id,

@@ -23,6 +23,7 @@ from app.services.alerts.shelving import shelve_alert_group, unshelve_alert_grou
 from app.services.audit import current_api_token_id, write_audit
 from app.services.rbac import (
     can_access_team_or_group_resource,
+    can_read_team_object,
     can_respond_team,
     get_allowed_team_ids,
     is_admin_user,
@@ -498,11 +499,16 @@ def get_alert_group_active_incident(alert_id):
     if error:
         return error
 
+    user = _request_user()
+    if group.team_id is None and not is_admin_user(user):
+        return make_error_response("forbidden", "AlertGroup has no team scope", 403)
     link = incident_core_repo.active_link_for_group(group.id)
+    if link and not can_read_team_object(user, link.incident):
+        link = None
     return jsonify(
         serialize_alert_group_incident_link(
             link,
-            current_user=_request_user(),
+            current_user=user,
         )
     )
 
@@ -518,6 +524,7 @@ def create_incident_from_alert_group_view(alert_id):
     try:
         incident = create_incident_from_alert_group(
             group.id,
+            user=_request_user(),
             user_id=_request_user_id(),
             api_token_id=current_api_token_id(),
             source="api",
@@ -526,6 +533,8 @@ def create_incident_from_alert_group_view(alert_id):
             priority_slug=payload.priority,
             assignee_id=payload.assignee_id,
         )
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
     except IncidentConflictError as exc:
         return make_error_response("conflict", str(exc), 409)
     except IncidentValidationError as exc:

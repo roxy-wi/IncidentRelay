@@ -415,6 +415,22 @@ class DirectorySyncCurrent(BaseModel):
         table_name = "directory_sync_current"
 
 
+class NotificationTemplate(BaseModel):
+    """Team-owned presentation shared by notification channels."""
+
+    team = ForeignKeyField(Team, backref="notification_templates", on_delete="CASCADE")
+    name = CharField(max_length=120)
+    kind = CharField(max_length=16)
+    enabled = BooleanField(default=True)
+    subject = TextField(default="")
+    body = JSONTextField()
+    version = IntegerField(default=1)
+
+    class Meta:
+        table_name = "notification_template"
+        indexes = ((("team", "name"), True),)
+
+
 class NotificationChannel(SoftDeleteModel):
     """Notification target."""
 
@@ -424,6 +440,7 @@ class NotificationChannel(SoftDeleteModel):
     name = CharField()
     channel_type = CharField()
     config = JSONTextField(null=True)
+    template = ForeignKeyField(NotificationTemplate, null=True, backref="channels", on_delete="RESTRICT", index=False)
     enabled = BooleanField(default=True)
     created_at = DateTimeField(default=utc_now)
 
@@ -1064,6 +1081,28 @@ class ServiceImpactSnapshotItem(BaseModel):
             (("service", "captured_at"), False),
             (("primary_reason", "captured_at"), False),
         )
+
+
+class ServiceImpactCaptureHead(BaseModel):
+    """Last distinct state for one source, visibility scope and filter set."""
+
+    scope_key = CharField(primary_key=True, max_length=64)
+    digest = CharField(null=True, max_length=64)
+    snapshot = ForeignKeyField(ServiceImpactSnapshot, null=True, on_delete="CASCADE")
+
+    class Meta:
+        table_name = "service_impact_capture_head"
+
+
+class ServiceImpactObservation(BaseModel):
+    """Confirmation of a previously captured state at an actual sampling time."""
+
+    snapshot = ForeignKeyField(ServiceImpactSnapshot, on_delete="CASCADE")
+    observed_at = DateTimeField(index=True)
+
+    class Meta:
+        table_name = "service_impact_observation"
+        indexes = ((("snapshot", "observed_at"), True),)
 
 
 class ServiceStandard(SoftDeleteModel):

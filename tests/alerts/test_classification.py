@@ -26,6 +26,14 @@ def headers(user):
     return {"Authorization": f"Bearer {create_access_token(user)[0]}"}
 
 
+def team_token(user, team, *scopes):
+    raw = unique("classification-token")
+    token = tokens_repo.create_api_token(
+        "review", raw[:8], hash_token(raw), list(scopes), user_id=user.id, team_id=team.id,
+    )
+    return {"Authorization": f"Bearer {raw}"}, token
+
+
 @pytest.mark.parametrize("outcome", ["false_positive", "known_issue", "no_action_required",
                                     "planned_activity", "test_alert", "other"])
 def test_optional_review_records_author_time_and_history(client, admin_user, admin_headers, outcome):
@@ -195,22 +203,140 @@ def test_permissions_and_incident_token_scope(client, db):
     editor = create_user(group=team.group, group_role="editor")
     assert client.put(path(group), headers=headers(editor), json=data).status_code == 200
     add_user_to_team(team, editor, "responder")
-    raw = unique("classification-token")
-    tokens_repo.create_api_token("review", raw[:8], hash_token(raw), ["alerts:write", "incidents:read"],
-                                 user_id=editor.id, team_id=team.id)
+    scoped, token = team_token(editor, team, "alerts:write", "incidents:read")
     incident = Incident.create(team=team, title="Existing")
-    response = client.put(path(group), headers={"Authorization": f"Bearer {raw}"}, json={
+    response = client.put(path(group), headers=scoped, json={
         "version": 1, "classification": "incident", "incident_id": incident.id,
     })
     assert response.status_code == 403
     assert not IncidentAlertGroupLink.select().exists()
-    scoped = {"Authorization": f"Bearer {raw}"}
     assert client.put(path(group), headers=scoped, json={**data, "version": 1, "note": "Token review"}).status_code == 200
     audit = AuditLog.get(AuditLog.action == "alert_group.classification.changed")
-    assert audit.user_id == editor.id and audit.api_token_id is not None
+    assert audit.user_id == editor.id and audit.api_token_id == token.id
     assert audit.data["source"] == "api"
     outside = signal(create_team(team.group))
     assert client.put(path(outside), headers=scoped, json=data).status_code == 403
+    authorized, _ = team_token(editor, team, "alerts:write", "incidents:read", "incidents:write")
+    linked = client.put(path(group), headers=authorized, json={
+        "version": 2, "classification": "incident", "incident_id": incident.id,
+    })
+    assert linked.status_code == 200 and linked.json["incident_id"] == incident.id
+    assert IncidentAlertGroupLink.get().alert_group_id == group.id
+
+
+@pytest.mark.parametrize("via_review", [True, False], ids=["classification", "declaration"])
+def test_incident_declaration_requires_both_write_scopes(client, via_review):
+    team = create_team(create_group())
+    source = signal(team)
+    responder = create_user(group=team.group, group_role="viewer")
+    add_user_to_team(team, responder, "responder")
+    url = f"/api/alert-groups/{source.id}"
+
+    def declare(auth):
+        if via_review:
+            return client.put(path(source), headers=auth, json={
+                "version": 0, "classification": "incident", "create_incident": True,
+            })
+        return client.post(url + "/create-incident", headers=auth, json={})
+
+    for scopes in (("alerts:write", "incidents:read"), ("incidents:write",)):
+        auth, _ = team_token(responder, team, *scopes)
+        assert declare(auth).status_code == 403
+        assert not Incident.select().exists()
+        assert not IncidentAlertGroupLink.select().exists()
+        assert not AlertGroupReview.select().exists()
+        assert not AlertEvent.select().exists()
+        assert not AuditLog.select().where(AuditLog.action == "incident.declare").exists()
+
+    auth, _ = team_token(responder, team, "alerts:write", "incidents:write")
+    response = declare(auth)
+    assert response.status_code == (200 if via_review else 201), response.json
+    link = IncidentAlertGroupLink.get()
+    assert link.alert_group_id == source.id and link.incident_id == Incident.get().id
+    if via_review:
+        assert response.json["incident_id"] is None  # The write scopes do not grant read access.
+    for scope in ("alerts:read", "incidents:read"):
+        auth, _ = team_token(responder, team, scope)
+        assert client.get(url + "/incident", headers=auth).status_code == 403
+    auth, _ = team_token(responder, team, "alerts:read", "incidents:read")
+    assert client.get(url + "/incident", headers=auth).json["incident"]["id"] == link.incident_id
+
+
+@pytest.mark.parametrize("revoked", ["incident_scope", "responder_role"])
+def test_declaration_rechecks_authority_before_writing(client, monkeypatch, revoked):
+    from app.views import alerts_view
+
+    team = create_team(create_group())
+    group = signal(team)
+    actor = create_user(group=team.group, group_role="viewer")
+    membership = add_user_to_team(team, actor, "responder")
+    auth, token = team_token(actor, team, "alerts:write", "incidents:write")
+    create = alerts_view.create_incident_from_alert_group
+
+    def revoke_then_create(*args, **kwargs):
+        if revoked == "incident_scope":
+            token.scopes = ["alerts:write"]
+            token.save(only=["scopes"])
+        else:
+            membership.active = False
+            membership.save(only=["active"])
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(alerts_view, "create_incident_from_alert_group", revoke_then_create)
+    response = client.post(f"/api/alert-groups/{group.id}/create-incident", headers=auth, json={})
+    assert response.status_code == 403
+    assert not Incident.select().exists()
+    assert not IncidentAlertGroupLink.select().exists()
+    assert not AuditLog.select().where(AuditLog.action == "incident.declare").exists()
+
+
+@pytest.mark.parametrize("target_field", ["canonical_group_id", "incident_id"])
+@pytest.mark.parametrize("admin", [False, True], ids=["responder", "admin"])
+def test_duplicate_target_respects_token_bounds_even_if_user_can_read_both_teams(client, target_field, admin):
+    tenant = create_group()
+    own, other = create_team(tenant), create_team(tenant)
+    actor = create_user(group=tenant, group_role="viewer", is_admin=admin)
+    for team in (own, other):
+        add_user_to_team(team, actor, "responder")
+    source = signal(own)
+    if target_field == "incident_id":
+        visible, outside = (Incident.create(team=t, title="Canonical") for t in (own, other))
+    else:
+        visible, outside = signal(own), signal(other)
+    assessment = {"classification": "duplicate", target_field: outside.id}
+    saved = client.put(path(source), headers=headers(actor), json={**assessment, "version": 0})
+    assert saved.status_code == 200 and saved.json[target_field] == outside.id
+
+    auth, _ = team_token(actor, own, "alerts:read", "alerts:write", "incidents:read")
+    assert client.get(path(source), headers=auth).json[target_field] is None
+    assert client.get(f"/api/alert-groups/{source.id}", headers=auth).json["review"][target_field] is None
+    assert client.put(path(source), headers=auth, json={**assessment, "version": 1}).status_code == 404
+    assert AlertGroupReview.get().version == 1
+    assert AlertEvent.select().count() == 1
+    saved = client.put(path(source), headers=auth, json={**assessment, target_field: visible.id, "version": 1})
+    assert saved.status_code == 200 and saved.json[target_field] == visible.id
+
+
+def test_active_incident_link_checks_current_team_of_both_objects(client):
+    tenant = create_group()
+    original, current = create_team(tenant), create_team(tenant)
+    actor = create_user(group=tenant, group_role="viewer", is_admin=True)
+    source = signal(original)
+    incident = Incident.create(team=original, title="Original team incident")
+    IncidentAlertGroupLink.create(alert_group=source, incident=incident)
+    AlertGroup.update(team=current).where(AlertGroup.id == source.id).execute()
+    url = f"/api/alert-groups/{source.id}/incident"
+    for team, status in ((original, 403), (current, 200)):
+        auth, _ = team_token(actor, team, "alerts:read", "incidents:read")
+        response = client.get(url, headers=auth)
+        assert response.status_code == status
+        if status == 200:
+            assert response.json is None
+    assert client.get(url, headers=headers(actor)).json["incident"]["id"] == incident.id
+    AlertGroup.update(team=None).where(AlertGroup.id == source.id).execute()
+    auth, _ = team_token(actor, original, "alerts:read", "incidents:read")
+    assert client.get(url, headers=auth).status_code == 403
+    assert client.get(url, headers=headers(actor)).json["incident"]["id"] == incident.id
 
 
 def test_incident_selection_creation_and_rollback(client, admin_headers):

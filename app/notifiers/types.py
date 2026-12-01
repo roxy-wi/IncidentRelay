@@ -31,3 +31,12 @@ CHANNEL_TYPE_PATTERN = (
 WEBHOOK_STYLE_CHANNELS = frozenset(
     (WEBHOOK_CHANNEL, DISCORD_CHANNEL, TEAMS_CHANNEL)
 )
+
+
+def template_channel_types(kind):
+    """Return transports that can consume the template's rendered output."""
+    if kind == "message":
+        return CHANNEL_TYPE_VALUES
+    if kind == "json":
+        return (WEBHOOK_CHANNEL,)
+    return ()

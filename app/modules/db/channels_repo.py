@@ -93,7 +93,7 @@ def get_channel_by_team_and_name(
     return query.first()
 
 
-def create_channel(team_id, name, channel_type, config, enabled=True, group_id=None):
+def create_channel(team_id, name, channel_type, config, enabled=True, group_id=None, template_id=None):
     """Create a notification channel."""
     return NotificationChannel.create(
         group=group_id,
@@ -101,6 +101,7 @@ def create_channel(team_id, name, channel_type, config, enabled=True, group_id=N
         name=name,
         channel_type=channel_type,
         config=config or {},
+        template=template_id,
         enabled=enabled,
     )
 
@@ -126,7 +127,7 @@ def update_channel(channel_id, data):
     """Update a notification channel."""
     channel = get_channel(channel_id)
 
-    for field in ["group", "team", "name", "channel_type", "config", "enabled"]:
+    for field in ["group", "team", "name", "channel_type", "config", "enabled", "template"]:
         if field in data:
             setattr(channel, field, data[field])
 
@@ -142,7 +143,7 @@ def set_channel_enabled(channel_id, enabled):
     """
     channel = get_channel(channel_id)
     channel.enabled = enabled
-    channel.save()
+    channel.save(only=[NotificationChannel.enabled])
     return channel
 
 
@@ -162,7 +163,9 @@ def soft_delete_channel(channel_id):
     channel.enabled = False
     channel.deleted = True
     channel.deleted_at = utc_now()
-    channel.save()
+    channel.template = None
+    channel.save(only=[NotificationChannel.enabled, NotificationChannel.deleted,
+                       NotificationChannel.deleted_at, NotificationChannel.template])
     return channel
 
 
@@ -195,6 +198,7 @@ def restore_channel(
     config,
     enabled=True,
     group_id=None,
+    template_id=None,
 ):
     """Restore and reconfigure a soft-deleted channel."""
     channel = get_channel(
@@ -204,6 +208,7 @@ def restore_channel(
 
     channel.channel_type = channel_type
     channel.config = config or {}
+    channel.template = template_id
     channel.enabled = enabled
     channel.deleted = False
     channel.deleted_at = None

@@ -394,6 +394,35 @@ async function main() {
             await zone.close();
         }
 
+        await page.setViewportSize(desktop);
+        async function classifyAsIncident(groupId, mode) {
+            await page.goto("/alerts/" + groupId);
+            await review.locator("[data-review-edit]").click();
+            await selectOutcome("incident");
+            await review.locator("[name=mode]").selectOption(mode);
+        }
+        await classifyAsIncident(fixture.declarationGroupId, "create_incident");
+        await review.locator("[type=submit]").click();
+        const resultLink = review.locator("[data-review-summary] a");
+        await resultLink.waitFor({state: "visible"});
+        const destination = await resultLink.getAttribute("href");
+        assert.match(destination, /^\/incidents\/\d+$/);
+        const declaredId = Number(destination.split("/").pop());
+        assert.notEqual(declaredId, fixture.incidentId);
+
+        await classifyAsIncident(fixture.relatedGroupId, "incident_target");
+        await targetPicker.locator(".ts-control input").fill("#" + declaredId);
+        await page.locator('#alert-review-target-ts-dropdown .option[data-value="' + declaredId + '"]').click();
+        await review.locator("[type=submit]").click();
+        await resultLink.waitFor({state: "visible"});
+        assert.equal(await resultLink.getAttribute("href"), destination);
+        await resultLink.click();
+        await page.waitForURL(fixture.baseUrl + destination);
+        const linkedGroups = page.locator("#incident-linked-alert-groups .incident-relation-editor");
+        await linkedGroups.nth(1).waitFor();
+        assert.deepEqual((await linkedGroups.evaluateAll(selects => selects.map(select => select.value))).sort(),
+            ["primary", "related"]);
+
         await context.addCookies([{name: "incidentrelay_jwt", value: fixture.readerToken, url: fixture.baseUrl}]);
         await page.goto(url);
         await ready();
@@ -404,6 +433,11 @@ async function main() {
         assert.equal(await page.locator("#incident-root-cause").isDisabled(), true);
         assert.equal(await relationEditor.count(), 0);
         assert.equal((await context.request.post(`/api/incidents/${fixture.incidentId}/comments`, {data: {body: "forbidden"}})).status(), 403);
+        await page.goto("/alerts/" + fixture.relatedGroupId);
+        await resultLink.waitFor({state: "visible"});
+        assert.equal(await resultLink.getAttribute("href"), destination);
+        assert.equal(await review.locator("[data-review-edit]").isVisible(), false);
+        assert.deepEqual(errors, []);
         console.log("Workspace browser scenarios passed");
     } catch (error) {
         console.error("Browser errors:", errors);

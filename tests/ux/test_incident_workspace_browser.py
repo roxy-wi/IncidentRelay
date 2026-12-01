@@ -45,6 +45,8 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
     service = create_service(team, name="Workspace service")
     incident = Incident.create(team=team, title="Workspace browser regression")
     alert_group = create_impact_alert_group(team=team, service=service)
+    declaration_group = create_impact_alert_group(team=team, service=service, summary="Capacity exhausted")
+    related_group = create_impact_alert_group(team=team, service=service, summary="Requests timing out")
     IncidentAlertGroupLink.create(incident=incident, alert_group=alert_group)
     IncidentEvent.create(
         incident=incident, user=admin, event_type="incident_reopened_by_alert_group",
@@ -62,6 +64,7 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
         "readerToken": reader_token, "incidentId": incident.id, "userId": user.id,
         "helpTeamId": help_team.id, "helperToken": helper_token,
         "serviceId": service.id, "groupId": alert_group.id, "actorName": admin.display_name or admin.username,
+        "declarationGroupId": declaration_group.id, "relatedGroupId": related_group.id,
     })}
     try:
         result = subprocess.run(

@@ -4,6 +4,7 @@ from app import Config
 from app.notifiers.plugins import IncomingWebhookNotifier, alert_service_label
 from app.notifiers.mattermost.actions import build_mattermost_action_signature
 from app.services.outbound_http import safe_request
+from app.services.notifications.templates import channel_content, markdown_message
 from app.services.links import build_alert_web_url, build_source_event_url
 from app.services.routing.service_context import (
     format_service_links_markdown,
@@ -236,13 +237,21 @@ class MattermostNotifier(IncomingWebhookNotifier):
     def _build_post_payload(self, channel, alert, text, event_type, include_actions=True):
         """Build a Mattermost post payload."""
         alert_url = build_alert_web_url(alert)
-        attachment = {
-            "fallback": alert.title,
-            "color": self._color_for_alert(alert, event_type),
-            "title": self._title_for_alert(alert, event_type),
-            "text": self._text_for_alert(alert, text, event_type),
-            "fields": self._fields(alert),
-        }
+        custom = channel_content(channel, alert, event_type)
+        if custom:
+            attachment = {
+                "fallback": custom.text,
+                "color": self._color_for_alert(alert, event_type),
+                "text": markdown_message(custom.text),
+            }
+        else:
+            attachment = {
+                "fallback": alert.title,
+                "color": self._color_for_alert(alert, event_type),
+                "title": self._title_for_alert(alert, event_type),
+                "text": self._text_for_alert(alert, text, event_type),
+                "fields": self._fields(alert),
+            }
 
         if alert_url:
             attachment["title_link"] = alert_url

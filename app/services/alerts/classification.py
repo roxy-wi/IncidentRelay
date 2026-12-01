@@ -10,7 +10,7 @@ from app.services.alerts.review_policy import classification_policy
 from app.services.authorization import current_authorization, refresh_authority, token_allows_operation
 from app.services.incidents import core
 from app.services.incidents.stakeholders import notify_stakeholders
-from app.services.rbac import can_access_team_or_group_resource, can_read_team, can_respond_team, is_admin_user
+from app.services.rbac import can_access_team_or_group_resource, can_read_team_object, can_respond_team, is_admin_user
 from app.services.serializers.common import serialize_utc_datetime
 
 
@@ -27,21 +27,21 @@ def _token_permits(scope):
     return token is None or token_allows_operation(token, [scope])
 
 
-def _readable(target, user):
-    return user is not None and target is not None and (is_admin_user(user) or (
-        target.team_id is not None and can_read_team(user, target.team_id)
-    ))
-
-
 def review_data(group, user):
     """Serialize a review, exposing a reference only to readers of its target."""
     review = AlertGroupReview.get_or_none(AlertGroupReview.group == group.id)
     author = review.classified_by if review and review.classified_by_id else None
     policy = classification_policy(group)
     group_id = incident_id = None
-    if review and review.canonical_group_id and _token_permits("alerts:read") and _readable(review.canonical_group, user):
+    if (
+        review and review.canonical_group_id and _token_permits("alerts:read")
+        and can_read_team_object(user, review.canonical_group)
+    ):
         group_id = review.canonical_group_id
-    if review and review.incident_id and _token_permits("incidents:read") and _readable(review.incident, user):
+    if (
+        review and review.incident_id and _token_permits("incidents:read")
+        and can_read_team_object(user, review.incident)
+    ):
         incident_id = review.incident_id
     return {
         "version": review.version if review else 0,
@@ -65,7 +65,7 @@ def review_data(group, user):
 def _check_duplicate(group_id, canonical_id, target, actor):
     """Keep a canonical group at the root and reject cycles while its row is locked."""
     if canonical_id:
-        if not _token_permits("alerts:read") or not _readable(target, actor):
+        if not _token_permits("alerts:read") or not can_read_team_object(actor, target):
             raise LookupError("Classification target is unavailable")
         if canonical_id == group_id:
             raise ValueError("An AlertGroup cannot be its own duplicate target")
@@ -135,7 +135,7 @@ def update_review(group_id, *, expected_version, update=None):
         review = AlertGroupReview.get_or_none(AlertGroupReview.group == group.id)
         if expected_version != (review.version if review else 0):
             raise core.IncidentConflictError("Classification changed. Reload the AlertGroup before saving.")
-        if incident_id and (not _token_permits("incidents:read") or not _readable(incident, actor)):
+        if incident_id and (not _token_permits("incidents:read") or not can_read_team_object(actor, incident)):
             raise LookupError("Classification target is unavailable")
         if outcome == "duplicate":
             _check_duplicate(group_id, canonical_id, groups.get(canonical_id), actor)
@@ -145,6 +145,8 @@ def update_review(group_id, *, expected_version, update=None):
         if outcome == "incident" and (update.create_incident or (incident_id and not keep_incident)):
             if not (is_admin_user(actor) or (group.team_id and can_respond_team(actor, group.team_id))):
                 raise PermissionError("Team responder permission is required to link an Incident")
+            if not _token_permits("incidents:write"):
+                raise PermissionError("Incident write permission is required to create or link an Incident")
             if update.create_incident:
                 if incident_core_repo.active_link_for_group(group.id):
                     raise core.IncidentConflictError("This AlertGroup already has an open Incident")
@@ -153,8 +155,6 @@ def update_review(group_id, *, expected_version, update=None):
                 )
                 incident_id = created.id
             else:
-                if not _token_permits("incidents:write"):
-                    raise PermissionError("Incident write permission is required to link an Incident")
                 if incident.team_id != group.team_id:
                     raise ValueError("Select an Incident in the AlertGroup team")
                 core.link_alert_group(incident_id, group.id, user=actor, **actor_info)

@@ -6,6 +6,8 @@ from app.notifiers.base import BaseNotifier
 from app.notifiers.email.email_templates import render_email_html
 from app.notifiers.email.recipients import resolve_email_channel_recipient
 from app.services.alerts.priority import format_alert_title_with_priority
+from app.services.notifications.templates import channel_content, html_message
+from app.services.notifications.template_context import email_recipient_context
 
 
 class EmailNotifier(BaseNotifier):
@@ -30,17 +32,19 @@ class EmailNotifier(BaseNotifier):
             raise RuntimeError("smtp host is missing: set [smtp] host in config")
 
         message = EmailMessage()
-        message["Subject"] = f"[On-call] {format_alert_title_with_priority(alert)}"
+        custom = channel_content(
+            channel, alert, event_type, recipient=email_recipient_context(recipient_source, assignee),
+        )
+        subject = custom.subject if custom else None
+        message["Subject"] = subject or f"[On-call] {format_alert_title_with_priority(alert)}"
         message["From"] = Config.SMTP_FROM
         message["To"] = recipient
-        message.set_content(text)
+        message.set_content(custom.body if custom else text)
 
-        html_body = render_email_html(
-            alert,
-            text,
-            event_type,
-            template=config.get("html_template"),
-        )
+        if custom:
+            html_body = html_message(custom.body).replace("\n", "<br>")
+        else:
+            html_body = render_email_html(alert, text, event_type, template=config.get("html_template"))
         message.add_alternative(html_body, subtype="html")
 
         username = (Config.SMTP_USER or "").strip()

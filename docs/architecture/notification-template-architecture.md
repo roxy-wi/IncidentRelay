@@ -1,6 +1,8 @@
 # Notification Template Architecture
 
-Status: Proposed  
+Status: design proposal. The shared message/JSON implementation and its field contract are
+documented in [Notification channels](../integrations/channels.md#shared-notification-templates).
+Rich-text authoring and conversion of existing channel-specific HTML are design targets.
 Related issue: #65 — Support customizable notification templates
 
 ## Purpose

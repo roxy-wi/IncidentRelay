@@ -1,6 +1,6 @@
-from typing import Any, ClassVar, Dict
+from typing import Annotated, Any, ClassVar, Dict, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from app.api.schemas.base import ApiModel
 from app.notifiers.types import (
@@ -24,6 +24,7 @@ class ChannelBaseSchema(ApiModel):
     allow_secret_placeholders: ClassVar[bool] = False
 
     team_id: int | None = Field(default=None, ge=1)
+    template_id: int | None = Field(default=None, ge=1)
     name: str = Field(min_length=2, max_length=120)
     channel_type: str = Field(pattern=CHANNEL_TYPE_PATTERN)
     config: Dict[str, Any] = Field(default_factory=dict)
@@ -217,6 +218,27 @@ class ChannelBaseSchema(ApiModel):
 
 class ChannelCreateSchema(ChannelBaseSchema):
     """Validate notification channel creation input."""
+
+
+class NotificationTemplateDraft(ApiModel):
+    team_id: int = Field(ge=1)
+    kind: Literal["message", "json"] = "message"
+    subject: str = Field(default="", max_length=8192)
+    body: Annotated[str, StringConstraints(strip_whitespace=False)] | dict | list
+
+
+class NotificationTemplateInput(NotificationTemplateDraft):
+    name: str = Field(min_length=1, max_length=120)
+    enabled: bool = True
+    version: int = Field(default=0, ge=0)
+
+
+class NotificationTemplatePreview(NotificationTemplateDraft):
+    alert_group_id: int | None = Field(default=None, ge=1)
+    channel_id: int | None = Field(default=None, ge=1)
+    channel_type: str | None = Field(default=None, pattern=CHANNEL_TYPE_PATTERN)
+    email_recipient_mode: Literal["assignee", "fixed", "fallback"] | None = None
+    event_type: str = Field(default="notification", min_length=1, max_length=64)
 
 
 class ChannelUpdateSchema(ChannelBaseSchema):

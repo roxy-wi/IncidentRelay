@@ -60,7 +60,7 @@ class FieldResolution:
         }
 
 
-def normalize_field_reference(reference: str) -> str:
+def normalize_field_reference(reference: str, *, roots=ALLOWED_ROOTS) -> str:
     if not isinstance(reference, str):
         raise FieldResolutionError("field reference must be a string")
     reference = reference.strip()
@@ -72,20 +72,20 @@ def normalize_field_reference(reference: str) -> str:
         raise FieldResolutionError("field reference contains an empty segment")
 
     parts = reference.split(".")
-    if parts[0] not in ALLOWED_ROOTS:
+    if parts[0] not in roots:
         if len(parts) == 1 and _BARE_EVENT_FIELD.fullmatch(parts[0]):
             parts.insert(0, "event")
         else:
             raise FieldResolutionError(
                 "field reference must start with one of: "
-                + ", ".join(sorted(ALLOWED_ROOTS))
+                + ", ".join(sorted(roots))
             )
 
     for index, part in enumerate(parts):
         if not part:
             raise FieldResolutionError("field reference contains an empty segment")
         if index == 0:
-            if part not in ALLOWED_ROOTS:
+            if part not in roots:
                 raise FieldResolutionError("unsupported field root")
             continue
         if part.startswith("__") and part.endswith("__"):
@@ -119,10 +119,10 @@ def _sequence_get(value: Sequence[Any], segment: str) -> Tuple[bool, Any]:
     return True, value[index]
 
 
-def resolve_field(context: Mapping[str, Any], reference: str) -> FieldResolution:
+def resolve_field(context: Mapping[str, Any], reference: str, *, roots=ALLOWED_ROOTS) -> FieldResolution:
     """Resolve a safe dotted reference against an orchestration context."""
 
-    normalized = normalize_field_reference(reference)
+    normalized = normalize_field_reference(reference, roots=roots)
     parts = normalized.split(".")
     current: Any = context
 

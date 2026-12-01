@@ -1,0 +1,115 @@
+<div id="channel-templates-modal" class="app-modal is-hidden" role="dialog" aria-modal="true"
+     aria-labelledby="channel-templates-title">
+  <div class="app-modal-dialog app-modal-dialog-wide">
+    <div class="app-modal-header">
+      <h2 id="channel-templates-title">{{ _('channels.templates.manage') }}</h2>
+      <button type="button" class="app-modal-close" data-modal-close aria-label="{{ _('common.close') }}">×</button>
+    </div>
+    <div class="app-modal-body">
+      <div class="table-wrapper">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">{{ _('channels.form.name') }}</th>
+              <th scope="col">{{ _('channels.form.team') }}</th>
+              <th scope="col">{{ _('channels.templates.kind') }}</th>
+              <th scope="col">{{ _('channels.table.status') }}</th>
+            </tr>
+          </thead>
+          <tbody id="channel-template-rows"></tbody>
+        </table>
+      </div>
+      <p id="channel-templates-status" class="muted" role="status"></p>
+    </div>
+    <div class="app-modal-footer">
+      <button type="button" class="btn btn-secondary" data-modal-close>{{ _('common.close') }}</button>
+      <button type="button" id="template-create" class="btn btn-primary" aria-haspopup="dialog">
+        {{ _('channels.templates.new') }}
+      </button>
+    </div>
+  </div>
+</div>
+
+<div id="channel-template-editor" class="app-modal is-hidden" role="dialog" aria-modal="true"
+     aria-labelledby="template-editor-title">
+  <div class="app-modal-dialog app-modal-dialog-wide">
+    <div class="app-modal-header">
+      <h2 id="template-editor-title"></h2>
+      <button type="button" class="app-modal-close" data-modal-close aria-label="{{ _('common.close') }}">×</button>
+    </div>
+    <div class="app-modal-body template-workspace">
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="template-name">{{ _('channels.form.name') }}</label>
+          <input id="template-name" class="input" maxlength="120" required>
+        </div>
+        <div class="form-field">
+          <label for="template-team">{{ _('channels.form.team') }}</label>
+          <select id="template-team" class="input" required></select>
+        </div>
+        <div class="form-field">
+          <label for="template-kind">{{ _('channels.templates.kind') }}</label>
+          <select id="template-kind" class="input">
+            <option value="message">{{ _('channels.templates.message') }}</option>
+            <option value="json">Webhook JSON</option>
+          </select>
+        </div>
+        <label class="md-checkbox template-enabled-field">
+          <input id="template-enabled" type="checkbox"><span>{{ _('channels.form.enabled') }}</span>
+        </label>
+        <div id="template-subject-field" class="form-field form-field-full">
+          <label for="template-subject">{{ _('channels.templates.subject') }}</label>
+          <input id="template-subject" class="input">
+        </div>
+        <div class="form-field form-field-full">
+          <label for="template-body">{{ _('channels.templates.body') }}</label>
+          <textarea id="template-body" class="input code-textarea" rows="8" spellcheck="false" required></textarea>
+        </div>
+        <div class="form-field">
+          <label for="template-channel">{{ _('channels.templates.preview_channel') }}</label>
+          <select id="template-channel" class="input"></select>
+        </div>
+        <div class="form-field">
+          <label for="template-event">{{ _('channels.templates.event') }}</label>
+          <select id="template-event" class="input">
+            {% for event in ['notification', 'acknowledged', 'resolved', 'reminder', 'escalation'] %}
+              <option value="{{ event }}">{{ event }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-field form-field-full">
+          <label for="template-group">{{ _('channels.templates.preview_group') }}</label>
+          <input id="template-group" class="input" type="number" min="1">
+        </div>
+        <div class="form-field form-field-full">
+          <button type="button" id="template-preview" class="btn btn-secondary">{{ _('channels.templates.preview') }}</button>
+          <pre id="template-output" aria-live="polite"></pre>
+        </div>
+      </div>
+      <aside class="template-help" aria-labelledby="template-help-title">
+        <h3 id="template-help-title">{{ _('channels.templates.help') }}</h3>
+        <p>{{ _('channels.templates.help_fields') }}</p>
+        <code>{% raw %}[{{ priority }}] {{ title }}{% endraw %}</code>
+        <p>{{ _('channels.templates.help_metadata') }}</p>
+        <code>{% raw %}{{ labels.instance }}
+{{ annotations.description }}{% endraw %}</code>
+        <p>{{ _('channels.templates.help_default') }}</p>
+        <code>{% raw %}{{ service.name | default('—') }}{% endraw %}</code>
+        <div id="template-help-message">
+          <p>{{ _('channels.templates.help_links') }}</p>
+          <code>{% raw %}{{ annotations.runbook_url | default('') }}{% endraw %}</code>
+        </div>
+        <div id="template-help-json" hidden>
+          <p>{{ _('channels.templates.help_json') }}</p>
+          <code>{% raw %}{"group_id": "{{ group.id }}",
+ "labels": "{{ labels }}"}{% endraw %}</code>
+        </div>
+      </aside>
+    </div>
+    <div class="app-modal-footer">
+      <button type="button" id="template-delete" class="btn btn-danger">{{ _('channels.actions.delete') }}</button>
+      <button type="button" class="btn btn-secondary" data-modal-close>{{ _('shared.dialog.cancel') }}</button>
+      <button type="button" id="template-save" class="btn btn-primary">{{ _('channels.templates.save') }}</button>
+    </div>
+  </div>
+</div>

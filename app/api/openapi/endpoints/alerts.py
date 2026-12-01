@@ -56,7 +56,9 @@ def classification_operations():
             operation["requestBody"] = json_body(
                 "Supply the last review version (initially 0). For duplicate, specify exactly one canonical_group_id "
                 "or incident_id. For incident, supply incident_id or set create_incident. "
-                "Other outcomes accept a note only.", review_schema(writable=True),
+                "Creating an Incident or adding an operational link requires incidents:write in addition to "
+                "alerts:write. Selecting an existing target requires read access to that target and its API "
+                "domain. Other outcomes accept a note only.", review_schema(writable=True),
             )
         if method == "delete":
             operation["parameters"].append(query_param(
@@ -1985,8 +1987,8 @@ def paths():
                 "tags": ["alerts"],
                 "summary": "Get the active Incident linked to an AlertGroup",
                 "description": (
-                    "Returns the currently active operational Incident link for this AlertGroup, "
-                    "or null when there is no active Incident."
+                    "Returns the active operational link when both objects are readable, otherwise null for a "
+                    "readable AlertGroup without a visible link. API tokens require alerts:read and incidents:read."
                 ),
                 "security": bearer_security(),
                 "parameters": [path_param("alert_id", "AlertGroup id.")],
@@ -2001,7 +2003,10 @@ def paths():
             "post": {
                 "tags": ["alerts"],
                 "summary": "Create first-class Incident from AlertGroup",
-                "description": "Creates an operational Incident and a primary non-destructive link. The AlertGroup technical lifecycle is unchanged.",
+                "description": (
+                    "Creates an operational Incident and a primary link, preserving the AlertGroup technical "
+                    "lifecycle. API tokens require alerts:write and incidents:write."
+                ),
                 "security": bearer_security(),
                 "parameters": [path_param("alert_id", "AlertGroup id.")],
                 "requestBody": json_body("Optional Incident overrides.", {"type": "object", "properties": {

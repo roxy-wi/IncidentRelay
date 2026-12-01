@@ -308,6 +308,15 @@ def can_read_team(user, team_id):
     return authorization.authorize_team(user, team_id, "read")
 
 
+def can_read_team_object(user, target):
+    """Check the referenced object's current owner, including unowned historical rows."""
+    if user is None or target is None:
+        return False
+    if target.team_id is None:
+        return is_admin_user(user)
+    return can_read_team(user, target.team_id)
+
+
 def can_view_team_oncall(user, team_id):
     """Apply credential bounds and the existing team oncall permission."""
     return authorization.authorize_team(user, team_id, "oncall")

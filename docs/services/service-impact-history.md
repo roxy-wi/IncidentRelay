@@ -26,7 +26,7 @@ Snapshots can be created in two ways:
 - automatically by the scheduler;
 - manually with **Capture snapshot** in the History tab.
 
-Manual snapshots are useful before or after a maintenance window, during an incident, or after changing dependencies so you can compare the impact model later.
+For each source, set of visible teams and set of calculation options, the first check saves a full snapshot. Later checks save a full snapshot when the result changes. A return to a previous state starts a new snapshot. An unchanged result stores only its observation time. Charts count actual checks and retain gaps when the scheduler was offline. A repeated manual capture returns the same ID with HTTP 200. A new snapshot returns HTTP 201.
 
 ## What data is used to build a snapshot
 
@@ -80,7 +80,7 @@ Each service row stores the service-level result, for example:
 - root causes;
 - explanation;
 - blast radius;
-- original Impact row payload.
+- any additional fields required to reconstruct the original Impact row in the API.
 
 Names are stored together with ids so old snapshots remain readable even if a service or team is renamed later.
 
@@ -135,7 +135,20 @@ impact_snapshot_interval_seconds = 300
 impact_snapshot_retention_days = 365
 ```
 
-With these settings, IncidentRelay stores a snapshot every five minutes and keeps one year of history.
+With these settings, IncidentRelay checks the state every five minutes and keeps one year of observations. Each state remains available while an observation inside the retention window refers to it.
+
+## Reclaiming SQLite disk space
+
+After upgrading and migrating, run `venv/bin/python manage.py compact-impact-snapshots --limit 100` from the application directory. The default mode estimates redundant JSON bytes for the selected snapshots. Omit the limit to assess the entire database. Pass `--apply` to rewrite matching copies of historical JSON, one snapshot per transaction. Historical IDs, capture times and service details are preserved. For incremental batches pass `--after-id` with the previous batch's `last_id` and a new `--limit`. Rerunning a batch is safe.
+
+SQLite can reuse the resulting free pages. To return space to the filesystem on a nearly full host, use a separate local volume large enough for a consistent backup and a compact image. Allow about 25 GiB for a 10.55 GiB database. Keep the web service, scheduler and any other workers that open the database stopped through the final copy and verification.
+
+1. Make a backup on the separate volume using Python's SQLite `Connection.backup`. Check that `PRAGMA quick_check` returns `ok` and `PRAGMA foreign_key_check` returns zero rows.
+2. Run `venv/bin/python manage.py compact-impact-snapshots --apply` against the intended database. Checkpoint its WAL with `PRAGMA wal_checkpoint(TRUNCATE)` and confirm the busy flag is zero. Use `VACUUM INTO` with a fresh destination on the separate volume.
+3. Before replacing the original, verify the compact image with `PRAGMA integrity_check`, `PRAGMA foreign_key_check` and row counts for the snapshot, item and observation tables. Close all connections and confirm the original has no WAL, SHM or journal sidecars.
+4. With both verified copies on the separate volume and the services still stopped, copy the compact image over the original file, preserving ownership and permissions. Flush and compare the file byte for byte before starting services. Keep the backup through verification of the History view and the next scheduler observation.
+
+The Russian edition includes the complete procedure and shell commands. [SQLite maintenance procedure](../ru/services/service-impact-history.md#как-освободить-место-в-sqlite) · [SQLite VACUUM](https://www.sqlite.org/lang_vacuum.html)
 
 ## Typical use cases
 

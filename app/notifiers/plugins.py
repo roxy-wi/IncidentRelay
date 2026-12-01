@@ -1,6 +1,7 @@
 import logging
 
 from app.notifiers.base import BaseNotifier
+from app.services.notifications.templates import RenderedMessage, channel_content, markdown_message
 from app.services.outbound_http import safe_request
 from app.services.links import build_alert_web_url, build_source_event_url
 from app.services.routing.service_context import (
@@ -93,10 +94,13 @@ class IncomingWebhookNotifier(BaseNotifier):
         if not webhook_url:
             raise RuntimeError("webhook_url is missing")
 
-        response = safe_request(
-            "POST",
-            webhook_url,
-            json={
+        custom = channel_content(channel, alert, event_type)
+        if isinstance(custom, RenderedMessage):
+            text = markdown_message(custom.text) if self.name in {"teams", "mattermost"} else custom.text
+        if custom is not None and not isinstance(custom, RenderedMessage):
+            payload = custom
+        else:
+            payload = {
                 "text": text,
                 "alert_id": alert.id,
                 "alert_url": build_alert_web_url(alert),
@@ -141,9 +145,8 @@ class IncomingWebhookNotifier(BaseNotifier):
                     for runbook in get_alert_service_runbooks(alert)
                 ],
                 "correlation": serialize_alert_correlation(alert),
-            },
-            timeout=10,
-        )
+            }
+        response = safe_request("POST", webhook_url, json=payload, timeout=10)
         response.raise_for_status()
         return {"provider": self.name}
 
@@ -166,9 +169,11 @@ class DiscordNotifier(IncomingWebhookNotifier):
         if not webhook_url:
             raise RuntimeError("webhook_url is missing")
 
-        response = safe_request(
-            "POST", webhook_url, json={"content": text}, timeout=10
-        )
+        custom = channel_content(channel, alert, event_type)
+        payload = {"content": text} if custom is None else {
+            "content": markdown_message(custom.text)[:2000], "allowed_mentions": {"parse": []},
+        }
+        response = safe_request("POST", webhook_url, json=payload, timeout=10)
         response.raise_for_status()
         return {"provider": self.name}
 

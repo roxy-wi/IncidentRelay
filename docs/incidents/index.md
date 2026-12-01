@@ -80,6 +80,12 @@ Read `GET /api/alert-groups/{id}/classification` for the current assessment and 
 Use `DELETE /api/alert-groups/{id}/classification?version=N` to clear it. A conflicting edit
 returns 409. The technical timeline and audit record each change.
 
+Personal API tokens need `alerts:write` to change a classification. Creating an Incident
+from an AlertGroup or linking it to an existing Incident during classification also requires `incidents:write` and
+responder access to the owning team. Selecting an existing target requires read access
+to its team and the corresponding scope (`alerts:read` or `incidents:read`).
+To fetch the active Incident via `GET /api/alert-groups/{id}/incident`, grant both read scopes.
+
 The Alerts list shows the outcome next to the group title. Use the **Classification** filter
 to select one or more outcomes. **Unclassified** includes groups whose assessment was cleared.
 The API applies the same filter before pagination, for example
