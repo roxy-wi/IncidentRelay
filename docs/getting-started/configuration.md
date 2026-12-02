@@ -191,6 +191,21 @@ full. Set `pool_enabled = false` to close physical connections after use.
 Budget PostgreSQL's connection limit across all web processes, scheduler
 delivery threads, and other workers. Pool limits are not shared between processes.
 
+### Moving from SQLite to PostgreSQL
+
+1. Stop IncidentRelay, the scheduler and all workers. Back up SQLite. With the SQLite configuration still active, run `python manage.py migrate` from the release you will use for the transfer.
+2. Create an empty PostgreSQL database owned by the IncidentRelay database user.
+3. Run the transfer command from the repository root with your PostgreSQL host, port, database name and user.
+
+   ```bash
+   python tools/migrate_sqlite_to_postgres.py /var/lib/incidentrelay/incidentrelay.db \
+     --pg-host db.example.org --pg-port 5432 --pg-database incidentrelay --pg-user incidentrelay --pg-password
+   ```
+
+   Pass `--pg-password` without a value for a hidden password prompt. For unattended runs, set `INCIDENTRELAY__DATABASE__PASSWORD__FILE` and omit the flag. The connection options apply only to this transfer. If IncidentRelay is already configured for PostgreSQL, the SQLite path is the only required argument.
+
+4. When the command prints `Migration complete.`, point the IncidentRelay configuration at the same PostgreSQL database, keep your existing encryption keys and start the application, scheduler and workers. The script opens SQLite read-only. If the import fails, PostgreSQL rolls back the transfer and you can retry.
+
 ## Outbound HTTP network policy
 
 IncidentRelay protects administrator-configured outbound HTTP requests against

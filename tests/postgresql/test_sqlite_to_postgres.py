@@ -1,0 +1,134 @@
+"""Exercise the operator's migration command against a real PostgreSQL database."""
+
+import os
+import sqlite3
+import subprocess
+import sys
+import uuid
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+from peewee import PostgresqlDatabase, SqliteDatabase
+
+from app.modules.db.models import AlertGroup, AlertGroupEpisode, Group
+from app.settings import Config
+
+
+ROOT = Path(__file__).resolve().parents[2]
+pytestmark = pytest.mark.postgresql
+
+
+@pytest.fixture
+def destination(db):
+    name = "ir_transfer_" + uuid.uuid4().hex
+    db.execute_sql(f'CREATE DATABASE "{name}"')
+    target = PostgresqlDatabase(
+        name, user=Config.DB_USER, password=Config.DB_PASSWORD,
+        host=Config.DB_HOST, port=Config.DB_PORT or 5432,
+    )
+    try:
+        yield target
+    finally:
+        if not target.is_closed():
+            target.close()
+        db.execute_sql(f'DROP DATABASE "{name}"')
+
+
+def run_python(*args, backend, database):
+    return subprocess.run(
+        [sys.executable, *args], cwd=ROOT, text=True, capture_output=True,
+        env={**os.environ, "INCIDENTRELAY__DATABASE__TYPE": backend,
+             "INCIDENTRELAY__DATABASE__NAME": str(database)},
+        check=False,
+    )
+
+
+def test_transfer_preserves_data_and_rolls_back_on_invalid_reference(tmp_path, destination):
+    source = tmp_path / "ir source.db"
+    setup = run_python("manage.py", "migrate", backend="sqlite", database=source)
+    assert setup.returncode == 0, setup.stderr
+
+    title = "Сбой\tAPI\r\n" + r"\N"
+    sqlite = SqliteDatabase(source)
+    models = [AlertGroup, AlertGroupEpisode, Group]
+    with sqlite, sqlite.bind_ctx(models, bind_refs=False, bind_backrefs=False):
+        for index in range(300):
+            Group.create(slug=f"group-{index}", name=f"Group {index}")
+        group = AlertGroup.create(id=42, source="test", group_key_hash="hash", group_key="key",
+                                  title=title, severity="", acknowledged_at=None, silenced=True)
+        episode = AlertGroupEpisode.create(id=7, alert_group=group, ordinal=1)
+        # An old SQLite installation with FK enforcement off can contain dangling IDs.
+        AlertGroup.update(current_episode=999).where(AlertGroup.id == group.id).execute()
+
+    def transfer():
+        return run_python("tools/migrate_sqlite_to_postgres.py", str(source),
+                          backend="postgresql", database=destination.database)
+
+    failed = transfer()
+    assert failed.returncode != 0 and "FOREIGN_KEY_VIOLATION" in failed.stderr
+    assert destination.get_tables() == []
+    with closing(sqlite3.connect(source)) as repair, repair:
+        repair.execute("UPDATE alert_group SET current_episode_id = ? WHERE id = 42", (episode.id,))
+
+    copied = transfer()
+    assert copied.returncode == 0, copied.stderr
+    assert copied.stdout.strip() == "Migration complete."
+    assert destination.execute_sql("SELECT count(*) FROM oncall_group").fetchone() == (300,)
+    assert destination.execute_sql("""
+        SELECT g.title, g.severity, g.acknowledged_at, g.silenced, e.alert_group_id, e.uid::text
+        FROM alert_group g JOIN alert_group_episode e ON g.current_episode_id = e.id
+        WHERE g.id = 42
+    """).fetchone() == (title, "", None, True, 42, str(episode.uid))
+    assert destination.execute_sql(
+        "SELECT nextval(pg_get_serial_sequence('alert_group', 'id'))"
+    ).fetchone() == (43,)
+    assert destination.execute_sql(
+        "SELECT nextval(pg_get_serial_sequence('team', 'id'))"
+    ).fetchone() == (1,)
+
+    repeated = transfer()
+    assert repeated.returncode != 0 and "not empty" in repeated.stderr
+    assert destination.execute_sql("SELECT count(*) FROM alert_group").fetchone() == (1,)
+
+
+def test_connection_options_select_postgres_with_sqlite_config(tmp_path, destination, monkeypatch):
+    source = tmp_path / "source.db"
+    setup = run_python("manage.py", "migrate", backend="sqlite", database=source)
+    assert setup.returncode == 0, setup.stderr
+    with closing(sqlite3.connect(source)) as connection, connection:
+        migration_count = connection.execute("SELECT count(*) FROM migration").fetchone()
+
+    # Force the CLI to supply each setting, including overriding a mounted secret.
+    with monkeypatch.context() as env:
+        env.setenv("INCIDENTRELAY__DATABASE__HOST", "wrong-host.invalid")
+        env.setenv("INCIDENTRELAY__DATABASE__PORT", "1")
+        env.setenv("INCIDENTRELAY__DATABASE__USER", "wrong-user")
+        env.delenv("INCIDENTRELAY__DATABASE__PASSWORD", raising=False)
+        env.setenv("INCIDENTRELAY__DATABASE__PASSWORD__FILE", str(tmp_path / "absent"))
+        copied = run_python(
+            "tools/migrate_sqlite_to_postgres.py", str(source),
+            "--pg-database", destination.database, "--pg-host", Config.DB_HOST,
+            "--pg-port", str(Config.DB_PORT or 5432), "--pg-user", Config.DB_USER,
+            "--pg-password", Config.DB_PASSWORD, backend="sqlite", database=source,
+        )
+        code, error = copied.returncode, copied.stderr
+        assert code == 0, error
+    assert destination.execute_sql("SELECT count(*) FROM migration").fetchone() == migration_count
+
+    # Override only the database name; the connection uses the configured credentials.
+    repeated = run_python("tools/migrate_sqlite_to_postgres.py", str(source), "--pg-database", destination.database,
+                          backend="postgresql", database="unused_database")
+    assert repeated.returncode != 0 and "not empty" in repeated.stderr
+
+
+@pytest.mark.parametrize(("flags", "message"), [
+    (["--pg-port", "65536"], "--pg-port must be between"),
+    (["--pg-database", ""], "--pg-database requires a database name"),
+    (["--pg-host", "localhost"], "Pass --pg-database NAME"),
+])
+def test_invalid_destination_arguments(tmp_path, flags, message):
+    source = tmp_path / "missing.db"
+    result = run_python("tools/migrate_sqlite_to_postgres.py", str(source), *flags, backend="sqlite", database=source)
+    assert result.returncode != 0
+    assert message in result.stderr
