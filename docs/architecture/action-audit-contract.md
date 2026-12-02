@@ -52,7 +52,9 @@ is a no-op and generates neither record. Similarly, `resolve` maps to
 | Change Incident status | `incident.status_change` | `incident_status_changed` |
 | Link/unlink AlertGroup | `incident.group_link` / `incident.group_unlink` | `incident_group_linked` / `incident_group_unlinked` |
 | Change AlertGroup link type | `incident.group_relation_change` | `incident_group_relation_changed` (link ID, AlertGroup ID, previous and new type) |
+| Move or consolidate Incident links during an AlertGroup merge | `incident.group_links_merge` | `incident_group_links_merged` (target group, source groups and resulting relation type) |
 | Reopen Incident via AlertGroup | `incident.reopen_by_alert_group` | `incident_reopened_by_alert_group` |
+| Merge operational Incidents | `incident.merge` for each Incident | `incident_merged_into` on the source and `incident_merged_from` on the target, with both Incident IDs |
 
 Internal integrations that call ACK/Resolve without an explicit source are
 recorded as `system`; upstream event handlers should identify their source.

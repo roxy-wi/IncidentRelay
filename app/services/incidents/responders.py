@@ -16,7 +16,7 @@ from app.modules.db.models import (
     User,
     UserGroup,
 )
-from app.services.incidents.core import _audit
+from app.services.incidents.core import _audit, require_unmerged
 from app.services.incidents.responder_display import (
     responder_target_label,
     user_display_name,
@@ -370,6 +370,7 @@ def create_incident_responder(
             if not _can_operate_incident_responders(user, incident):
                 raise PermissionError("Incident responder permission required")
             user_id = user.id
+        require_unmerged(incident)
         _validate_responder_target(incident, target_type, target_id)
         responder = incidents_repo.create_incident_responder(
             incident.id,
@@ -426,6 +427,7 @@ def set_incident_responder_status(
             and _can_act_as_responder_target(user, responder, status)
         ):
             raise PermissionError("Not an actionable invitation for your team")
+        require_unmerged(incident)
         if responder.status == status:
             # Repeated requests must not replace the original actor, response or
             # concrete assignee, nor produce duplicate events and audit entries.

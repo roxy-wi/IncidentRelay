@@ -100,6 +100,7 @@ from app.modules.db.models import (  # noqa: E402
     IncidentPriority,
     Incident,
     IncidentAlertGroupLink,
+    IncidentMerge,
     IncidentEvent,
     IncidentNotificationDelivery,
     IncidentResponder,
@@ -136,6 +137,7 @@ from app.modules.db.models import (  # noqa: E402
 
 
 CLEANUP_MODELS = [
+    IncidentMerge,
     DirectorySyncCurrent,
     DirectorySyncShift,
     DirectorySyncBinding,

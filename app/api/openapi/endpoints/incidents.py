@@ -560,10 +560,51 @@ INCIDENT_DETAIL_SCHEMA = {
     **INCIDENT_SCHEMA,
     "properties": {
         **INCIDENT_SCHEMA["properties"],
+        "merged_into_id": {"type": "integer", "nullable": True, "description": "Current canonical Incident, if merged."},
         "alert_groups": {"type": "array", "items": INCIDENT_ALERT_GROUP_LINK_SCHEMA},
         "events": {"type": "array", "items": INCIDENT_EVENT_SCHEMA},
     },
 }
+
+
+def _merge_path(standard_errors, *, preview):
+    identifier = {"type": "integer", "minimum": 1}
+    token = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    summary = {"type": "object", "properties": {"id": identifier, "title": {"type": "string"},
+                                                 "row_version": identifier}}
+    fields = {"target_incident_id": identifier}
+    required = ["target_incident_id"]
+    if preview:
+        group = {"type": "object", "properties": {
+            "id": identifier, "title": {"type": "string"}, "source_link_id": identifier,
+            "target_link_id": {**identifier, "nullable": True},
+            "relation_type": {"type": "string"}, "result_type": {"type": "string"},
+        }}
+        service = {"type": "object", "properties": {
+            "id": identifier, "name": {"type": "string"}, "already_linked": {"type": "boolean"},
+        }}
+        result = {"source": summary, "target": summary, "alert_groups": {"type": "array", "items": group},
+                  "services": {"type": "array", "items": service}, "preview_token": token,
+                  "pending_request_count": {"type": "integer", "minimum": 0},
+                  "primary_conflict": {"type": "object", "nullable": True,
+                                       "properties": {"source_id": identifier, "target_id": identifier}}}
+    else:
+        fields.update(preview_token=token, keep_target_primary={"type": "boolean", "default": False,
+                      "description": "Required to acknowledge competing primary AlertGroups."})
+        required.append("preview_token")
+        result = {"source_incident_id": identifier, "merged_into_id": identifier}
+    return {"post": {
+        "tags": ["incidents"], "security": [{"bearerAuth": []}],
+        "summary": "Preview Incident merge" if preview else "Confirm Incident merge",
+        "description": "Merge two open Incidents owned by the same team. Changes after preview require a new preview.",
+        "parameters": [path_param("incident_id", "Source Incident id.")],
+        "requestBody": json_body("Canonical target and confirmation fields.", {
+            "type": "object", "additionalProperties": False, "required": required, "properties": fields,
+        }),
+        "responses": {"200": response("Merge preview." if preview else "Merge completed.", {
+            "type": "object", "required": list(result), "properties": result,
+        }), **standard_errors},
+    }}
 
 
 def tags():
@@ -674,6 +715,8 @@ def paths():
                 },
             },
         },
+        "/api/incidents/{incident_id}/merge/preview": _merge_path(standard_errors, preview=True),
+        "/api/incidents/{incident_id}/merge": _merge_path(standard_errors, preview=False),
         "/api/incidents/{incident_id}/status": {
             "post": {
                 "tags": ["incidents"],

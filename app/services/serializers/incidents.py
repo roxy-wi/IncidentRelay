@@ -1,5 +1,6 @@
 import json
 
+from app.modules.db.models import IncidentMerge
 from app.modules.user_colors import user_color
 from app.services.serializers.common import serialize_utc_datetime
 
@@ -46,7 +47,12 @@ def serialize_incident(incident, *, current_user=None, include_details=False):
         "updated_at": serialize_utc_datetime(incident.updated_at),
     }
     if include_details:
+        merged_into_id = None
+        if incident.workflow_status == "closed":
+            merged_into_id = (IncidentMerge.select(IncidentMerge.merged_into)
+                              .where(IncidentMerge.source == incident.id).scalar())
         data.update({
+            "merged_into_id": merged_into_id,
             "summary": incident.summary,
             "root_cause": incident.root_cause,
             "resolution_summary": incident.resolution_summary,

@@ -246,6 +246,10 @@ body.md-theme .incidents-inline-form > .btn {justify-self:end;width:auto;align-s
 
 /* Incident-specific content spacing; section headers use workspace_sections.css. */
 body.md-theme .incidents-workspace .incidents-operation-grid { padding: 20px; }
+body.md-theme #incident-merge { padding: 0 20px 20px; }
+body.md-theme #incident-merge summary { cursor: pointer; font-weight: 600; }
+body.md-theme #incident-merge[open] summary { margin-bottom: 12px; }
+body.md-theme #incident-merge-result { overflow-wrap: anywhere; }
 body.md-theme .incidents-workspace .incidents-linked-groups { padding: 20px 20px 16px; }
 body.md-theme .incidents-workspace .incidents-link-controls { padding: 0 20px 20px; }
 body.md-theme .incidents-workspace .incidents-collaboration-card > .incidents-collection,

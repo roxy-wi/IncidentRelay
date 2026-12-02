@@ -2004,6 +2004,19 @@ class Incident(BaseModel):
         )
 
 
+class IncidentMerge(BaseModel):
+    """Canonical destination for a historical Incident."""
+
+    source = ForeignKeyField(Incident, primary_key=True, backref="merge_record", on_delete="CASCADE")
+    merged_into = ForeignKeyField(Incident, backref="merged_incidents", on_delete="RESTRICT")
+    merged_by = ForeignKeyField(User, null=True, on_delete="SET NULL")
+    merged_at = DateTimeField(default=utc_now)
+
+    class Meta:
+        table_name = "incident_merge"
+        constraints = [Check("source_id <> merged_into_id")]
+
+
 class IncidentComment(BaseModel):
     """Operational comment attached to a first-class Incident."""
 

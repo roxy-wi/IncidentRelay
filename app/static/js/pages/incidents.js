@@ -26,7 +26,7 @@ function incidentAsArray(value) {
 
 function incidentCanRespond(incident) {
     const permissions = (incident && incident.permissions) || {};
-    return Boolean(permissions.can_respond);
+    return Boolean(permissions.can_respond && !incident.merged_into_id);
 }
 
 function incidentCanCreateForTeam(team) {
@@ -651,6 +651,12 @@ function renderIncidentDetails(incident) {
     );
 
     const summary = $("#incident-details-summary").empty();
+    if (incident.merged_into_id) {
+        summary.append($("<a>").addClass("incidents-service-link")
+            .attr("href", buildIncidentDetailsUrl(incident.merged_into_id))
+            .text(i18n.t("incidents.merge.open", {id: incident.merged_into_id})));
+    }
+    renderIncidentMergeControls(incident);
     summary.append(incidentDetailItem(i18n.t("incidents.form.status"), incidentStatusLabel(incident.workflow_status)));
     summary.append(incidentDetailItem(i18n.t("incidents.form.priority"), String(incident.priority || "p3").toUpperCase()));
     summary.append(incidentDetailItem(i18n.t("incidents.form.team"), incident.team_name || incident.team_slug || "-"));
@@ -789,6 +795,12 @@ function renderIncidentEvents(events) {
             const groupLabel = data.alert_group_id ? "#" + data.alert_group_id + " · " : "";
             detail.append($("<div>").addClass("table-subtitle").text(groupLabel
                 + i18n.t("incidents.links." + data.from) + " → " + i18n.t("incidents.links." + data.to)));
+        }
+        const otherIncident = event.event_type === "incident_merged_into" ? data.target_incident_id
+            : event.event_type === "incident_merged_from" ? data.source_incident_id : null;
+        if (otherIncident) {
+            detail.append($("<a>").addClass("incidents-service-link").attr("href", buildIncidentDetailsUrl(otherIncident))
+                .text("#" + otherIncident));
         }
         if (event.source_type === "AlertGroup") {
             detail.append($("<a>").attr("href", "/alerts/" + encodeURIComponent(event.source_id))

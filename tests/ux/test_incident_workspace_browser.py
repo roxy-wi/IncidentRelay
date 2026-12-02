@@ -54,6 +54,11 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
         data={"from": "resolved", "to": "investigating", "alert_group_id": alert_group.id},
     )
     token, _ = create_access_token(admin)
+    merge_source = Incident.create(team=team, title="Merge browser source")
+    merge_target = Incident.create(team=team, title="Merge browser target")
+    for item in (merge_source, merge_target):
+        primary = create_impact_alert_group(team=team, service=service, summary=item.title + " primary")
+        IncidentAlertGroupLink.create(incident=item, alert_group=primary, relation_type="primary")
     reader_token, _ = create_access_token(reader)
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -65,6 +70,7 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
         "helpTeamId": help_team.id, "helperToken": helper_token,
         "serviceId": service.id, "groupId": alert_group.id, "actorName": admin.display_name or admin.username,
         "declarationGroupId": declaration_group.id, "relatedGroupId": related_group.id,
+        "mergeSource": merge_source.id, "mergeTarget": merge_target.id,
     })}
     try:
         result = subprocess.run(

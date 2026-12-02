@@ -197,6 +197,17 @@
               <button id="incident-unassign" type="button" class="btn btn-small">{{ _('incidents.actions.unassign') }}</button>
             </div>
           </div>
+          <details id="incident-merge" class="form-body is-hidden">
+            <summary>{{ _('incidents.merge.action') }}</summary>
+            <div class="incidents-inline-form">
+              <div class="incidents-form-field">
+                <label for="incident-merge-target">{{ _('incidents.merge.target') }}</label>
+                <select id="incident-merge-target" class="input"><option value=""></option></select>
+              </div>
+              <button type="button" id="incident-merge-preview" class="btn btn-secondary" disabled>{{ _('incidents.merge.preview') }}</button>
+            </div>
+            <div id="incident-merge-result" aria-live="polite"></div>
+          </details>
         </section>
 
         <section class="card incidents-links-card workspace-section" data-section="alerts">

@@ -66,6 +66,30 @@ and records both types in the Incident activity and audit log. The response
 contains the updated link and Incident version. On `409`, reload the Incident and
 links before retrying. Closed and cancelled Incidents cannot be edited this way.
 
+### Merging linked alert groups
+
+When you merge groups from **Alerts**, their open Incident link follows the target group.
+If several groups belong to the same Incident, the target keeps a single link. A `primary`
+link takes precedence. Otherwise the target keeps its own type, or inherits the oldest
+source link’s type if it had no link. Former links stay in the history.
+
+Groups linked to different open Incidents return a conflict (HTTP 409). Review their
+links and unlink the incorrect association before retrying. A resolved Incident counts
+as open until it is closed. Links to closed or cancelled Incidents remain on the original
+groups. Before reopening a closed Incident, unlink any groups that have since been merged.
+
+### Merge two Incidents
+
+Open the Incident you want to close. Under **Operations**, expand **Merge incidents**,
+find the Incident to keep by title or ID, and preview the merge. Both must be open
+and owned by the same team. Review the AlertGroups, affected services and pending
+help requests. If both have a primary AlertGroup, confirm that the target keeps its
+primary and the source group becomes related. If the preview expires, refresh it.
+
+Confirmation transfers the links and expires pending requests on the source.
+The source remains available at its original URL with its comments, participants,
+history and a link to the current canonical Incident. Both timelines record the merge.
+
 ## Classifying an AlertGroup
 
 Open the AlertGroup and choose **Classify**. Select an outcome and optionally add a note.

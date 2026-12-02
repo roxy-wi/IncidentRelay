@@ -6,6 +6,7 @@ from app.modules.common import utc_now
 from app.modules.db import incident_core_repo
 from app.modules.db.models import Change, ChangeIncidentLink, Incident
 from app.services.audit import write_audit
+from app.services.incidents.core import IncidentConflictError, require_unmerged
 from app.services.change_intelligence import reading, reviewing
 from app.services.rbac import current_user
 from app.services.serializers.common import serialize_utc_datetime as timestamp
@@ -53,6 +54,10 @@ def lock_incident(incident_id, teams):
         raise DoesNotExist()
     incident_query(teams).where(Incident.id == incident_id).get()
     reviewing.require_response(incident, teams)
+    try:
+        require_unmerged(incident)
+    except IncidentConflictError as exc:
+        raise reviewing.ReviewConflict("incident_merged", str(exc)) from exc
     return incident
 
 

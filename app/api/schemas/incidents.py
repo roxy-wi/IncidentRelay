@@ -79,6 +79,15 @@ class IncidentAssignmentSchema(ApiModel):
     assignee_id: int | None = Field(default=None, ge=1)
 
 
+class IncidentMergePreviewSchema(ApiModel):
+    target_incident_id: int = Field(ge=1)
+
+
+class IncidentMergeConfirmSchema(IncidentMergePreviewSchema):
+    preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+    keep_target_primary: bool = False
+
+
 class IncidentLinkSchema(ApiModel):
     alert_group_id: int = Field(ge=1)
     relation_type: IncidentRelationType = "related"

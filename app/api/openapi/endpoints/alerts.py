@@ -1331,6 +1331,8 @@ def paths():
                 "summary": "Merge alert groups",
                 "description": (
                     "Moves child alerts from source groups into the target group. "
+                    "Transfers open Incident links to the target, preserving a primary relation. "
+                    "Moving links requires incidents:write for API tokens. "
                     "Source groups are marked as merged. The response is the recalculated target group."
                 ),
                 "operationId": "mergeAlertGroups",
@@ -1348,6 +1350,7 @@ def paths():
                     "401": response("Authentication required."),
                     "403": response("Access denied."),
                     "404": response("Alert group not found."),
+                    "409": response("Merge conflict, including links to different open Incidents."),
                 },
             }
         },

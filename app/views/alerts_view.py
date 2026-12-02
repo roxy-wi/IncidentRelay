@@ -654,29 +654,13 @@ def merge_alert_groups_view(target_group_id):
     user = _request_user()
     user_id = getattr(user, "id", None)
 
-    # Merge mutation, timeline and audit must commit or roll back together.
     try:
-        with incident_core_repo.write_transaction():
-            group = group_state.merge_alert_groups(
-                target_group_id=target_group_id,
-                source_group_ids=source_group_ids,
-                user_id=user_id,
-                reason=reason,
-            )
-
-            write_audit(
-                "alert_group.merge",
-                object_type="alert_group",
-                object_id=group.id,
-                team_id=group.team.id if group.team else None,
-                user_id=user_id,
-                data={
-                    "target_group_id": target_group_id,
-                    "source_group_ids": source_group_ids,
-                    "reason": reason,
-                },
-            )
-    except alerts_repo.AlertGroupMergeConflict as exc:
+        group = group_state.merge_alert_groups(
+            target_group_id=target_group_id, source_group_ids=source_group_ids, user_id=user_id, reason=reason,
+        )
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
+    except (alerts_repo.AlertGroupMergeConflict, IncidentConflictError) as exc:
         return make_error_response(
             error="conflict",
             message=str(exc),

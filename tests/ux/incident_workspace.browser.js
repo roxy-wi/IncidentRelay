@@ -427,6 +427,7 @@ async function main() {
         await page.goto(url);
         await ready();
         assert.equal(await page.locator("#incident-participant-add").isVisible(), false);
+        assert.equal(await page.locator("#incident-merge").isVisible(), false);
         await page.locator("#incident-team-help summary").click();
         await waitForText("#incident-help-requests", "Database response · Accepted");
         assert.equal(await page.locator("#incident-help-form button").isVisible(), false);
@@ -437,6 +438,36 @@ async function main() {
         await resultLink.waitFor({state: "visible"});
         assert.equal(await resultLink.getAttribute("href"), destination);
         assert.equal(await review.locator("[data-review-edit]").isVisible(), false);
+        await context.addCookies([{name: "incidentrelay_jwt", value: fixture.token, url: fixture.baseUrl}]);
+        await page.goto("/incidents/" + fixture.mergeSource);
+        const mergePanel = page.locator("#incident-merge");
+        await mergePanel.locator("summary").click();
+        await mergePanel.locator(".ts-control input").fill("Merge browser target");
+        await page.locator('#incident-merge-target-ts-dropdown .option[data-value="' + fixture.mergeTarget + '"]').click();
+        await mergePanel.getByRole("button", {name: "Preview merge"}).click();
+        const mergeConfirm = mergePanel.getByRole("button", {name: "Confirm merge"});
+        await mergeConfirm.waitFor();
+        assert.equal(await mergeConfirm.isDisabled(), true);
+        const canonicalPath = "/api/incidents/" + fixture.mergeTarget;
+        const canonical = await (await context.request.get(canonicalPath)).json();
+        const edit = await context.request.patch(canonicalPath, {
+            data: {title: "Updated canonical incident", row_version: canonical.row_version},
+        });
+        assert.equal(edit.status(), 200);
+        await mergePanel.getByRole("checkbox").check();
+        await mergeConfirm.click();
+        await waitForText("#incident-merge-result", "Preview the merge again");
+        await mergePanel.getByRole("button", {name: "Preview merge"}).click();
+        await waitForText("#incident-merge-result", "Updated canonical incident");
+        await mergePanel.getByRole("checkbox").check();
+        await mergeConfirm.click();
+        await page.waitForURL(url => url.pathname === "/incidents/" + fixture.mergeTarget);
+        await waitForText("#incident-events", "Source incident merged here");
+        await page.locator("#incident-events").getByRole("link", {name: "#" + fixture.mergeSource, exact: true}).click();
+        await page.locator("#incident-details-summary").getByRole("link", {
+            name: "Open canonical incident #" + fixture.mergeTarget,
+        }).waitFor();
+        assert.equal(await mergePanel.isVisible(), false);
         assert.deepEqual(errors, []);
         console.log("Workspace browser scenarios passed");
     } catch (error) {

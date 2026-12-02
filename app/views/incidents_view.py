@@ -14,6 +14,8 @@ from app.api.schemas.incidents import (
     IncidentCreateSchema,
     IncidentLinkSchema,
     IncidentLinkUpdateSchema,
+    IncidentMergePreviewSchema,
+    IncidentMergeConfirmSchema,
     IncidentTransitionSchema,
     IncidentUnlinkQuerySchema,
     IncidentUpdateSchema,
@@ -35,6 +37,7 @@ from app.services.incidents.core import (
     change_alert_group_relation,
     create_incident,
     link_alert_group,
+    mutable_incident,
     transition_incident,
     unlink_alert_group,
     update_incident,
@@ -65,6 +68,7 @@ from app.services.incidents.responders import (
     set_incident_responder_status,
     team_help_options,
 )
+from app.services.incidents.merge import merge_incidents
 
 incidents_bp = Blueprint("incidents_api", __name__)
 
@@ -106,6 +110,43 @@ def _service_error(exc):
     if isinstance(exc, IncidentConflictError):
         return make_error_response("conflict", str(exc), 409)
     return make_error_response("validation_error", str(exc), 400)
+
+
+@incidents_bp.errorhandler(IncidentConflictError)
+def incident_conflict(exc):
+    return _service_error(exc)
+
+
+def _merge_incident(incident_id, *, preview):
+    payload, error = validate_body(IncidentMergePreviewSchema if preview else IncidentMergeConfirmSchema)
+    if error:
+        return error
+    for pk in (incident_id, payload.target_incident_id):
+        _, error = _get_incident_or_error(pk, respond=True)
+        if error:
+            return error
+    try:
+        return jsonify(merge_incidents(
+            incident_id, payload.target_incident_id, user=_request_user(), api_token_id=current_api_token_id(),
+            preview_token=None if preview else payload.preview_token,
+            keep_target_primary=False if preview else payload.keep_target_primary,
+        ))
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
+    except LookupError:
+        return make_error_response("not_found", "Incident not found", 404)
+    except IncidentValidationError as exc:
+        return _service_error(exc)
+
+
+@incidents_bp.post("/<int:incident_id>/merge/preview")
+def preview_incident_merge(incident_id):
+    return _merge_incident(incident_id, preview=True)
+
+
+@incidents_bp.post("/<int:incident_id>/merge")
+def confirm_incident_merge(incident_id):
+    return _merge_incident(incident_id, preview=False)
 
 
 @incidents_bp.route("", methods=["GET"])
@@ -574,7 +615,7 @@ def add_incident_comment(incident_id):
     payload, error = validate_body(IncidentCommentCreateSchema)
     if error:
         return error
-    with db.atomic():
+    with mutable_incident(incident.id):
         comment = IncidentComment.create(incident=incident, author=_request_user_id(), body=payload.body)
         event = incident_core_repo.create_event(incident.id, "incident_comment_added", user_id=_request_user_id(),
                                                 data={"comment_id": comment.id})
@@ -630,7 +671,7 @@ def add_incident_affected_service(incident_id):
             return error
     elif not is_admin_user(_request_user()):
         return make_error_response("forbidden", "Service has no team scope", 403)
-    with incident_core_repo.incident_transaction(incident.id):
+    with mutable_incident(incident.id):
         existing = IncidentService.get_or_none(IncidentService.incident == incident.id,
                                                IncidentService.service == service.id)
         if existing:
@@ -657,7 +698,7 @@ def remove_incident_affected_service(incident_id, service_id):
     incident, error = _get_incident_or_error(incident_id, respond=True)
     if error:
         return error
-    with incident_core_repo.incident_transaction(incident.id):
+    with mutable_incident(incident.id):
         link = IncidentService.get_or_none(IncidentService.incident == incident.id,
                                            IncidentService.service == service_id)
         if link is None:
@@ -734,7 +775,7 @@ def add_incident_participant(incident_id):
         ).exists()
         if not in_group:
             return make_error_response("validation_error", "User is outside Incident group", 400)
-    with incident_core_repo.incident_transaction(incident.id):
+    with mutable_incident(incident.id):
         if incidents_repo.has_participant_conflict(incident.id, user.id, payload.role):
             return make_error_response("conflict", "Participant role already assigned", 409)
         try:
@@ -764,7 +805,7 @@ def remove_incident_participant(incident_id, participant_id):
     actor_id = _request_user_id()
     if actor_id is None:
         return make_error_response("forbidden", "Authenticated user required", 403)
-    with incident_core_repo.incident_transaction(incident.id):
+    with mutable_incident(incident.id):
         row = IncidentResponder.get_or_none(IncidentResponder.id == participant_id,
                                               IncidentResponder.incident == incident.id,
                                               IncidentResponder.status == "accepted")
@@ -839,7 +880,7 @@ def add_operational_stakeholder(incident_id):
                 return make_error_response("forbidden", "User outside incident group", 403)
     else:
         user = None
-    with incident_core_repo.incident_transaction(incident.id):
+    with mutable_incident(incident.id):
         # Include inactive rows so re-subscription never duplicates a stakeholder.
         lookup = ((IncidentStakeholder.user == user.id) if user else
                   (IncidentStakeholder.email == payload.email))
@@ -874,7 +915,7 @@ def remove_operational_stakeholder(incident_id, stakeholder_id):
     actor = _request_user_id()
     if actor is None:
         return make_error_response("forbidden", "Authenticated user required", 403)
-    with incident_core_repo.incident_transaction(incident.id):
+    with mutable_incident(incident.id):
         row = IncidentStakeholder.get_or_none(
             IncidentStakeholder.id == stakeholder_id,
             IncidentStakeholder.incident == incident.id,
@@ -921,6 +962,8 @@ def request_incident_responder_view(incident_id):
         row = request_incident_responder(
             incident_id=incident.id, payload=payload.model_dump(), user=user,
             api_token_id=current_api_token_id(), source="api")
+    except IncidentConflictError as exc:
+        return _service_error(exc)
     except incident_core_repo.IncidentConflictError:
         return make_error_response("conflict", "Responder request already exists", 409)
     except PermissionError:
@@ -948,6 +991,8 @@ def update_incident_responder_view(incident_id, responder_id):
             status=payload.status, response_message=payload.response_message,
             user_id=user.id, user=user,
             api_token_id=current_api_token_id(), source="api")
+    except IncidentConflictError as exc:
+        return _service_error(exc)
     except incident_core_repo.IncidentConflictError:
         return make_error_response(
             "conflict", "Responder request changed, expired or participant already assigned", 409,
@@ -976,6 +1021,10 @@ def _activity_event_data(event, visible_groups):
             "participant_id", "stakeholder_id", "comment_id")
     data = {key: raw[key] for key in keys
             if key in raw and isinstance(raw[key], (str, int, bool, type(None)))}
+    if event.event_type in {"incident_merged_into", "incident_merged_from"}:
+        for key in ("source_incident_id", "target_incident_id"):
+            if type(raw.get(key)) is int:
+                data[key] = raw[key]
     if isinstance(raw.get("fields"), list):
         data["fields"] = [field for field in raw["fields"] if isinstance(field, str) and field in {
             "title", "description", "priority", "service", "root_cause",
