@@ -1,6 +1,9 @@
+from datetime import datetime, timezone
 from html import escape
 from typing import Any
 
+from app.notifiers.label_fields import alert_annotation, present_label_fields
+from app.notifiers.telegram import timefmt
 from app.settings import Config
 from app.services.routing.service_context import (
     get_alert_service_links,
@@ -12,12 +15,14 @@ from app.services.alerts.priority import (
     alert_priority_label,
     format_alert_title_with_priority,
 )
-from app.services.links import build_source_event_url
+from app.services.links import _normalize_external_url, build_source_event_url
 from app.services.alerts.correlation import format_correlation_plain
 from app.services.alerts.shelving import get_active_shelve
 
 MAX_TELEGRAM_MESSAGE_LENGTH = 4096
 MAX_ALERT_MESSAGE_LENGTH = 1600
+MAX_FIELD_LENGTH = 300
+TRUNCATION_MARKER = "…"
 
 
 def _service_context_lines(alert: Any) -> list[str]:
@@ -82,27 +87,47 @@ def _raw(value: Any, default: str = "-") -> str:
     return text or default
 
 
-def _html(value: Any, default: str = "-") -> str:
-    """Return a Telegram-safe HTML value."""
+def _escape_within(text: str, limit: int) -> str:
+    """Escape ``text`` so the escaped result is at most ``limit`` characters.
 
-    return escape(_raw(value, default), quote=False)
+    Cuts between source characters, never inside an entity, and marks a cut
+    with the truncation marker.
+    """
+
+    if limit <= 0:
+        return ""
+
+    escaped = escape(text, quote=False)
+
+    if len(escaped) <= limit:
+        return escaped
+
+    pieces = []
+    used = 0
+    budget = limit - len(TRUNCATION_MARKER)
+
+    for char in text:
+        piece = escape(char, quote=False)
+
+        if used + len(piece) > budget:
+            break
+
+        pieces.append(piece)
+        used += len(piece)
+
+    return "".join(pieces) + TRUNCATION_MARKER
+
+
+def _html(value: Any, default: str = "-", limit: int = MAX_FIELD_LENGTH) -> str:
+    """Return a Telegram-safe HTML value of bounded length."""
+
+    return _escape_within(_raw(value, default), limit)
 
 
 def _attr(value: Any, default: str = "-") -> str:
     """Return a Telegram-safe HTML attribute value."""
 
     return escape(_raw(value, default), quote=True)
-
-
-def _trim_html(value: Any, limit: int = MAX_ALERT_MESSAGE_LENGTH) -> str:
-    """Return a length-limited escaped value."""
-
-    text = _raw(value)
-
-    if len(text) > limit:
-        text = text[: limit - 1] + "…"
-
-    return escape(text, quote=False)
 
 
 def _person_name(user: Any) -> str:
@@ -179,15 +204,35 @@ def _action_user(alert: Any, event_type: str, actor: Any = None) -> Any:
 
 
 def _format_dt(value: Any) -> str:
-    """Format a datetime-like value for Telegram."""
+    """Format a datetime-like value in the configured Telegram zone."""
 
-    if not value:
-        return "-"
+    return timefmt.format_moment(value)
+
+
+def _started_line(alert: Any) -> list[str]:
+    started = getattr(alert, "first_seen_at", None)
+
+    if not started:
+        return []
+
+    return [f"🕒 <b>Started:</b> {_html(_format_dt(started))}"]
+
+
+def _firing_for_line(alert: Any) -> list[str]:
+    started = getattr(alert, "first_seen_at", None)
+
+    if not started:
+        return []
 
     try:
-        return value.strftime("%d.%m.%Y %H:%M:%S UTC")
-    except Exception:
-        return _html(value)
+        if started.tzinfo is not None:
+            started = started.astimezone(timezone.utc).replace(tzinfo=None)
+
+        delta = datetime.now(timezone.utc).replace(tzinfo=None) - started
+    except (AttributeError, TypeError):
+        return []
+
+    return [f"⏱ <b>Firing for:</b> {_html(timefmt.format_duration(delta))}"]
 
 
 def _severity_icon(alert: Any) -> str:
@@ -195,7 +240,7 @@ def _severity_icon(alert: Any) -> str:
 
     severity = str(getattr(alert, "severity", "") or "").lower()
 
-    if severity in {"critical", "crit", "high", "error"}:
+    if severity in {"critical", "crit", "fatal", "disaster", "emergency", "high", "error"}:
         return "🚨"
 
     if severity in {"warning", "warn", "medium"}:
@@ -220,7 +265,7 @@ def _title(alert: Any, event_type: str) -> str:
         return f"🔕 <b>SHELVED · {title}</b>"
 
     if event_type == "acknowledged" or status == "acknowledged":
-        return f"✅ <b>ACKNOWLEDGED · {title}</b>"
+        return f"👀 <b>ACKNOWLEDGED · {title}</b>"
 
     if event_type == "reminder":
         return f"🔔 <b>REMINDER · {title}</b>"
@@ -246,6 +291,7 @@ def _state_note(alert: Any, event_type: str, actor: Any = None) -> list[str]:
         return [
             "🟢 <b>Alert has been resolved.</b>",
             f"👤 <b>Resolved by:</b> {_person_name(user)}",
+            *_started_line(alert),
             f"🕒 <b>Resolved at:</b> {_html(_format_dt(getattr(alert, 'resolved_at', None)))}",
         ]
 
@@ -255,6 +301,7 @@ def _state_note(alert: Any, event_type: str, actor: Any = None) -> list[str]:
         reason = getattr(shelf, "reason", None) if shelf else None
         lines = [
             "🔕 <b>Alert is temporarily shelved.</b>",
+            *_started_line(alert),
             f"🕒 <b>Until:</b> {_html(until)}",
         ]
         if reason:
@@ -263,8 +310,9 @@ def _state_note(alert: Any, event_type: str, actor: Any = None) -> list[str]:
 
     if event_type == "acknowledged" or status == "acknowledged":
         return [
-            "✅ <b>Alert has been acknowledged.</b>",
+            "👀 <b>Alert has been acknowledged.</b>",
             f"👤 <b>Acknowledged by:</b> {_person_name(user)}",
+            *_started_line(alert),
             f"🕒 <b>Acknowledged at:</b> {_html(_format_dt(getattr(alert, 'acknowledged_at', None)))}",
         ]
 
@@ -272,15 +320,52 @@ def _state_note(alert: Any, event_type: str, actor: Any = None) -> list[str]:
         return [
             "🔔 <b>This alert is still firing.</b>",
             f"🔁 <b>Reminder count:</b> {_html(getattr(alert, 'reminder_count', 0))}",
+            *_started_line(alert),
+            *_firing_for_line(alert),
         ]
 
     if event_type == "escalation":
         return [
             "⏫ <b>Alert has been escalated.</b>",
             f"📈 <b>Escalation level:</b> {_html(getattr(alert, 'escalation_level', 0))}",
+            *_started_line(alert),
         ]
 
-    return []
+    return _started_line(alert)
+
+
+def _joined_length(lines: list[str]) -> int:
+    """Length of ``lines`` joined by newlines, plus the newline before them."""
+
+    return sum(len(line) + 1 for line in lines)
+
+
+def _fit_blocks(blocks: list[list[str]], budget: int) -> tuple[list[str], int]:
+    """Keep whole blocks that fit the budget; mark skipped ones once.
+
+    Each block is a list of complete HTML lines, so dropping a block can never
+    leave an open tag or a partial entity behind.
+    """
+
+    kept = []
+    used = 0
+    skipped = False
+    marker_cost = len(TRUNCATION_MARKER) + 1
+
+    for block in blocks:
+        cost = _joined_length(block)
+
+        if used + cost + marker_cost <= budget:
+            kept.extend(block)
+            used += cost
+        else:
+            skipped = True
+
+    if skipped and used + marker_cost <= budget:
+        kept.append(TRUNCATION_MARKER)
+        used += marker_cost
+
+    return kept, used
 
 
 def _ack_url(alert: Any) -> str:
@@ -302,17 +387,17 @@ def format_telegram_alert_message(
 ) -> str:
     """Build a rich Telegram HTML message for an alert."""
 
-    lines = [
+    core_lines = [
         _title(alert, event_type),
         "",
     ]
 
     state_lines = _state_note(alert, event_type, actor)
     if state_lines:
-        lines.extend(state_lines)
-        lines.append("")
+        core_lines.extend(state_lines)
+        core_lines.append("")
 
-    lines.extend(
+    core_lines.extend(
         [
             f"Team: {_team_name(alert)}",
             f"Service: {_service_name(alert)}",
@@ -325,22 +410,30 @@ def format_telegram_alert_message(
         ]
     )
 
+    context_blocks = [
+        [f"{title}: {_html(value)}"] for title, value in present_label_fields(alert)
+    ]
+
     source_event_url = build_source_event_url(alert)
 
     if source_event_url:
-        lines.append(
-            f'🔗 <a href="{_attr(source_event_url)}">Open source event</a>'
+        context_blocks.append(
+            [f'🔗 <a href="{_attr(source_event_url)}">Open source event</a>']
         )
 
-    lines.extend(_service_context_lines(alert))
-
-    lines.extend(
-        [
-            "",
-            "<b>Message:</b>",
-            f"<blockquote>{_trim_html(getattr(alert, 'message', None))}</blockquote>",
-        ]
+    dashboard_url = _normalize_external_url(
+        alert_annotation(alert, "dashboard", "dashboard_url")
     )
+
+    if dashboard_url:
+        context_blocks.append([f'📊 <a href="{_attr(dashboard_url)}">Dashboard</a>'])
+
+    service_lines = _service_context_lines(alert)
+
+    if service_lines:
+        context_blocks.append(service_lines)
+
+    footer_lines = []
 
     if (
         getattr(alert, "status", None) == "firing"
@@ -348,18 +441,46 @@ def format_telegram_alert_message(
     ):
         ack_url = _ack_url(alert)
         if ack_url:
-            lines.extend(
+            footer_lines.extend(
                 [
                     "",
                     f"🔗 <a href=\"{_attr(ack_url)}\">ACK URL</a>",
                 ]
             )
 
-    lines.extend(_correlation_context_lines(alert))
+    correlation_lines = _correlation_context_lines(alert)
 
-    text = "\n".join(lines)
+    message_open = ["", "<b>Message:</b>"]
+    blockquote_markup = len("<blockquote></blockquote>") + 1
 
-    if len(text) <= MAX_TELEGRAM_MESSAGE_LENGTH:
-        return text
+    # The title, state, core fields, the message frame and the ACK link are
+    # required; the body and then the optional context share what is left.
+    required = (
+        _joined_length(core_lines)
+        + _joined_length(message_open)
+        + blockquote_markup
+        + _joined_length(footer_lines)
+    )
+    remaining = MAX_TELEGRAM_MESSAGE_LENGTH - required
 
-    return text[: MAX_TELEGRAM_MESSAGE_LENGTH - 1] + "…"
+    body = _escape_within(
+        _raw(getattr(alert, "message", None)),
+        max(min(MAX_ALERT_MESSAGE_LENGTH, remaining), 0),
+    )
+    remaining -= len(body)
+
+    context_lines, used = _fit_blocks(context_blocks, remaining)
+    remaining -= used
+
+    correlation_kept, _ = _fit_blocks(
+        [correlation_lines] if correlation_lines else [], remaining
+    )
+
+    return "\n".join(
+        core_lines
+        + context_lines
+        + message_open
+        + [f"<blockquote>{body}</blockquote>"]
+        + footer_lines
+        + correlation_kept
+    )
