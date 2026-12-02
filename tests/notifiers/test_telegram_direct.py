@@ -158,6 +158,7 @@ def test_matching_priority_sends_a_private_message_with_the_channel_buttons(db, 
     assert "Shelve 1h" in labels
     assert "Open alert in channel" in labels
     assert result["provider_payload"]["direct"]["chat_id"] == "4242"
+    assert result["provider_payload"]["direct"]["user_id"] == world.assignee.id
     assert result["provider_payload"]["direct"]["post_url"] == "https://t.me/c/500/901"
 
 
@@ -189,6 +190,7 @@ def test_ack_from_the_direct_message_updates_the_channel_post(db, monkeypatch):
             "message_id": 10,
             "direct": {
                 "chat_id": "4242",
+                "user_id": world.assignee.id,
                 "message_id": 902,
                 "post_url": "https://t.me/c/500/10",
             },
@@ -207,7 +209,7 @@ def test_ack_from_the_direct_message_updates_the_channel_post(db, monkeypatch):
         data=build_telegram_action_data("ack", world.alert.id, world.channel.id),
         from_user=SimpleNamespace(id=4242),
         message=SimpleNamespace(
-            chat=SimpleNamespace(id=4242),
+            chat=SimpleNamespace(id=4242, type="private"),
             message_id=902,
             reply_markup=markup,
         ),
@@ -219,7 +221,7 @@ def test_ack_from_the_direct_message_updates_the_channel_post(db, monkeypatch):
     assert world.alert.status == "acknowledged"
     posts = [item for item in bot.edited_text if str(item["chat_id"]) == CHANNEL_CHAT_ID]
     private = [item for item in bot.edited_text if str(item["chat_id"]) == "4242"]
-    assert posts
-    assert private
+    assert len(posts) == 1
+    assert len(private) == 1
     assert "acknowledged" in private[-1]["text"]
     assert "Team:" not in private[-1]["text"]

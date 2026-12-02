@@ -1,13 +1,23 @@
-"""Regression tests for safe message formatting with optional fields.
+"""Optional alert context must not break Telegram delivery.
 
-Dashboard can contain a name or relative path, which creates an invalid link.
-Long label values can push the final cutoff inside an HTML tag, causing
-Telegram to reject the entire alert. The dashboard link must be validated and
-optional fields must be budgeted before assembling the HTML.
+A dashboard value can be a name, a relative path or a scheme without a host;
+only an absolute HTTP(S) URL becomes a link. Long label values and long bodies
+full of escaped characters are budgeted before the HTML is assembled, so the
+message never exceeds the limit, never splits a tag or an entity, and keeps
+the title, state and ACK link.
 """
 
+import re
+from html.parser import HTMLParser
+
+import pytest
+
 from app.modules.db.models import AlertGroup
-from app.notifiers.telegram.templates import format_telegram_alert_message, MAX_TELEGRAM_MESSAGE_LENGTH
+from app.notifiers.telegram.templates import (
+    MAX_TELEGRAM_MESSAGE_LENGTH,
+    format_telegram_alert_message,
+)
+from app.settings import Config
 from tests.factories import (
     create_group,
     create_route,
@@ -16,213 +26,144 @@ from tests.factories import (
 )
 
 
-def test_valid_https_dashboard_url_is_included():
-    """An absolute HTTPS dashboard URL becomes a link."""
+_ENTITY_RE = re.compile(r"&(?!(?:lt|gt|amp|quot|#x27|#39);)")
 
+
+class _TagBalance(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.stack = []
+        self.errors = []
+
+    def handle_starttag(self, tag, attrs):
+        self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack[-1] != tag:
+            self.errors.append(tag)
+        else:
+            self.stack.pop()
+
+
+def _assert_valid_telegram_html(text):
+    assert len(text) <= MAX_TELEGRAM_MESSAGE_LENGTH
+    assert not _ENTITY_RE.search(text), "incomplete or raw entity"
+    parser = _TagBalance()
+    parser.feed(text)
+    parser.close()
+    assert parser.errors == []
+    assert parser.stack == []
+
+
+def _alert(name, **fields):
     group = create_group()
     team = create_team(group)
     assignee = create_user(group=group, is_admin=True)
     route = create_route(team)
-
-    alert = AlertGroup.create(
+    values = {
+        "message": "test",
+        "severity": "info",
+        "status": "firing",
+        **fields,
+    }
+    return AlertGroup.create(
         team=team,
         route=route,
         assignee=assignee,
         source="pytest",
-        group_key_hash="hash-valid-https",
-        group_key="key-valid-https",
-        title="ValidHTTPSDashboard",
-        message="test",
-        severity="info",
-        status="firing",
-        common_labels={"dashboard": "https://grafana.example.com/d/abc123"},
+        group_key_hash=f"hash-{name[:40]}",
+        group_key=f"key-{name[:40]}",
+        title=name,
+        **values,
     )
 
-    text = format_telegram_alert_message(alert, "notification")
 
+@pytest.fixture
+def ack_url(monkeypatch):
+    monkeypatch.setattr(Config, "PUBLIC_BASE_URL", "https://relay.example.com")
+
+
+@pytest.mark.parametrize(
+    "labels, href",
+    [
+        ({"dashboard": "https://grafana.example.com/d/abc123"}, "https://grafana.example.com/d/abc123"),
+        ({"dashboard_url": "http://localhost:3000/d/xyz"}, "http://localhost:3000/d/xyz"),
+    ],
+)
+def test_absolute_dashboard_url_is_linked(db, labels, href):
+    text = format_telegram_alert_message(_alert("DashboardLink", common_labels=labels))
+
+    assert f'href="{href}"' in text
     assert "📊" in text
-    assert 'href="https://grafana.example.com/d/abc123"' in text
-    assert "Dashboard</a>" in text
 
 
-def test_valid_http_dashboard_url_is_included():
-    """An absolute HTTP dashboard URL becomes a link."""
-
-    group = create_group()
-    team = create_team(group)
-    assignee = create_user(group=group, is_admin=True)
-    route = create_route(team)
-
-    alert = AlertGroup.create(
-        team=team,
-        route=route,
-        assignee=assignee,
-        source="pytest",
-        group_key_hash="hash-valid-http",
-        group_key="key-valid-http",
-        title="ValidHTTPDashboard",
-        message="test",
-        severity="info",
-        status="firing",
-        common_labels={"dashboard_url": "http://localhost:3000/d/xyz"},
+@pytest.mark.parametrize(
+    "value",
+    ["My Dashboard", "/d/abc123", "https://", "https:///d/abc123", "javascript:alert(1)"],
+)
+def test_dashboard_without_an_absolute_http_url_is_omitted(db, value):
+    text = format_telegram_alert_message(
+        _alert("DashboardOmitted", common_labels={"dashboard": value})
     )
-
-    text = format_telegram_alert_message(alert, "notification")
-
-    assert "📊" in text
-    assert 'href="http://localhost:3000/d/xyz"' in text
-    assert "Dashboard</a>" in text
-
-
-def test_dashboard_name_is_omitted_and_alert_renders():
-    """A dashboard name is not an absolute URL. The link is omitted."""
-
-    group = create_group()
-    team = create_team(group)
-    assignee = create_user(group=group, is_admin=True)
-    route = create_route(team)
-
-    alert = AlertGroup.create(
-        team=team,
-        route=route,
-        assignee=assignee,
-        source="pytest",
-        group_key_hash="hash-name",
-        group_key="key-name",
-        title="DashboardName",
-        message="test",
-        severity="info",
-        status="firing",
-        common_labels={"dashboard": "My Dashboard"},
-    )
-
-    text = format_telegram_alert_message(alert, "notification")
 
     assert "📊" not in text
-    assert "My Dashboard" not in text
-    assert "DashboardName" in text
+    assert "DashboardOmitted" in text
     assert "Message:" in text
+    _assert_valid_telegram_html(text)
 
 
-def test_relative_dashboard_path_is_omitted_and_alert_renders():
-    """A relative dashboard path is not an absolute URL. The link is omitted."""
-
-    group = create_group()
-    team = create_team(group)
-    assignee = create_user(group=group, is_admin=True)
-    route = create_route(team)
-
-    alert = AlertGroup.create(
-        team=team,
-        route=route,
-        assignee=assignee,
-        source="pytest",
-        group_key_hash="hash-relative",
-        group_key="key-relative",
-        title="RelativeDashboard",
-        message="test",
-        severity="info",
-        status="firing",
-        common_labels={"dashboard_url": "/d/abc123"},
+@pytest.mark.parametrize("label", ["environment", "namespace", "cluster"])
+def test_long_rendered_label_is_bounded(db, label):
+    text = format_telegram_alert_message(
+        _alert("LongLabel", common_labels={label: "A" * 5000})
     )
 
-    text = format_telegram_alert_message(alert, "notification")
-
-    assert "📊" not in text
-    assert "/d/abc123" not in text
-    assert "RelativeDashboard" in text
+    assert "LongLabel" in text
     assert "Message:" in text
+    assert "A" * 100 in text
+    _assert_valid_telegram_html(text)
 
 
-def test_long_labels_do_not_break_html():
-    """Very long label values are budgeted so the message stays under the limit."""
-
-    group = create_group()
-    team = create_team(group)
-    assignee = create_user(group=group, is_admin=True)
-    route = create_route(team)
-
-    long_value = "A" * 2000
-
-    alert = AlertGroup.create(
-        team=team,
-        route=route,
-        assignee=assignee,
-        source="pytest",
-        group_key_hash="hash-long",
-        group_key="key-long",
-        title="LongLabels",
-        message="test",
-        severity="info",
-        status="firing",
-        common_labels={"very_long_label": long_value},
+def test_label_with_escapes_keeps_whole_entities(db):
+    text = format_telegram_alert_message(
+        _alert("LongEscapes", common_labels={"cluster": "<tag>&" * 800})
     )
 
-    text = format_telegram_alert_message(alert, "notification")
-
-    assert len(text) <= MAX_TELEGRAM_MESSAGE_LENGTH
-    assert "LongLabels" in text
-    assert "Message:" in text
-    assert text.count("<") == text.count(">")
+    assert "&lt;tag&gt;&amp;" in text
+    _assert_valid_telegram_html(text)
 
 
-def test_long_labels_with_html_escapes_do_not_break_delivery():
-    """Long labels with HTML special characters are escaped and budgeted."""
-
-    group = create_group()
-    team = create_team(group)
-    assignee = create_user(group=group, is_admin=True)
-    route = create_route(team)
-
-    long_value_with_escapes = "<tag>" * 500
-
-    alert = AlertGroup.create(
-        team=team,
-        route=route,
-        assignee=assignee,
-        source="pytest",
-        group_key_hash="hash-escapes",
-        group_key="key-escapes",
-        title="LongEscapes",
-        message="test",
-        severity="info",
-        status="firing",
-        common_labels={"cluster": long_value_with_escapes},
-    )
-
-    text = format_telegram_alert_message(alert, "notification")
-
-    assert len(text) <= MAX_TELEGRAM_MESSAGE_LENGTH
-    assert "LongEscapes" in text
-    assert "Message:" in text
-    assert "&lt;tag&gt;" in text or "…" in text
-
-
-def test_core_fields_always_present_when_optional_fields_are_too_long():
-    """Title, status, and actions stay even when optional fields overflow."""
-
-    group = create_group()
-    team = create_team(group)
-    assignee = create_user(group=group, is_admin=True)
-    route = create_route(team)
-
-    alert = AlertGroup.create(
-        team=team,
-        route=route,
-        assignee=assignee,
-        source="pytest",
-        group_key_hash="hash-core",
-        group_key="key-core",
-        title="CoreFields",
-        message="x" * MAX_TELEGRAM_MESSAGE_LENGTH,
+def test_near_limit_body_with_escapes_keeps_footer(db, ack_url):
+    alert = _alert(
+        "NearLimit",
+        message="<b>&" * 2000,
         severity="critical",
-        status="firing",
-        common_labels={"huge": "Y" * MAX_TELEGRAM_MESSAGE_LENGTH},
+        common_labels={"cluster": "<c>&" * 400, "namespace": "ns&<>" * 300},
     )
 
-    text = format_telegram_alert_message(alert, "notification")
+    text = format_telegram_alert_message(alert)
 
-    assert len(text) <= MAX_TELEGRAM_MESSAGE_LENGTH
+    _assert_valid_telegram_html(text)
+    assert "NearLimit" in text
+    assert "Status: firing" in text
+    assert f'href="https://relay.example.com/api/alert-groups/{alert.id}/acknowledge"' in text
+    assert text.rstrip().endswith("ACK URL</a>")
+    assert "<blockquote>&lt;b&gt;&amp;" in text
+    assert "…</blockquote>" in text
+
+
+def test_core_fields_survive_oversized_body_title_and_labels(db, ack_url):
+    alert = _alert(
+        "CoreFields" + "&" * 5000,
+        message="x&" * MAX_TELEGRAM_MESSAGE_LENGTH,
+        severity="critical",
+        common_labels={"environment": "Y" * MAX_TELEGRAM_MESSAGE_LENGTH},
+    )
+
+    text = format_telegram_alert_message(alert)
+
+    _assert_valid_telegram_html(text)
     assert "CoreFields" in text
     assert "Status:" in text
     assert "Priority:" in text
+    assert "ACK URL</a>" in text

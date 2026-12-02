@@ -7,9 +7,11 @@ access, and unchanged Telegram binding.
 
 from types import SimpleNamespace
 
-from app.modules.db import notifications_repo
-from app.modules.db.models import AlertGroup
+from app.modules.db import notifications_repo, teams_repo
+from app.modules.db.models import AlertGroup, UserGroup
 from app.notifiers.telegram import bot as bot_module
+from app.notifiers.telegram import poller as poller_module
+from app.notifiers.telegram.actions import build_telegram_action_data
 from app.notifiers.telegram.bot import send_telegram_alert, update_telegram_alert
 from app.settings import Config
 from tests.factories import (
@@ -38,6 +40,9 @@ class FakeTelegramBot:
 
     def edit_message_text(self, **kwargs):
         self.edited_text.append(kwargs)
+
+    def answer_callback_query(self, callback_query_id, text=None, show_alert=False):
+        pass
 
     def direct_messages(self):
         return [item for item in self.sent if str(item["chat_id"]) != CHANNEL_CHAT_ID]
@@ -85,63 +90,127 @@ def _world(telegram_user_id="5050"):
     )
 
 
-def test_revoked_access_does_not_receive_dm_refresh(db, monkeypatch):
-    """Revoke team access after the first DM. The refresh must not reach that chat."""
+def _team_member_world():
+    """An ordinary responder who reads the alert through team membership only."""
+
+    group = create_group()
+    team = create_team(group)
+    member = create_user(group=group, group_role="viewer")
+    member.telegram_user_id = "5151"
+    member.save()
+    teams_repo.add_user_to_team(team.id, member.id, role="responder")
+    responder = create_user(group=group, is_admin=True)
+    responder.telegram_user_id = "5252"
+    responder.save()
+    route = create_route(team)
+    channel = create_channel(
+        group,
+        team,
+        channel_type="telegram",
+        config={"bot_token": "123456:XYZ", "chat_id": CHANNEL_CHAT_ID},
+    )
+    alert = AlertGroup.create(
+        team=team,
+        route=route,
+        assignee=member,
+        source="pytest",
+        group_key_hash="hash-team-member",
+        group_key="key-team-member",
+        title="TeamMemberAlert",
+        message="test",
+        severity="critical",
+        status="firing",
+        priority_slug="p1",
+    )
+    return SimpleNamespace(
+        group=group,
+        team=team,
+        member=member,
+        responder=responder,
+        channel=channel,
+        alert=alert,
+    )
+
+
+def test_removed_team_membership_stops_dm_refresh_on_ack(db, monkeypatch):
+    """Group membership stays active; only the team membership is removed."""
 
     monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
-    world = _world()
+    world = _team_member_world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
+    monkeypatch.setattr(poller_module, "get_telegram_bot", lambda token: bot)
 
     result = send_telegram_alert(world.channel, world.alert, "firing text")
 
-    direct_messages = bot.direct_messages()
-    assert len(direct_messages) == 1
-    assert direct_messages[0]["chat_id"] == "5050"
-    assert "direct" in result["provider_payload"]
-
+    assert [item["chat_id"] for item in bot.direct_messages()] == ["5151"]
+    post_id = result["external_message_id"]
     notifications_repo.save_notification(
         group_id=world.alert.id,
         channel_id=world.channel.id,
         provider="telegram",
-        external_message_id="20",
+        external_message_id=post_id,
         external_channel_id=CHANNEL_CHAT_ID,
         event_type="notification",
         provider_payload=result["provider_payload"],
     )
 
-    from app.modules.db.models import UserGroup
+    teams_repo.add_user_to_team(world.team.id, world.member.id, active=False)
+    assert UserGroup.get(
+        UserGroup.user == world.member, UserGroup.group == world.group
+    ).active
 
-    membership = UserGroup.get_or_none(
-        UserGroup.user == world.assignee,
-        UserGroup.group == world.group,
+    callback = SimpleNamespace(
+        id="cb-revoked",
+        data=build_telegram_action_data("ack", world.alert.id, world.channel.id),
+        from_user=SimpleNamespace(id=5252),
+        message=SimpleNamespace(
+            chat=SimpleNamespace(id=int(CHANNEL_CHAT_ID), type="channel"),
+            message_id=int(post_id),
+            reply_markup=None,
+        ),
     )
-    assert membership is not None
-    membership.active = False
-    membership.save()
+    poller_module.handle_telegram_callback(world.channel, callback)
 
-    world.alert.status = "acknowledged"
-    world.alert.save()
+    assert AlertGroup.get_by_id(world.alert.id).status == "acknowledged"
+    assert [str(item["message_id"]) for item in bot.channel_edits()] == [post_id]
+    assert bot.direct_edits() == []
 
-    delivery = type("Delivery", (), {
-        "external_channel_id": CHANNEL_CHAT_ID,
-        "external_message_id": "20",
-        "provider_payload": result["provider_payload"],
-    })()
 
-    update_telegram_alert(
-        world.channel,
-        world.alert,
-        "acknowledged text",
-        delivery,
-        event_type="acknowledged",
+def test_team_member_with_access_receives_dm_refresh_on_ack(db, monkeypatch):
+    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
+    world = _team_member_world()
+    bot = FakeTelegramBot()
+    monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
+    monkeypatch.setattr(poller_module, "get_telegram_bot", lambda token: bot)
+
+    result = send_telegram_alert(world.channel, world.alert, "firing text")
+    post_id = result["external_message_id"]
+    notifications_repo.save_notification(
+        group_id=world.alert.id,
+        channel_id=world.channel.id,
+        provider="telegram",
+        external_message_id=post_id,
+        external_channel_id=CHANNEL_CHAT_ID,
+        event_type="notification",
+        provider_payload=result["provider_payload"],
     )
 
-    channel_edits = bot.channel_edits()
-    direct_edits = bot.direct_edits()
+    callback = SimpleNamespace(
+        id="cb-member",
+        data=build_telegram_action_data("ack", world.alert.id, world.channel.id),
+        from_user=SimpleNamespace(id=5252),
+        message=SimpleNamespace(
+            chat=SimpleNamespace(id=int(CHANNEL_CHAT_ID), type="channel"),
+            message_id=int(post_id),
+            reply_markup=None,
+        ),
+    )
+    poller_module.handle_telegram_callback(world.channel, callback)
 
-    assert len(channel_edits) == 1
-    assert len(direct_edits) == 0
+    assert len(bot.channel_edits()) == 1
+    assert [item["chat_id"] for item in bot.direct_edits()] == ["5151"]
+    assert "<b>Journal:</b>" in bot.direct_edits()[0]["text"]
 
 
 def test_deactivated_account_does_not_receive_dm_refresh(db, monkeypatch):

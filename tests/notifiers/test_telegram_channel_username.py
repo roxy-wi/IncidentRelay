@@ -153,6 +153,7 @@ def test_private_chat_callback_uses_dm_template(db, monkeypatch):
             "message_id": 3002,
             "direct": {
                 "chat_id": "8080",
+                "user_id": world.assignee.id,
                 "message_id": 9001,
                 "post_url": "https://t.me/c/1234567890/3002",
             },
@@ -179,5 +180,5 @@ def test_private_chat_callback_uses_dm_template(db, monkeypatch):
 
     direct_edits = [item for item in bot.edited_text if str(item["chat_id"]) == "8080"]
 
-    assert len(direct_edits) >= 1
-    assert "<b>Journal:</b>" in direct_edits[-1]["text"] or "acknowledged" in direct_edits[-1]["text"].lower()
+    assert len(direct_edits) == 1
+    assert "<b>Journal:</b>" in direct_edits[-1]["text"]

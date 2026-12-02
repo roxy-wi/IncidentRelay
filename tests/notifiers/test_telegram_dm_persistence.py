@@ -1,9 +1,8 @@
-"""Regression tests for DM reference persistence across alert updates.
+"""The direct message reference survives an ordinary alert update.
 
-A firing alert can go through notification → update → resolved. The first send
-records the DM. The update sends a new channel post but must preserve the DM
-reference so that Resolve can edit both the latest channel post and the
-original private message.
+A firing alert can go through notification → update → resolved. The update
+sends a new channel post and no direct message, and its payload replaces the
+stored one. Resolve must still edit the latest post and the original DM.
 """
 
 from types import SimpleNamespace
@@ -11,10 +10,11 @@ from types import SimpleNamespace
 from app.modules.db import notifications_repo
 from app.modules.db.models import AlertGroup
 from app.notifiers.telegram import bot as bot_module
-from app.notifiers.telegram.bot import send_telegram_alert, update_telegram_alert
 from app.notifiers.telegram.direct import DIRECT_PAYLOAD_KEY
+from app.services.notifications.delivery import notify_alert
 from app.settings import Config
 from tests.factories import (
+    attach_channel,
     create_channel,
     create_group,
     create_route,
@@ -33,8 +33,8 @@ class FakeTelegramBot:
         self._next_message_id = 2000
 
     def send_message(self, **kwargs):
-        self.sent.append(kwargs)
         self._next_message_id += 1
+        self.sent.append({**kwargs, "message_id": self._next_message_id})
         return SimpleNamespace(
             message_id=self._next_message_id,
             chat=SimpleNamespace(id=kwargs["chat_id"], username=None),
@@ -46,14 +46,8 @@ class FakeTelegramBot:
     def direct_messages(self):
         return [item for item in self.sent if str(item["chat_id"]) != CHANNEL_CHAT_ID]
 
-    def direct_edits(self):
-        return [item for item in self.edited_text if str(item["chat_id"]) != CHANNEL_CHAT_ID]
-
     def channel_posts(self):
         return [item for item in self.sent if str(item["chat_id"]) == CHANNEL_CHAT_ID]
-
-    def channel_edits(self):
-        return [item for item in self.edited_text if str(item["chat_id"]) == CHANNEL_CHAT_ID]
 
 
 def _world():
@@ -69,6 +63,7 @@ def _world():
         channel_type="telegram",
         config={"bot_token": "123456:PERSIST", "chat_id": CHANNEL_CHAT_ID},
     )
+    attach_channel(route, channel)
     alert = AlertGroup.create(
         team=team,
         route=route,
@@ -82,105 +77,77 @@ def _world():
         status="firing",
         priority_slug="p1",
     )
-    return SimpleNamespace(
-        group=group,
-        team=team,
-        assignee=assignee,
-        route=route,
-        channel=channel,
-        alert=alert,
+    return SimpleNamespace(assignee=assignee, channel=channel, alert=alert)
+
+
+def _delivery(world):
+    return notifications_repo.get_notification(
+        group_id=world.alert.id,
+        channel_id=world.channel.id,
     )
 
 
-def test_update_does_not_send_second_dm_and_preserves_reference(db, monkeypatch):
-    """notification → update → resolved. No second DM. Resolve edits both messages."""
-
+def test_update_keeps_the_original_dm_and_resolve_edits_both(db, monkeypatch):
     monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
 
-    notification_result = send_telegram_alert(world.channel, world.alert, "firing text")
+    assert notify_alert(world.alert, "notification", enqueue_rules=False) == 1
 
-    direct_messages = bot.direct_messages()
-    channel_posts = bot.channel_posts()
-
-    assert len(channel_posts) == 1
-    assert len(direct_messages) == 1
-    assert DIRECT_PAYLOAD_KEY in notification_result["provider_payload"]
-
-    first_dm_chat_id = notification_result["provider_payload"][DIRECT_PAYLOAD_KEY]["chat_id"]
-    first_dm_message_id = notification_result["provider_payload"][DIRECT_PAYLOAD_KEY]["message_id"]
-
-    assert first_dm_chat_id == "7070"
-
-    notifications_repo.save_notification(
-        group_id=world.alert.id,
-        channel_id=world.channel.id,
-        provider="telegram",
-        external_message_id=channel_posts[0]["chat_id"],
-        external_channel_id=str(channel_posts[0]["chat_id"]),
-        event_type="notification",
-        provider_payload=notification_result["provider_payload"],
-    )
+    assert len(bot.channel_posts()) == 1
+    assert len(bot.direct_messages()) == 1
+    original_dm = bot.direct_messages()[0]
 
     world.alert.message = "updated message"
     world.alert.save()
 
-    delivery = type("Delivery", (), {
-        "external_channel_id": CHANNEL_CHAT_ID,
-        "external_message_id": str(channel_posts[0]["chat_id"]),
-        "provider_payload": notification_result["provider_payload"],
-    })()
-
-    update_result = update_telegram_alert(
-        world.channel,
-        world.alert,
-        "updated text",
-        delivery,
-        event_type="notification",
-    )
+    assert notify_alert(world.alert, "update", enqueue_rules=False) == 1
 
     assert len(bot.direct_messages()) == 1
-    assert len(bot.channel_posts()) == 1
+    assert len(bot.channel_posts()) == 2
+    latest_post = bot.channel_posts()[-1]
 
-    assert DIRECT_PAYLOAD_KEY in update_result["provider_payload"]
-    assert update_result["provider_payload"][DIRECT_PAYLOAD_KEY]["chat_id"] == first_dm_chat_id
-    assert update_result["provider_payload"][DIRECT_PAYLOAD_KEY]["message_id"] == first_dm_message_id
+    row = _delivery(world)
+    assert str(row.external_message_id) == str(latest_post["message_id"])
+    stored = row.provider_payload[DIRECT_PAYLOAD_KEY]
+    assert str(stored["chat_id"]) == "7070"
+    assert stored["message_id"] == original_dm["message_id"]
+    assert stored["user_id"] == world.assignee.id
 
-    notifications_repo.save_notification(
-        group_id=world.alert.id,
-        channel_id=world.channel.id,
-        provider="telegram",
-        external_message_id=CHANNEL_CHAT_ID,
-        external_channel_id=CHANNEL_CHAT_ID,
-        event_type="notification",
-        provider_payload=update_result["provider_payload"],
-    )
-
+    world.alert = AlertGroup.get_by_id(world.alert.id)
     world.alert.status = "resolved"
     world.alert.save()
 
-    delivery = type("Delivery", (), {
-        "external_channel_id": CHANNEL_CHAT_ID,
-        "external_message_id": CHANNEL_CHAT_ID,
-        "provider_payload": update_result["provider_payload"],
-    })()
+    assert notify_alert(world.alert, "resolved", enqueue_rules=False) == 1
 
-    update_telegram_alert(
-        world.channel,
-        world.alert,
-        "resolved text",
-        delivery,
-        event_type="resolved",
-    )
+    edited = {(str(item["chat_id"]), str(item["message_id"])) for item in bot.edited_text}
+    assert edited == {
+        (CHANNEL_CHAT_ID, str(latest_post["message_id"])),
+        ("7070", str(original_dm["message_id"])),
+    }
+    assert len(bot.edited_text) == 2
+    dm_edit = next(item for item in bot.edited_text if str(item["chat_id"]) == "7070")
+    assert "resolved" in dm_edit["text"].lower()
 
-    channel_edits = bot.channel_edits()
-    direct_edits = bot.direct_edits()
 
-    assert len(channel_edits) >= 1
-    assert len(direct_edits) >= 1
+def test_carried_reference_is_not_refreshed_for_a_new_assignee(db, monkeypatch):
+    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
+    world = _world()
+    bot = FakeTelegramBot()
+    monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
 
-    assert str(direct_edits[-1]["chat_id"]) == first_dm_chat_id
-    assert direct_edits[-1]["message_id"] == first_dm_message_id
-    assert "resolved" in direct_edits[-1]["text"].lower()
+    notify_alert(world.alert, "notification", enqueue_rules=False)
+    notify_alert(world.alert, "update", enqueue_rules=False)
+
+    successor = create_user(group=world.alert.team.group, is_admin=True)
+    successor.telegram_user_id = "7171"
+    successor.save()
+    world.alert = AlertGroup.get_by_id(world.alert.id)
+    world.alert.assignee = successor
+    world.alert.status = "resolved"
+    world.alert.save()
+
+    notify_alert(world.alert, "resolved", enqueue_rules=False)
+
+    assert [str(item["chat_id"]) for item in bot.edited_text] == [CHANNEL_CHAT_ID]

@@ -2,6 +2,7 @@ import hashlib
 import re
 import logging
 from datetime import timedelta
+from types import SimpleNamespace
 
 from urllib.parse import urlsplit
 from telebot.apihelper import ApiTelegramException
@@ -9,7 +10,7 @@ from requests import exceptions as requests_exceptions
 
 from app.settings import Config
 from app.db import database_proxy as db
-from app.modules.db import alerts_repo, channels_repo, users_repo
+from app.modules.db import alerts_repo, channels_repo, notifications_repo, users_repo
 from app.services.alerts.actions import acknowledge_alert, resolve_alert
 from app.services.alerts.shelving import shelve_alert_group, unshelve_alert_group
 from app.services.rbac import can_respond_team
@@ -20,11 +21,16 @@ from app.notifiers.telegram.actions import (
 )
 from app.notifiers.telegram.bot import (
     answer_telegram_callback,
+    authorized_dm_chat_id,
     build_alert_keyboard,
     get_telegram_bot,
     update_telegram_alert,
 )
-from app.notifiers.telegram.direct import post_url_from_message, refresh_direct
+from app.notifiers.telegram.direct import (
+    DIRECT_PAYLOAD_KEY,
+    post_url_from_message,
+    refresh_direct,
+)
 from app.modules.common import utc_now
 
 
@@ -348,64 +354,109 @@ def _is_channel_post(channel, message):
         return str(chat.id) == str(configured_chat_id)
 
 
-def _refresh_pressed_message(channel, alert, action, event_type, user, callback):
+def _same_message(chat_id, message_id, stored_chat_id, stored_message_id):
+    if stored_chat_id is None or stored_message_id is None:
+        return False
+
+    return (
+        str(stored_chat_id) == str(chat_id)
+        and str(stored_message_id) == str(message_id)
+    )
+
+
+def _is_stored_post(delivery, chat_id, message_id):
+    """True when the pressed post is the one the delivery row points to."""
+
+    if delivery is None:
+        return False
+
+    payload = delivery.provider_payload or {}
+
+    return _same_message(
+        chat_id, message_id,
+        delivery.external_channel_id, delivery.external_message_id,
+    ) or _same_message(
+        chat_id, message_id, payload.get("chat_id"), payload.get("message_id"),
+    )
+
+
+def _is_stored_direct(delivery, chat_id, message_id):
+    """True when the pressed private message is the stored direct message."""
+
+    if delivery is None:
+        return False
+
+    stored = (delivery.provider_payload or {}).get(DIRECT_PAYLOAD_KEY) or {}
+
+    return _same_message(
+        chat_id, message_id, stored.get("chat_id"), stored.get("message_id"),
+    )
+
+
+def _refresh_pressed_message(channel, alert, event_type, callback):
     """Show the new alert state on the message whose button was pressed.
 
-    The channel post and the stored direct message are refreshed by the shared
-    alert services. The direct message from an earlier reminder must be
-    refreshed here because it is not stored in the notification delivery.
+    The action services already refresh the post and the direct message stored
+    in the delivery row, so those are left alone here to avoid a second edit.
+    An older channel post gets the public template. A private message gets the
+    journal only when it belongs to the currently authorized assignee; any
+    other chat is left untouched.
     """
 
     message = getattr(callback, "message", None)
+    chat = getattr(message, "chat", None)
 
-    if message is None:
+    if message is None or chat is None:
         return
 
-    if _is_channel_post(channel, message):
-        from app.modules.db import notifications_repo
-        from app.notifiers.telegram.templates import format_telegram_alert_message
-        from types import SimpleNamespace
-        
-        notification = notifications_repo.get_notification(
-            group_id=alert.id,
-            channel_id=channel.id
-        )
-        
-        if notification:
-            return
-        
-        text = format_telegram_alert_message(alert, event_type)
-        
-        delivery = SimpleNamespace(
-            external_channel_id=str(message.chat.id),
-            external_message_id=message.message_id,
-            provider_payload={}
-        )
-        
-        update_telegram_alert(
-            channel,
-            alert,
-            text,
-            delivery,
-            event_type,
-        )
-        return
+    chat_id = str(chat.id)
+    message_id = int(message.message_id)
+    delivery = notifications_repo.get_notification(
+        group_id=alert.id,
+        channel_id=channel.id,
+    )
 
     try:
+        if _is_channel_post(channel, message):
+            if _is_stored_post(delivery, chat_id, message_id):
+                return
+
+            update_telegram_alert(
+                channel,
+                alert,
+                format_telegram_alert_message(alert, event_type),
+                SimpleNamespace(
+                    external_channel_id=chat_id,
+                    external_message_id=message_id,
+                    provider_payload={},
+                ),
+                event_type,
+            )
+            return
+
+        if getattr(chat, "type", None) != "private":
+            return
+
+        if _is_stored_direct(delivery, chat_id, message_id):
+            return
+
+        if authorized_dm_chat_id(alert, chat_id=chat_id) is None:
+            return
+
         bot = get_telegram_bot((channel.config or {}).get("bot_token"))
         stored = {
-            "chat_id": str(message.chat.id),
-            "message_id": message.message_id,
+            "chat_id": chat_id,
+            "message_id": message_id,
             "post_url": post_url_from_message(message),
         }
         refresh_direct(bot, alert, stored, build_alert_keyboard(channel, alert))
     except Exception:
         logger.warning(
-            "telegram direct message was not refreshed after action",
+            "telegram pressed message was not refreshed after action",
             exc_info=True,
             extra={
                 "extra": {
-                    "event_type": "telegram_direct_refresh_failed",
+                    "event_type": "telegram_pressed_refresh_failed",
                     "channel_id": channel.id,
                     "alert_group_id": getattr(alert, "id", None),
                 }
@@ -509,9 +560,7 @@ def handle_telegram_callback(channel, callback):
             )
             return
 
-        _refresh_pressed_message(
-            channel, alert, action, event_type, user, callback
-        )
+        _refresh_pressed_message(channel, alert, event_type, callback)
 
         answer_telegram_callback(channel, callback.id, answer_text)
 

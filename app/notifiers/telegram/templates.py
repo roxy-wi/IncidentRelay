@@ -15,12 +15,14 @@ from app.services.alerts.priority import (
     alert_priority_label,
     format_alert_title_with_priority,
 )
-from app.services.links import build_source_event_url
+from app.services.links import _normalize_external_url, build_source_event_url
 from app.services.alerts.correlation import format_correlation_plain
 from app.services.alerts.shelving import get_active_shelve
 
 MAX_TELEGRAM_MESSAGE_LENGTH = 4096
 MAX_ALERT_MESSAGE_LENGTH = 1600
+MAX_FIELD_LENGTH = 300
+TRUNCATION_MARKER = "…"
 
 
 def _service_context_lines(alert: Any) -> list[str]:
@@ -85,27 +87,47 @@ def _raw(value: Any, default: str = "-") -> str:
     return text or default
 
 
-def _html(value: Any, default: str = "-") -> str:
-    """Return a Telegram-safe HTML value."""
+def _escape_within(text: str, limit: int) -> str:
+    """Escape ``text`` so the escaped result is at most ``limit`` characters.
 
-    return escape(_raw(value, default), quote=False)
+    Cuts between source characters, never inside an entity, and marks a cut
+    with the truncation marker.
+    """
+
+    if limit <= 0:
+        return ""
+
+    escaped = escape(text, quote=False)
+
+    if len(escaped) <= limit:
+        return escaped
+
+    pieces = []
+    used = 0
+    budget = limit - len(TRUNCATION_MARKER)
+
+    for char in text:
+        piece = escape(char, quote=False)
+
+        if used + len(piece) > budget:
+            break
+
+        pieces.append(piece)
+        used += len(piece)
+
+    return "".join(pieces) + TRUNCATION_MARKER
+
+
+def _html(value: Any, default: str = "-", limit: int = MAX_FIELD_LENGTH) -> str:
+    """Return a Telegram-safe HTML value of bounded length."""
+
+    return _escape_within(_raw(value, default), limit)
 
 
 def _attr(value: Any, default: str = "-") -> str:
     """Return a Telegram-safe HTML attribute value."""
 
     return escape(_raw(value, default), quote=True)
-
-
-def _trim_html(value: Any, limit: int = MAX_ALERT_MESSAGE_LENGTH) -> str:
-    """Return a length-limited escaped value."""
-
-    text = _raw(value)
-
-    if len(text) > limit:
-        text = text[: limit - 1] + "…"
-
-    return escape(text, quote=False)
 
 
 def _person_name(user: Any) -> str:
@@ -312,11 +334,38 @@ def _state_note(alert: Any, event_type: str, actor: Any = None) -> list[str]:
     return _started_line(alert)
 
 
-def _is_absolute_url(value: Any) -> bool:
-    """Return True when the value is an absolute HTTP(S) URL."""
+def _joined_length(lines: list[str]) -> int:
+    """Length of ``lines`` joined by newlines, plus the newline before them."""
 
-    url = str(value or "").strip()
-    return url.startswith("http://") or url.startswith("https://")
+    return sum(len(line) + 1 for line in lines)
+
+
+def _fit_blocks(blocks: list[list[str]], budget: int) -> tuple[list[str], int]:
+    """Keep whole blocks that fit the budget; mark skipped ones once.
+
+    Each block is a list of complete HTML lines, so dropping a block can never
+    leave an open tag or a partial entity behind.
+    """
+
+    kept = []
+    used = 0
+    skipped = False
+    marker_cost = len(TRUNCATION_MARKER) + 1
+
+    for block in blocks:
+        cost = _joined_length(block)
+
+        if used + cost + marker_cost <= budget:
+            kept.extend(block)
+            used += cost
+        else:
+            skipped = True
+
+    if skipped and used + marker_cost <= budget:
+        kept.append(TRUNCATION_MARKER)
+        used += marker_cost
+
+    return kept, used
 
 
 def _ack_url(alert: Any) -> str:
@@ -361,30 +410,28 @@ def format_telegram_alert_message(
         ]
     )
 
-    optional_lines = []
-
-    for title, value in present_label_fields(alert):
-        optional_lines.append(f"{title}: {_html(value)}")
+    context_blocks = [
+        [f"{title}: {_html(value)}"] for title, value in present_label_fields(alert)
+    ]
 
     source_event_url = build_source_event_url(alert)
 
     if source_event_url:
-        optional_lines.append(
-            f'🔗 <a href="{_attr(source_event_url)}">Open source event</a>'
+        context_blocks.append(
+            [f'🔗 <a href="{_attr(source_event_url)}">Open source event</a>']
         )
 
-    dashboard_url = alert_annotation(alert, "dashboard", "dashboard_url")
+    dashboard_url = _normalize_external_url(
+        alert_annotation(alert, "dashboard", "dashboard_url")
+    )
 
-    if dashboard_url and _is_absolute_url(dashboard_url):
-        optional_lines.append(f'📊 <a href="{_attr(dashboard_url)}">Dashboard</a>')
+    if dashboard_url:
+        context_blocks.append([f'📊 <a href="{_attr(dashboard_url)}">Dashboard</a>'])
 
-    optional_lines.extend(_service_context_lines(alert))
+    service_lines = _service_context_lines(alert)
 
-    message_lines = [
-        "",
-        "<b>Message:</b>",
-        f"<blockquote>{_trim_html(getattr(alert, 'message', None))}</blockquote>",
-    ]
+    if service_lines:
+        context_blocks.append(service_lines)
 
     footer_lines = []
 
@@ -401,38 +448,39 @@ def format_telegram_alert_message(
                 ]
             )
 
-    footer_lines.extend(_correlation_context_lines(alert))
+    correlation_lines = _correlation_context_lines(alert)
 
-    core_text = "\n".join(core_lines)
-    message_text = "\n".join(message_lines)
-    footer_text = "\n".join(footer_lines)
+    message_open = ["", "<b>Message:</b>"]
+    blockquote_markup = len("<blockquote></blockquote>") + 1
 
-    fixed_length = len(core_text) + len(message_text) + len(footer_text) + 20
+    # The title, state, core fields, the message frame and the ACK link are
+    # required; the body and then the optional context share what is left.
+    required = (
+        _joined_length(core_lines)
+        + _joined_length(message_open)
+        + blockquote_markup
+        + _joined_length(footer_lines)
+    )
+    remaining = MAX_TELEGRAM_MESSAGE_LENGTH - required
 
-    if fixed_length >= MAX_TELEGRAM_MESSAGE_LENGTH:
-        all_lines = core_lines + message_lines + footer_lines
-        text = "\n".join(all_lines)
-        return text[: MAX_TELEGRAM_MESSAGE_LENGTH - 1] + "…"
+    body = _escape_within(
+        _raw(getattr(alert, "message", None)),
+        max(min(MAX_ALERT_MESSAGE_LENGTH, remaining), 0),
+    )
+    remaining -= len(body)
 
-    available_budget = MAX_TELEGRAM_MESSAGE_LENGTH - fixed_length
+    context_lines, used = _fit_blocks(context_blocks, remaining)
+    remaining -= used
 
-    added_optional = []
-    current_optional_length = 0
+    correlation_kept, _ = _fit_blocks(
+        [correlation_lines] if correlation_lines else [], remaining
+    )
 
-    for line in optional_lines:
-        line_length = len(line) + (1 if added_optional else 0)
-
-        if current_optional_length + line_length > available_budget:
-            added_optional.append("…")
-            break
-
-        added_optional.append(line)
-        current_optional_length += line_length
-
-    all_parts = core_lines + added_optional + message_lines + footer_lines
-    text = "\n".join(all_parts)
-
-    if len(text) <= MAX_TELEGRAM_MESSAGE_LENGTH:
-        return text
-
-    return text[: MAX_TELEGRAM_MESSAGE_LENGTH - 1] + "…"
+    return "\n".join(
+        core_lines
+        + context_lines
+        + message_open
+        + [f"<blockquote>{body}</blockquote>"]
+        + footer_lines
+        + correlation_kept
+    )

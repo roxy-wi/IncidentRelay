@@ -6,6 +6,8 @@ from requests import exceptions as requests_exceptions
 from telebot.apihelper import ApiTelegramException
 
 from app.settings import Config
+from app.modules.db import notifications_repo
+from app.services import rbac
 from app.notifiers.telegram.actions import (
     build_telegram_action_data,
     configured_shelve_durations,
@@ -210,6 +212,9 @@ def send_telegram_alert(channel, alert, text, event_type="notification"):
 
     direct = _notify_assignee(bot, channel, alert, event_type, message)
 
+    if not direct:
+        direct = _stored_direct(channel, alert)
+
     if direct:
         provider_payload[DIRECT_PAYLOAD_KEY] = direct
 
@@ -221,51 +226,53 @@ def send_telegram_alert(channel, alert, text, event_type="notification"):
     }
 
 
-def _can_receive_dm(user, alert, stored_chat_id=None):
-    """Check whether the user is authorized to receive alert details right now.
+def _stored_direct(channel, alert):
+    """The direct message recorded by an earlier delivery to this channel.
 
-    Returns the Telegram chat id when the user passes every check, or None.
+    A new channel post for an ``update`` sends no direct message, and its
+    payload replaces the stored one, so the reference is carried forward here.
+    The recipient is checked again whenever the reference is used.
     """
 
-    if not user:
+    delivery = notifications_repo.get_notification(
+        group_id=alert.id,
+        channel_id=channel.id,
+    )
+    payload = getattr(delivery, "provider_payload", None) or {}
+
+    if not isinstance(payload, dict):
         return None
+
+    return payload.get(DIRECT_PAYLOAD_KEY) or None
+
+
+def authorized_dm_chat_id(alert, chat_id=None, user_id=None):
+    """Return the assignee's private chat id when they may see alert details.
+
+    The assignee must be active, able to read the alert's team, and still
+    bound to the same Telegram account. ``chat_id`` and ``user_id`` describe
+    a message already sent; when given, it must belong to that assignee.
+    """
 
     assignee = getattr(alert, "assignee", None)
 
-    if not assignee or user.id != assignee.id:
+    if not assignee or not getattr(assignee, "active", False):
         return None
 
-    if not getattr(user, "active", False):
+    if user_id is not None and str(user_id) != str(assignee.id):
         return None
 
-    alert_team = getattr(alert, "team", None)
+    team_id = getattr(alert, "team_id", None)
 
-    if alert_team:
-        try:
-            from app.modules.db.models import UserGroup
+    if not team_id or not rbac._user_can_read_team(assignee, team_id):
+        return None
 
-            membership = (
-                UserGroup
-                .select()
-                .where(
-                    UserGroup.user == user,
-                    UserGroup.group == alert_team.group,
-                    UserGroup.active == True,
-                )
-                .get_or_none()
-            )
-
-            if not membership:
-                return None
-        except Exception:
-            return None
-
-    current_chat_id = telegram_chat_id(user)
+    current_chat_id = telegram_chat_id(assignee)
 
     if not current_chat_id:
         return None
 
-    if stored_chat_id is not None and str(current_chat_id) != str(stored_chat_id):
+    if chat_id is not None and str(current_chat_id) != str(chat_id):
         return None
 
     return current_chat_id
@@ -281,13 +288,12 @@ def _notify_assignee(bot, channel, alert, event_type, post):
         if not should_send_dm(alert, event_type):
             return None
 
-        assignee = getattr(alert, "assignee", None)
-        chat_id = _can_receive_dm(assignee, alert)
+        chat_id = authorized_dm_chat_id(alert)
 
         if chat_id is None:
             return None
 
-        return send_direct(
+        direct = send_direct(
             bot,
             chat_id,
             alert,
@@ -295,6 +301,11 @@ def _notify_assignee(bot, channel, alert, event_type, post):
             channel_post_url(post),
             build_alert_keyboard(channel, alert),
         )
+
+        if direct:
+            direct["user_id"] = alert.assignee.id
+
+        return direct
     except Exception:
         logger.exception(
             "telegram direct message failed",
@@ -374,9 +385,14 @@ def _refresh_direct_message(bot, alert, payload, keyboard):
     if not stored:
         return
 
-    stored_chat_id = stored.get("chat_id")
-    assignee = getattr(alert, "assignee", None)
-    authorized_chat_id = _can_receive_dm(assignee, alert, stored_chat_id)
+    if stored.get("user_id") is None:
+        return
+
+    authorized_chat_id = authorized_dm_chat_id(
+        alert,
+        chat_id=stored.get("chat_id"),
+        user_id=stored.get("user_id"),
+    )
 
     if not authorized_chat_id:
         return
