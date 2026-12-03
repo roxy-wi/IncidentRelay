@@ -183,3 +183,7 @@ Browser push test sends to the current profile user. Real alert push sends to th
 ### Logs show `notification sent`, but the user did not receive it
 
 `notification sent` means IncidentRelay handed the message to the external provider or SMTP relay without an exception. It does not guarantee final mailbox, chat or phone delivery. Check the downstream provider logs as well.
+
+## MAX
+
+Create a MAX channel with its bot token and chat ID. The bot publishes alert cards and updates earlier posts. A custom message template is sent as plain text. If your deployment needs a private CA bundle for the MAX API, set `[max] ca_bundle` to a mounted PEM file. Only the MAX client uses it.

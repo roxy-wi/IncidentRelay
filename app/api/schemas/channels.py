@@ -63,6 +63,16 @@ class ChannelBaseSchema(ApiModel):
             config["bot_token"] = bot_token
             config["chat_id"] = chat_id
 
+        if self.channel_type == "max":
+            import re
+
+            for key in ("bot_token", "chat_id"):
+                config[key] = str(config.get(key) or "").strip()
+                if not config[key]:
+                    raise ValueError(f"max channel requires {key}")
+            if not re.fullmatch(r"-?[1-9]\d{0,18}", config["chat_id"]):
+                raise ValueError("max chat_id must be a non-zero numeric ID")
+
         if self.channel_type == SLACK_CHANNEL:
             configured_mode = str(config.get("mode") or "").strip()
 

@@ -108,6 +108,10 @@ function showChannelFields() {
         $('[data-channel-config="telegram"]').show();
         return;
     }
+    if (type === "max") {
+        $('[data-channel-config="max"]').show();
+        return;
+    }
     if (type === "mattermost") {
         $('[data-channel-config="mattermost"]').show();
         showMattermostModeFields();
@@ -273,6 +277,11 @@ function buildChannelConfig() {
     if (type === "telegram") {
         config.bot_token = $("#cfg-telegram-bot-token").val();
         config.chat_id = $("#cfg-telegram-chat-id").val();
+        return config;
+    }
+    if (type === "max") {
+        config.bot_token = $("#cfg-max-bot-token").val();
+        config.chat_id = $("#cfg-max-chat-id").val();
         return config;
     }
     if (type === "mattermost") {
@@ -560,6 +569,10 @@ function stripVisibleChannelConfig(type, config) {
         delete config.bot_token;
         delete config.chat_id;
     }
+    if (type === "max") {
+        delete config.bot_token;
+        delete config.chat_id;
+    }
     if (type === "mattermost") {
         delete config.mode;
         delete config.api_url;
@@ -599,6 +612,10 @@ function fillChannelFields(type, config) {
     if (type === "telegram") {
         $("#cfg-telegram-bot-token").val(config.bot_token || "");
         $("#cfg-telegram-chat-id").val(config.chat_id || "");
+    }
+    if (type === "max") {
+        $("#cfg-max-bot-token").val(config.bot_token || "");
+        $("#cfg-max-chat-id").val(config.chat_id || "");
     }
     if (type === "mattermost") {
         $("#cfg-mm-mode").val(config.mode || (config.api_url ? "bot_api" : "webhook"));
@@ -665,6 +682,7 @@ function fillChannelFields(type, config) {
 function clearChannelFields() {
     $("#cfg-telegram-bot-token").val("");
     $("#cfg-telegram-chat-id").val("");
+    $("#cfg-max-bot-token, #cfg-max-chat-id").val("");
     $("#cfg-webhook-url").val("");
     $("#cfg-mm-mode").val("bot_api");
     $("#cfg-mm-api-url").val("");
@@ -774,6 +792,7 @@ function resetChannelForm() {
 function getChannelTypeLabel(type) {
     const labels = {
         telegram: "channels.type.telegram",
+        max: "channels.type.max",
         mattermost: "channels.type.mattermost",
         slack: "channels.type.slack",
         lark: "channels.type.lark",
