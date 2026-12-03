@@ -1,4 +1,7 @@
 {
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "MAX Bot-Token",
+  "channels.max.chat_id": "MAX Chat-ID",
   "channels.templates.assignment": "Benachrichtigungsvorlage",
   "channels.templates.manage": "Benachrichtigungsvorlagen",
   "channels.templates.edit": "Vorlage bearbeiten",

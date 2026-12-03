@@ -155,6 +155,7 @@ class Config:
     """
 
     SECRET_KEY = settings.get("main", "secret_key", "") or ""
+    MAX_CA_BUNDLE = settings.get("max", "ca_bundle", "")
     DEFAULT_TIMEZONE = settings.get("main", "timezone", "UTC")
 
     # Intentional default for container/reverse-proxy deployments. Operators
