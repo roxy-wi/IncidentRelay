@@ -4,7 +4,7 @@ import smtplib
 from datetime import timedelta
 from email.message import EmailMessage
 
-from app import Config
+from app.settings import Config
 from app.modules.db import rotations_repo
 from app.modules.db.models import (
     OnCallShiftEmailNotification,

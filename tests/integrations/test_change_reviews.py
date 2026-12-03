@@ -5,12 +5,18 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from peewee import IntegrityError
+from peewee import DoesNotExist, IntegrityError
 
+from app.api.schemas.change_reviews import (
+    CorrelationReview,
+    IncidentChangeCreate,
+    IncidentChangeRemove,
+)
 from app.modules.common import utc_now
 from app.modules.db import incident_core_repo
 from app.modules.db.models import (
     AlertGroupEpisode,
+    ApiToken,
     AuditLog,
     ChangeAlertGroupCorrelation,
     ChangeIncidentLink,
@@ -20,8 +26,10 @@ from app.modules.db.models import (
     Service,
     TeamUser,
 )
+from app.services.authorization import AuthorizationContext
 from app.services.change_intelligence import incident_links, reviewing
 from app.services.change_intelligence.catalog import graph_change
+from app.services.integrations.auth import hash_token
 from tests.factories import add_user_to_team, create_group, create_team, create_user
 from tests.integrations.test_change_correlation import (
     episode_for,
@@ -87,6 +95,49 @@ def review_url(case):
 
 def incident_url(case):
     return f"/api/incidents/{case.incident.id}/changes"
+
+
+def test_review_without_request_records_the_responder(review_case):
+    case = review_case
+    actor = AuthorizationContext("internal", user=case.user)
+    review = CorrelationReview(**review_body(case))
+    result = reviewing.review_correlation(case.change.uid, case.row.id, review, actor=actor)
+
+    assert result["reviewed_by"] == case.user.id
+    assert result["can_review"]
+    audit = AuditLog.get(AuditLog.action == "change.correlation.review")
+    assert audit.user_id == case.user.id and audit.api_token_id is None
+    assert audit.data["transport"] == "system"
+
+
+def test_link_without_request_records_each_actor_and_checks_their_role(review_case):
+    case = review_case
+    responder = AuthorizationContext("internal", user=case.user)
+    payload = IncidentChangeCreate(**link_body(case))
+    link, status = incident_links.add_link(case.incident.id, payload, actor=responder)
+    assert status == 201 and link["linked_by"] == case.user.id
+
+    colleague = create_user(group=case.service.team.group, group_role="viewer")
+    add_user_to_team(case.service.team, colleague, role="viewer")
+    actor = AuthorizationContext("internal", user=colleague)
+    removal = IncidentChangeRemove(row_version=link["row_version"], note="Reviewed")
+    with pytest.raises(reviewing.ReviewDenied):
+        incident_links.update_link(
+            case.incident.id, link["id"], removal, actor=actor, remove=True,
+        )
+    assert ChangeIncidentLink.get_by_id(link["id"]).removed_by_id is None
+    assert not AuditLog.select().where(AuditLog.action == "incident.change_unlinked").exists()
+    assert IncidentEvent.select().count() == 1
+
+    TeamUser.update(role="responder").where(TeamUser.user == colleague.id).execute()
+    removed = incident_links.update_link(
+        case.incident.id, link["id"], removal, actor=actor, remove=True,
+    )
+    assert removed["removed_by"] == colleague.id
+    for action, user_id in (("change_linked", case.user.id), ("change_unlinked", colleague.id)):
+        audit = AuditLog.get(AuditLog.action == f"incident.{action}")
+        assert audit.user_id == user_id and audit.data["transport"] == "system"
+        assert IncidentEvent.get(IncidentEvent.event_type == action).user_id == user_id
 
 
 @pytest.mark.parametrize("decision", ["confirmed", "rejected"])
@@ -214,7 +265,7 @@ def test_review_audit_failure_rolls_back_decision(client, review_case, monkeypat
     def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
 
-    monkeypatch.setattr(reviewing, "write_audit", fail)
+    monkeypatch.setattr(reviewing, "record_audit", fail)
     response = client.post(
         review_url(review_case),
         headers=headers(review_case.user),
@@ -292,7 +343,7 @@ def test_incident_failure_rolls_back_link_event_and_version(
     elif failure == "event":
         monkeypatch.setattr(incident_core_repo, "create_event", fail)
     else:
-        monkeypatch.setattr(incident_links, "write_audit", fail)
+        monkeypatch.setattr(incident_links, "record_audit", fail)
     response = client.post(
         incident_url(review_case),
         headers=headers(review_case.user),
@@ -514,10 +565,15 @@ def test_personal_tokens_need_both_write_scopes(client, review_case, target):
     for scopes in (["changes:write"], [scope], ["changes:read", scope]):
         response = client.post(url, headers=personal(case.user, scopes), json=payload)
         assert response.status_code == 403, response.json
-    response = client.post(
-        url, headers=personal(case.user, ["changes:write", scope]), json=payload
-    )
+    auth = personal(case.user, ["changes:write", scope])
+    response = client.post(url, headers=auth, json=payload)
     assert response.status_code in (200, 201), response.json
+    raw_token = auth["Authorization"].removeprefix("Bearer ")
+    token = ApiToken.get(ApiToken.token_hash == hash_token(raw_token))
+    action = "change.correlation.review" if target == "alert" else "incident.change_linked"
+    audit = AuditLog.get(AuditLog.action == action)
+    assert audit.user_id == case.user.id and audit.api_token_id == token.id
+    assert audit.data["transport"] == "api"
 
 
 def test_scoped_admin_token_cannot_link_an_out_of_scope_incident(client, review_case):
@@ -536,6 +592,25 @@ def test_scoped_admin_token_cannot_link_an_out_of_scope_incident(client, review_
     assert ChangeIncidentLink.select().count() == 0
 
 
+def test_link_service_rechecks_explicit_token_without_request(review_case):
+    case = review_case
+    admin = create_user(is_admin=True)
+    scopes = ["changes:write", "incidents:write"]
+    personal(admin, scopes, team_id=case.service.team_id)
+    token = ApiToken.get(ApiToken.user == admin)
+    actor = AuthorizationContext("api_token", user=admin, token=token)
+    payload = IncidentChangeCreate(**link_body(case))
+    foreign = Incident.create(team=create_team(case.service.team.group), title="Other team")
+
+    with pytest.raises(DoesNotExist):
+        incident_links.add_link(foreign.id, payload, actor=actor)
+    ApiToken.update(scopes=["changes:read"]).where(ApiToken.id == token.id).execute()
+    with pytest.raises(reviewing.ReviewDenied):
+        incident_links.add_link(case.incident.id, payload, actor=actor)
+    assert not ChangeIncidentLink.select().exists()
+    assert not IncidentEvent.select().exists()
+
+
 def test_manual_create_audit_failure_leaves_no_relation(
     client, review_case, monkeypatch
 ):
@@ -544,7 +619,7 @@ def test_manual_create_audit_failure_leaves_no_relation(
     def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
 
-    monkeypatch.setattr(reviewing, "write_audit", fail)
+    monkeypatch.setattr(reviewing, "record_audit", fail)
     response = client.post(
         base(review_case) + "/correlations",
         headers=headers(review_case.user),
@@ -575,7 +650,7 @@ def test_incident_edit_failure_preserves_previous_link(
     def fail(*args, **kwargs):
         raise RuntimeError("audit unavailable")
 
-    monkeypatch.setattr(incident_links, "write_audit", fail)
+    monkeypatch.setattr(incident_links, "record_audit", fail)
     payload = {"row_version": 1, "note": "Reconsidering"}
     if method == "PATCH":
         payload["relation_type"] = "mitigation"

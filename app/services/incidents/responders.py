@@ -2,7 +2,7 @@ import logging
 
 from peewee import IntegrityError
 
-from app import Config
+from app.settings import Config
 from app.db import database_proxy as db
 from app.modules.common import utc_now
 from app.modules.db import incident_core_repo, incidents_repo, teams_repo

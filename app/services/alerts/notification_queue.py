@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from flask import current_app, has_app_context
 
-from app import Config
+from app.settings import Config
 from app.db import database_proxy as db
 from app.modules.db.models import AlertGroup, RecoveryNotificationDelivery
 from app.services.alerts.reopen import lock_grouping_identity

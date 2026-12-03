@@ -1,6 +1,6 @@
 from urllib.parse import urljoin
 
-from app import Config
+from app.settings import Config
 from app.notifiers.label_fields import alert_annotation, present_label_fields
 from app.notifiers.plugins import IncomingWebhookNotifier, alert_service_label
 from app.notifiers.mattermost.actions import build_mattermost_action_signature

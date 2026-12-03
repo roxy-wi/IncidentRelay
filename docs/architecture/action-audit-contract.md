@@ -161,6 +161,12 @@ of redaction, AuditLog insertion and structured logging. HTTP controllers use
 that helper. Domain services (including Maintenance) pass authenticated IDs
 explicitly to `record_audit()` and must never import a Flask request proxy.
 
+Change Intelligence review and incident-link commands take an explicit
+authenticated actor. The same user is recorded on the decision or link, the
+incident timeline event when present, and the audit entry. HTTP calls retain
+the personal API token ID. Internal calls made on behalf of a user record
+`system` transport and check that user's access inside the write transaction.
+
 Maintenance mutations clear the previous `reconciled_at` marker inside the
 command transaction. A successful immediate reconciliation or scheduler retry
 sets a new timestamp, allowing operators to distinguish a changed-but-not-yet

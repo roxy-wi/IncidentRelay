@@ -1,7 +1,7 @@
 import smtplib
 from email.message import EmailMessage
 
-from app import Config
+from app.settings import Config
 from app.notifiers.base import BaseNotifier
 from app.notifiers.email.email_templates import render_email_html
 from app.notifiers.email.recipients import resolve_email_channel_recipient

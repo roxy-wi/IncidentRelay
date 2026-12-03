@@ -138,9 +138,9 @@ def filter_group_ids(group_ids):
     return [value for value in group_ids if value in allowed]
 
 
-def filter_team_ids(team_ids):
+def filter_team_ids(team_ids, *, token=None):
     """Apply bounds with one ownership query, without per-team lookups."""
-    token = current_authorization().token
+    token = token if token is not None else current_authorization().token
     if token is None:
         return team_ids
     if not valid_personal_token(token):

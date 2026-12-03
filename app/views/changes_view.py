@@ -24,6 +24,7 @@ from app.modules.db.models import (
     ChangeAlertGroupCorrelation,
     Incident,
 )
+from app.services.authorization import current_authorization
 from app.services.change_intelligence import incident_links, reading, reviewing
 from app.services.change_intelligence.eligibility import episode_eligibility
 from app.services.change_intelligence.administration import ChangeConflict
@@ -159,13 +160,13 @@ def services(change_uid):
 def correlations(change_uid):
     filters = query_input(ChangePageQuery)
     with reading.read_snapshot():
-        teams = reading.reader_teams()
-        change = reviewing.visible_change(change_uid, teams)
+        access = reviewing.ReviewAccess.for_actor(current_authorization())
+        change = reviewing.visible_change(change_uid, access.team_ids)
         return jsonify(
             reading.page_result(
-                reviewing.correlation_query(change, teams),
+                reviewing.correlation_query(change, access),
                 filters,
-                lambda row: reviewing.review_data(row, teams),
+                lambda row: reviewing.review_data(row, access),
             )
         )
 
@@ -175,13 +176,13 @@ def alert_episodes(alert_group_id):
     """List tracked episodes without reconstructing legacy alert history."""
     filters = query_input(ChangePageQuery)
     with reading.read_snapshot():
-        teams = reading.reader_teams()
+        access = reviewing.ReviewAccess.for_actor(current_authorization())
         AlertGroup.get(
             AlertGroup.id == alert_group_id,
-            reviewing.visible_teams(AlertGroup.team, teams),
+            access.visible_teams(AlertGroup.team),
         )
         query = (
-            reviewing.episode_query(teams)
+            reviewing.episode_query(access)
             .where(AlertGroupEpisode.alert_group == alert_group_id)
             .order_by(AlertGroupEpisode.ordinal.desc())
         )
@@ -193,12 +194,12 @@ def alert_related_changes(alert_group_id):
     """Return visible Changes and review actions for one existing episode."""
     filters = query_input(AlertRelatedChangesQuery)
     with reading.read_snapshot():
-        teams = reading.reader_teams()
+        access = reviewing.ReviewAccess.for_actor(current_authorization())
         group = AlertGroup.get(
             AlertGroup.id == alert_group_id,
-            reviewing.visible_teams(AlertGroup.team, teams),
+            access.visible_teams(AlertGroup.team),
         )
-        episodes = reviewing.episode_query(teams).where(
+        episodes = reviewing.episode_query(access).where(
             AlertGroupEpisode.alert_group == group.id
         )
         if filters.episode_id is not None:
@@ -211,7 +212,7 @@ def alert_related_changes(alert_group_id):
                 ChangeAlertGroupCorrelation.episode
                 == (episode.id if episode else None),
                 ChangeAlertGroupCorrelation.change.in_(
-                    reading.visible_changes(teams).select(Change.id)
+                    reading.visible_changes(access.team_ids).select(Change.id)
                 ),
             )
             .order_by(
@@ -222,14 +223,14 @@ def alert_related_changes(alert_group_id):
             query,
             filters,
             lambda row: {
-                **reviewing.review_data(row, teams),
-                "change": reading.change_data(row.change, teams),
+                **reviewing.review_data(row, access),
+                "change": reading.change_data(row.change, access.team_ids),
             },
         )
         result.update(
             episode=reviewing.episode_data(episode) if episode else None,
             eligibility=episode_eligibility(episode) if episode else "no_episode",
-            can_review=reviewing.can_respond(group, teams),
+            can_review=access.can_respond(group),
         )
         return jsonify(result)
 
@@ -239,9 +240,9 @@ def correlation_targets(change_uid):
     """Offer existing episodes by title; legacy groups never gain synthetic ones."""
     filters = query_input(ReviewTargetQuery)
     with reading.read_snapshot():
-        teams = reading.reader_teams()
-        reviewing.visible_change(change_uid, teams)
-        query = reviewing.episode_query(teams)
+        access = reviewing.ReviewAccess.for_actor(current_authorization())
+        reviewing.visible_change(change_uid, access.team_ids)
+        query = reviewing.episode_query(access)
         if filters.search:
             query = query.where(AlertGroup.title.contains(filters.search))
         return jsonify(
@@ -250,7 +251,7 @@ def correlation_targets(change_uid):
                 filters,
                 lambda episode: {
                     **reviewing.episode_data(episode),
-                    "can_review": reviewing.can_respond(episode.alert_group, teams),
+                    "can_review": access.can_respond(episode.alert_group),
                 },
             )
         )
@@ -261,7 +262,8 @@ def create_correlation(change_uid):
     payload, error = validate_body(CorrelationCreate)
     if error:
         return error
-    return jsonify(reviewing.create_correlation(change_uid, payload)), 201
+    result = reviewing.create_correlation(change_uid, payload, actor=current_authorization())
+    return jsonify(result), 201
 
 
 @changes_bp.post("/changes/<uuid:change_uid>/correlations/<int:correlation_id>/review")
@@ -269,7 +271,10 @@ def review_correlation(change_uid, correlation_id):
     payload, error = validate_body(CorrelationReview)
     if error:
         return error
-    return jsonify(reviewing.review_correlation(change_uid, correlation_id, payload))
+    result = reviewing.review_correlation(
+        change_uid, correlation_id, payload, actor=current_authorization(),
+    )
+    return jsonify(result)
 
 
 @changes_bp.get("/changes/<uuid:change_uid>/incidents")
@@ -277,12 +282,12 @@ def review_correlation(change_uid, correlation_id):
 def incident_changes(change_uid=None, incident_id=None):
     filters = query_input(IncidentChangeQuery)
     with reading.read_snapshot():
-        teams = reading.reader_teams()
-        change = reviewing.visible_change(change_uid, teams) if change_uid else None
+        access = reviewing.ReviewAccess.for_actor(current_authorization())
+        change = reviewing.visible_change(change_uid, access.team_ids) if change_uid else None
         if incident_id is not None:
-            incident_links.incident_query(teams).where(Incident.id == incident_id).get()
+            incident_links.incident_query(access).where(Incident.id == incident_id).get()
         query = incident_links.link_query(
-            teams,
+            access,
             incident_id=incident_id,
             change_id=change.id if change else None,
             include_removed=filters.include_removed,
@@ -291,7 +296,7 @@ def incident_changes(change_uid=None, incident_id=None):
             reading.page_result(
                 query,
                 filters,
-                lambda link: incident_links.link_data(link, teams),
+                lambda link: incident_links.link_data(link, access),
             )
         )
 
@@ -301,7 +306,7 @@ def add_incident_change(incident_id):
     payload, error = validate_body(IncidentChangeCreate)
     if error:
         return error
-    result, status = incident_links.add_link(incident_id, payload)
+    result, status = incident_links.add_link(incident_id, payload, actor=current_authorization())
     return jsonify(result), status
 
 
@@ -316,5 +321,7 @@ def mutate_incident_change(incident_id, link_id):
     if error:
         return error
     return jsonify(
-        incident_links.update_link(incident_id, link_id, payload, remove=remove)
+        incident_links.update_link(
+            incident_id, link_id, payload, actor=current_authorization(), remove=remove,
+        )
     )
