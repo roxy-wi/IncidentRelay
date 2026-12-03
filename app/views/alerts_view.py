@@ -448,9 +448,9 @@ def alert_group_classification(alert_id):
     except LookupError as exc:
         return _not_found(str(exc))
     except IncidentConflictError as exc:
-        return make_error_response("conflict", str(exc), 409)
+        return make_error_response("conflict", str(exc), 409, reason=getattr(exc, "reason", "conflict"))
     except ValueError as exc:
-        return make_error_response("validation_error", str(exc), 400)
+        return make_error_response("validation_error", str(exc), 400, reason=getattr(exc, "reason", "invalid"))
 
 
 @alerts_bp.route("/<int:alert_id>/assignee", methods=["PUT"])

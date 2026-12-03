@@ -98,11 +98,16 @@ link an existing open Incident in the same team or explicitly choose to create o
 Clearing the assessment keeps the Incident and its operational link. The technical status,
 acknowledgement and escalation continue independently.
 
+If the selected group is already a duplicate, open its classification and select the original
+group or Incident it references. If someone changes the assessment while you edit, your draft
+stays in the form until you choose **Reload current assessment**. Compare the saved assessment
+with your intended change before submitting again.
+
 Read `GET /api/alert-groups/{id}/classification` for the current assessment and its
 `version` (initially 0). Send that version with `PUT`, for example
 `{"version":0,"classification":"false_positive","note":"Threshold corrected"}`.
 Use `DELETE /api/alert-groups/{id}/classification?version=N` to clear it. A conflicting edit
-returns 409. The technical timeline and audit record each change.
+returns 409 with `reason: version_changed`. The technical timeline and audit record each change.
 
 Personal API tokens need `alerts:write` to change a classification. Creating an Incident
 from an AlertGroup or linking it to an existing Incident during classification also requires `incidents:write` and

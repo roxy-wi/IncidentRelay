@@ -7,9 +7,12 @@ access, and unchanged Telegram binding.
 
 from types import SimpleNamespace
 
+import pytest
+
 from app.modules.db import notifications_repo, teams_repo
-from app.modules.db.models import AlertGroup, UserGroup
+from app.modules.db.models import AlertGroup, User, UserGroup
 from app.notifiers.telegram import bot as bot_module
+from app.notifiers.telegram import direct
 from app.notifiers.telegram import poller as poller_module
 from app.notifiers.telegram.actions import build_telegram_action_data
 from app.notifiers.telegram.bot import send_telegram_alert, update_telegram_alert
@@ -175,6 +178,74 @@ def test_removed_team_membership_stops_dm_refresh_on_ack(db, monkeypatch):
     assert AlertGroup.get_by_id(world.alert.id).status == "acknowledged"
     assert [str(item["message_id"]) for item in bot.channel_edits()] == [post_id]
     assert bot.direct_edits() == []
+
+
+def test_reassignment_during_channel_post_pages_the_current_assignee(db, monkeypatch):
+    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
+    world = _team_member_world()
+    bot = FakeTelegramBot()
+    monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
+    send = bot.send_message
+
+    def send_with_handoff(**kwargs):
+        if str(kwargs["chat_id"]) == CHANNEL_CHAT_ID:
+            AlertGroup.update(assignee=world.responder).where(AlertGroup.id == world.alert.id).execute()
+        return send(**kwargs)
+
+    monkeypatch.setattr(bot, "send_message", send_with_handoff)
+    result = send_telegram_alert(world.channel, world.alert, "firing")
+
+    assert [item["chat_id"] for item in bot.direct_messages()] == [world.responder.telegram_user_id]
+    assert result["provider_payload"]["direct"]["user_id"] == world.responder.id
+
+
+@pytest.mark.parametrize("account_change", [{"active": False}, {"deleted": True}, {"telegram_user_id": "6060"}])
+def test_account_change_during_channel_edit_leaves_private_message_untouched(db, monkeypatch, account_change):
+    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
+    world = _world()
+    bot = FakeTelegramBot()
+    monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
+    first = send_telegram_alert(world.channel, world.alert, "firing")
+    delivery = SimpleNamespace(**first)
+    edit = bot.edit_message_text
+
+    def edit_after_account_change(**kwargs):
+        if str(kwargs["chat_id"]) == CHANNEL_CHAT_ID:
+            User.update(**account_change).where(User.id == world.assignee.id).execute()
+        edit(**kwargs)
+
+    monkeypatch.setattr(bot, "edit_message_text", edit_after_account_change)
+    update_telegram_alert(world.channel, world.alert, "updated", delivery, event_type="update")
+
+    assert len(bot.channel_edits()) == 1
+    assert bot.direct_edits() == []
+
+
+@pytest.mark.parametrize("event", ["notification", "resolved"])
+def test_recipient_revoked_while_building_journal_receives_no_private_content(db, monkeypatch, event):
+    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
+    world = _team_member_world()
+    bot = FakeTelegramBot()
+    monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
+    if event == "resolved":
+        first = send_telegram_alert(world.channel, world.alert, "firing")
+        delivery = SimpleNamespace(**first)
+        world.alert.status = "resolved"
+        world.alert.save(only=[AlertGroup.status])
+
+    def journal_after_revocation(alert, event_type):
+        teams_repo.add_user_to_team(world.team.id, world.member.id, active=False)
+        return ["journal entry"]
+
+    monkeypatch.setattr(direct, "journal_lines", journal_after_revocation)
+    if event == "notification":
+        result = send_telegram_alert(world.channel, world.alert, "firing")
+        assert result["external_channel_id"] == CHANNEL_CHAT_ID
+        assert bot.direct_messages() == []
+    else:
+        update_telegram_alert(world.channel, world.alert, "resolved", delivery)
+        assert len(bot.channel_edits()) == 1
+        assert bot.direct_edits() == []
 
 
 def test_team_member_with_access_receives_dm_refresh_on_ack(db, monkeypatch):

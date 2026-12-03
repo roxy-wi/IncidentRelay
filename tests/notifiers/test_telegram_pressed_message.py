@@ -9,7 +9,7 @@ belongs to the currently authorized assignee. Any other chat is left alone.
 from types import SimpleNamespace
 
 from app.modules.db import notifications_repo
-from app.modules.db.models import AlertGroup
+from app.modules.db.models import AlertGroup, NotificationChannel, NotificationTemplate
 from app.notifiers.telegram import bot as bot_module
 from app.notifiers.telegram import poller as poller_module
 from app.notifiers.telegram.actions import build_telegram_action_data
@@ -120,6 +120,33 @@ def test_ack_on_an_older_post_updates_both_posts_once(db, monkeypatch):
         assert "<b>Journal:</b>" not in item["text"]
         assert "ACKNOWLEDGED" in item["text"]
         assert item["reply_markup"] is not None
+
+
+def test_ack_on_older_post_uses_the_channel_template_for_both_posts(db, monkeypatch):
+    world = _world(monkeypatch)
+    template = NotificationTemplate.create(
+        team=world.channel.team_id, name="Brief", kind="message", body="On-call: {{ event.type }}",
+    )
+    # Polling started before the channel switched templates.
+    NotificationChannel.update(template=template).where(NotificationChannel.id == world.channel.id).execute()
+
+    _press(world, _channel_chat(), OLDER_POST_ID)
+
+    edits = world.bot.edits_of(CHANNEL_CHAT_ID)
+    assert sorted(int(item["message_id"]) for item in edits) == [OLDER_POST_ID, LATEST_POST_ID]
+    assert all(item["text"] == "On-call: acknowledged" for item in edits)
+    assert all(item["reply_markup"] is not None for item in edits)
+
+
+def test_older_post_is_left_alone_if_the_channel_destination_changed(db, monkeypatch):
+    world = _world(monkeypatch)
+    config = {**world.channel.config, "chat_id": "-100901"}
+    NotificationChannel.update(config=config).where(NotificationChannel.id == world.channel.id).execute()
+
+    _press(world, _channel_chat(), OLDER_POST_ID)
+
+    assert AlertGroup.get_by_id(world.alert.id).status == "acknowledged"
+    assert all(int(item["message_id"]) != OLDER_POST_ID for item in world.bot.edited_text)
 
 
 def test_unrecognized_group_chat_gets_no_private_journal(db, monkeypatch):

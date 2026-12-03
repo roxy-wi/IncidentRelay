@@ -7,7 +7,6 @@ from telebot.apihelper import ApiTelegramException
 
 from app.settings import Config
 from app.modules.db import notifications_repo
-from app.services import rbac
 from app.notifiers.telegram.actions import (
     build_telegram_action_data,
     configured_shelve_durations,
@@ -18,7 +17,13 @@ from app.notifiers.telegram.direct import (
     refresh_direct,
     send_direct,
 )
-from app.notifiers.telegram.direct_policy import should_send_dm, telegram_chat_id
+from app.notifiers.telegram.direct_policy import (
+    DM_EVENT_TYPES,
+    dm_priorities,
+    should_send_dm,
+    telegram_chat_id,
+)
+from app.services.alerts.assignment import get_alert_for_assignee_notification
 from app.services.links import build_alert_web_url
 from app.services.alerts.shelving import is_alert_group_shelved
 
@@ -246,64 +251,32 @@ def _stored_direct(channel, alert):
     return payload.get(DIRECT_PAYLOAD_KEY) or None
 
 
-def authorized_dm_chat_id(alert, chat_id=None, user_id=None):
-    """Return the assignee's private chat id when they may see alert details.
-
-    The assignee must be active, able to read the alert's team, and still
-    bound to the same Telegram account. ``chat_id`` and ``user_id`` describe
-    a message already sent; when given, it must belong to that assignee.
-    """
-
-    assignee = getattr(alert, "assignee", None)
-
-    if not assignee or not getattr(assignee, "active", False):
-        return None
-
-    if user_id is not None and str(user_id) != str(assignee.id):
-        return None
-
-    team_id = getattr(alert, "team_id", None)
-
-    if not team_id or not rbac._user_can_read_team(assignee, team_id):
-        return None
-
-    current_chat_id = telegram_chat_id(assignee)
-
-    if not current_chat_id:
-        return None
-
-    if chat_id is not None and str(current_chat_id) != str(chat_id):
-        return None
-
-    return current_chat_id
-
-
 def _notify_assignee(bot, channel, alert, event_type, post):
     """Page the assignee in a private chat. Never fails the channel delivery."""
 
     try:
-        if getattr(alert, "status", None) != "firing":
+        if event_type not in DM_EVENT_TYPES or not dm_priorities():
             return None
 
-        if not should_send_dm(alert, event_type):
+        current = get_alert_for_assignee_notification(alert.id, alert.team_id)
+        if current is None or current.status != "firing" or not should_send_dm(current, event_type):
             return None
 
-        chat_id = authorized_dm_chat_id(alert)
-
+        chat_id = telegram_chat_id(current.assignee)
         if chat_id is None:
             return None
 
         direct = send_direct(
             bot,
             chat_id,
-            alert,
+            current,
             event_type,
             channel_post_url(post),
-            build_alert_keyboard(channel, alert),
+            build_alert_keyboard(channel, current),
         )
 
         if direct:
-            direct["user_id"] = alert.assignee.id
+            direct["user_id"] = current.assignee_id
 
         return direct
     except Exception:
@@ -354,7 +327,7 @@ def update_telegram_alert(channel, alert, text, delivery, event_type="resolved")
 
         post_changed = False
 
-    _refresh_direct_message(bot, alert, previous, keyboard)
+    refresh_assignee_message(bot, channel, alert, previous.get(DIRECT_PAYLOAD_KEY))
 
     if not post_changed:
         return False
@@ -377,28 +350,20 @@ def update_telegram_alert(channel, alert, text, delivery, event_type="resolved")
     }
 
 
-def _refresh_direct_message(bot, alert, payload, keyboard):
-    """Keep the stored direct message in step with the alert state."""
-
-    stored = payload.get(DIRECT_PAYLOAD_KEY)
-
-    if not stored:
+def refresh_assignee_message(bot, channel, alert, stored):
+    """Edit a private message only while its recipient still owns and can read the alert."""
+    if not isinstance(stored, dict):
         return
-
-    if stored.get("user_id") is None:
-        return
-
-    authorized_chat_id = authorized_dm_chat_id(
-        alert,
-        chat_id=stored.get("chat_id"),
-        user_id=stored.get("user_id"),
-    )
-
-    if not authorized_chat_id:
+    if not all(stored.get(key) for key in ("user_id", "chat_id", "message_id")):
         return
 
     try:
-        refresh_direct(bot, alert, stored, keyboard)
+        current = get_alert_for_assignee_notification(alert.id, alert.team_id)
+        if current is None or str(current.assignee_id) != str(stored["user_id"]):
+            return
+        if telegram_chat_id(current.assignee) != str(stored["chat_id"]):
+            return
+        refresh_direct(bot, current, stored, build_alert_keyboard(channel, current))
     except Exception as exc:
         logger.warning(
             "telegram direct message was not refreshed",

@@ -51,12 +51,16 @@ def test_optional_review_records_author_time_and_history(client, admin_user, adm
     assert review["classified_at"].endswith("Z")
     assert review["version"] == 1
     assert client.put(url, headers=admin_headers, json={**data, "version": 1}).get_json() == review
-    assert client.put(url, headers=admin_headers, json=data).status_code == 409
+    stale = client.put(url, headers=admin_headers, json=data)
+    assert stale.status_code == 409
+    assert (stale.json["error"], stale.json["reason"]) == ("conflict", "version_changed")
     changed = client.put(url, headers=admin_headers, json={**data, "version": 1, "note": "Updated"}).get_json()
     detail = client.get(f"/api/alert-groups/{group.id}", headers=admin_headers).get_json()
     assert detail["review"] == changed
     assert detail["status"] == group.status
-    assert client.delete(url + "?version=1", headers=admin_headers).status_code == 409
+    stale_clear = client.delete(url + "?version=1", headers=admin_headers)
+    assert stale_clear.status_code == 409
+    assert stale_clear.json["reason"] == "version_changed"
     cleared = client.delete(url + "?version=2", headers=admin_headers).get_json()
     assert cleared["classification"] is cleared["classified_at"] is cleared["classified_by_id"] is None
     assert cleared["classified_by_color"] is None
@@ -140,7 +144,9 @@ def test_off_policy_preserves_existing_assessment_and_allows_unclassified_resolu
     team.save()
     existing = client.get(path(group), headers=admin_headers).json
     assert existing["classification"] == "other" and not existing["can_classify"]
-    assert client.delete(path(group) + "?version=1", headers=admin_headers).status_code == 409
+    disabled = client.delete(path(group) + "?version=1", headers=admin_headers)
+    assert disabled.status_code == 409
+    assert disabled.json["reason"] == "disabled"
     assert client.put(path(group), headers=admin_headers, json={"version": 1, "classification": "test_alert"}).status_code == 409
     unclassified = signal(team)
     assert client.post(f"/api/alert-groups/{unclassified.id}/resolve", headers=admin_headers).status_code == 200
@@ -178,14 +184,23 @@ def test_duplicate_requires_a_readable_canonical_target(client, admin_headers):
     responder = create_user(group=own.group, group_role="viewer")
     add_user_to_team(own, responder, "responder")
     data = {"version": 0, "classification": "duplicate"}
-    for invalid in ({}, {"canonical_group_id": a.id}, {"incident_id": 12, "canonical_group_id": b.id}):
+    for invalid in ({}, {"incident_id": 12, "canonical_group_id": b.id}):
         assert client.put(path(a), headers=admin_headers, json={**data, **invalid}).status_code == 400
+    self_target = client.put(path(a), headers=admin_headers, json={**data, "canonical_group_id": a.id})
+    assert self_target.status_code == 400
+    assert self_target.json["reason"] == "self_target"
     choice = {**data, "canonical_group_id": b.id}
     assert client.put(path(a), headers=headers(responder), json=choice).status_code == 404
     assert client.put(path(a), headers=admin_headers, json=choice).get_json()["canonical_group_id"] == b.id
     assert client.get(path(a), headers=headers(responder)).get_json()["canonical_group_id"] is None
-    assert client.put(path(b), headers=admin_headers, json={**data, "canonical_group_id": a.id}).status_code == 400
+    rejected = client.put(path(b), headers=admin_headers, json={**data, "canonical_group_id": a.id})
+    assert rejected.status_code == 400
+    assert (rejected.json["error"], rejected.json["reason"]) == ("validation_error", "target_is_duplicate")
+    assert not AlertGroupReview.select().where(AlertGroupReview.group == b.id).exists()
     incident = Incident.create(team=other, title="Canonical")
+    in_use = client.put(path(b), headers=admin_headers, json={**data, "incident_id": incident.id})
+    assert in_use.status_code == 409
+    assert in_use.json["reason"] == "canonical_in_use"
     changed = client.put(path(a), headers=admin_headers, json={**data, "version": 1, "incident_id": incident.id})
     assert changed.get_json()["incident_id"] == incident.id
     assert not IncidentAlertGroupLink.select().exists()
@@ -361,7 +376,16 @@ def test_incident_selection_creation_and_rollback(client, admin_headers):
     incident_id = created.get_json()["incident_id"]
     assert IncidentAlertGroupLink.get().relation_type == "primary"
     assert client.put(path(group), headers=admin_headers, json=data).status_code == 409
+    already_linked = client.put(path(group), headers=admin_headers, json={**data, "version": 1})
+    assert already_linked.status_code == 409
+    assert already_linked.json["reason"] == "already_linked"
     assert Incident.select().count() == 1
+    foreign = signal(create_team(create_group()))
+    wrong_team = client.put(path(foreign), headers=admin_headers, json={
+        "version": 0, "classification": "incident", "incident_id": incident_id,
+    })
+    assert wrong_team.status_code == 400
+    assert wrong_team.json["reason"] == "incident_team"
     second = signal(team)
     attached = client.put(path(second), headers=admin_headers, json={
         "version": 0, "classification": "incident", "incident_id": incident_id,

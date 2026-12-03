@@ -204,7 +204,35 @@ async function main() {
         assert(fields.every((field, i) => field.right <= mobileWidth + 1 && field.left >= 0
             && (i === 0 || field.top >= fields[i - 1].bottom)));
         await review.screenshot({path: "tests/.tmp/classification-mobile.png"});
+        const duplicateUrl = "/api/alert-groups/" + fixture.relatedGroupId + "/classification";
+        const duplicate = await context.request.put(duplicateUrl, {
+            data: {classification: "duplicate", incident_id: fixture.incidentId, version: 0},
+        });
+        assert.equal(duplicate.status(), 200);
+        await review.locator("[name=mode]").selectOption("group_target");
+        await review.locator("[type=submit]").click();
+        const reviewError = review.locator("[data-review-error]");
+        await waitForText("#alert-review [data-review-error]", "Выберите группу алертов или инцидент из результатов поиска.");
+        const targetSearch = targetPicker.locator(".ts-control input");
+        await targetSearch.fill("#2147483647");
+        await waitForText("#alert-review [data-review-lookup-error]", "Связанный объект недоступен");
+        await targetSearch.fill("#" + fixture.relatedGroupId);
+        await page.locator('#alert-review-target-ts-dropdown .option[data-value="' + fixture.relatedGroupId + '"]').click();
+        assert.equal(await targetPicker.locator("[data-review-lookup-error]").textContent(), "");
+        await review.locator("[name=note]").fill("Черновик проверки");
+        await review.locator("[type=submit]").click();
+        await waitForText("#alert-review [data-review-error]", "Выбранная группа уже отмечена как дубликат.");
+        assert.equal(await reviewError.locator("button").count(), 0);
+        assert.equal(await review.locator("[name=target]").inputValue(), String(fixture.relatedGroupId));
+        assert.equal(await review.locator("[name=note]").inputValue(), "Черновик проверки");
+        assert.equal(await summary.locator("a").getAttribute("href"), "/incidents/" + fixture.incidentId);
+        assert.equal((await context.request.delete(duplicateUrl + "?version=" + (await duplicate.json()).version)).status(), 200);
         await selectOutcome("false_positive");
+        await context.addCookies([{name: "incidentrelay_jwt", value: fixture.readerToken, url: fixture.baseUrl}]);
+        await review.locator("[type=submit]").click();
+        await waitForText("#alert-review [data-review-error]", "Недостаточно прав для изменения классификации");
+        assert.equal(await review.locator("[name=note]").inputValue(), "Черновик проверки");
+        await context.addCookies([{name: "incidentrelay_jwt", value: fixture.token, url: fixture.baseUrl}]);
         assert.equal(await review.locator("[name=classification]").inputValue(), "false_positive");
         const [classified] = await Promise.all([
             page.waitForResponse(response => response.request().method() === "PUT"
@@ -220,22 +248,27 @@ async function main() {
         await inboxBadge.waitFor({state: "attached"});
         assert.equal(await inboxBadge.textContent(), "Ложное срабатывание");
         await page.setViewportSize(desktop);
-        await context.addCookies([{name: "incidentrelay_locale", value: "en", url: fixture.baseUrl}]);
-        await page.reload();
-        await waitForText("#alert-review [data-review-summary]", "False positive");
         await review.locator("[data-review-edit]").click();
         await review.locator("[data-review-clear]").click();
-        await waitForText("#alert-review [data-review-summary]", "Unclassified");
+        await waitForText("#alert-review [data-review-summary]", "Без классификации");
         await inboxBadge.waitFor({state: "detached"});
         await page.locator("#modal-alert-resolve").click();
-        await waitForText("#alert-review [data-review-error]", "Classify this alert group, then resolve it.");
+        await waitForText("#alert-review [data-review-error]", "Выберите и сохраните классификацию группы алертов");
         assert.equal(await review.locator("[data-review-edit]").getAttribute("aria-expanded"), "true");
         const reviewUrl = "/api/alert-groups/" + fixture.groupId + "/classification";
         const savedReview = await (await context.request.get(reviewUrl)).json();
-        await context.request.put(reviewUrl, {data: {classification: "other", version: savedReview.version}});
+        const otherReview = await context.request.put(reviewUrl, {data: {classification: "other", version: savedReview.version}});
+        assert.equal(otherReview.status(), 200);
         await selectOutcome("test_alert");
+        await review.locator("[name=note]").fill("Unsaved assessment");
         await review.locator("[type=submit]").click();
-        await review.locator("[data-review-error] button").click();
+        await waitForText("#alert-review [data-review-error]", "Классификацию изменил другой пользователь.");
+        assert.equal(await review.locator("[name=note]").inputValue(), "Unsaved assessment");
+        assert.equal(await review.locator("[name=classification]").inputValue(), "test_alert");
+        await reviewError.getByRole("button", {name: "Загрузить текущее состояние"}).click();
+        await waitForText("#alert-review [data-review-summary]", "Другое");
+        await context.addCookies([{name: "incidentrelay_locale", value: "en", url: fixture.baseUrl}]);
+        await page.reload();
         await waitForText("#alert-review [data-review-summary]", "Other");
         await page.goBack();
         await ready();

@@ -15,22 +15,20 @@ from app.services.alerts.actions import acknowledge_alert, resolve_alert
 from app.services.alerts.review_policy import ClassificationRequired
 from app.services.alerts.shelving import shelve_alert_group, unshelve_alert_group
 from app.services.rbac import can_respond_team
-from app.notifiers.telegram.templates import format_telegram_alert_message
+from app.notifiers.telegram.templates import format_channel_message
 from app.notifiers.telegram.actions import (
     parse_telegram_action_data,
     shelve_duration_label,
 )
 from app.notifiers.telegram.bot import (
     answer_telegram_callback,
-    authorized_dm_chat_id,
-    build_alert_keyboard,
     get_telegram_bot,
+    refresh_assignee_message,
     update_telegram_alert,
 )
 from app.notifiers.telegram.direct import (
     DIRECT_PAYLOAD_KEY,
     post_url_from_message,
-    refresh_direct,
 )
 from app.modules.common import utc_now
 
@@ -324,7 +322,6 @@ def poll_telegram_token_once(token, channels, timeout=20):
     return processed
 
 
-
 def _is_channel_post(channel, message):
     """True when the pressed button sits on the channel post itself."""
 
@@ -394,7 +391,7 @@ def _is_stored_direct(delivery, chat_id, message_id):
     )
 
 
-def _refresh_pressed_message(channel, alert, event_type, callback):
+def _refresh_pressed_message(channel, alert, event_type, callback, user_id):
     """Show the new alert state on the message whose button was pressed.
 
     The action services already refresh the post and the direct message stored
@@ -422,10 +419,19 @@ def _refresh_pressed_message(channel, alert, event_type, callback):
             if _is_stored_post(delivery, chat_id, message_id):
                 return
 
+            # The poll can outlive a channel template or destination change.
+            current_channel = channels_repo.get_channel(channel.id)
+            if (
+                not current_channel.enabled
+                or current_channel.team_id != alert.team_id
+                or (current_channel.config or {}).get("bot_token") != (channel.config or {}).get("bot_token")
+                or not _is_channel_post(current_channel, message)
+            ):
+                return
             update_telegram_alert(
-                channel,
+                current_channel,
                 alert,
-                format_telegram_alert_message(alert, event_type),
+                format_channel_message(current_channel, alert, event_type),
                 SimpleNamespace(
                     external_channel_id=chat_id,
                     external_message_id=message_id,
@@ -441,16 +447,14 @@ def _refresh_pressed_message(channel, alert, event_type, callback):
         if _is_stored_direct(delivery, chat_id, message_id):
             return
 
-        if authorized_dm_chat_id(alert, chat_id=chat_id) is None:
-            return
-
         bot = get_telegram_bot((channel.config or {}).get("bot_token"))
         stored = {
+            "user_id": user_id,
             "chat_id": chat_id,
             "message_id": message_id,
             "post_url": post_url_from_message(message),
         }
-        refresh_direct(bot, alert, stored, build_alert_keyboard(channel, alert))
+        refresh_assignee_message(bot, channel, alert, stored)
     except Exception:
         logger.warning(
             "telegram pressed message was not refreshed after action",
@@ -565,7 +569,7 @@ def handle_telegram_callback(channel, callback):
             )
             return
 
-        _refresh_pressed_message(channel, alert, event_type, callback)
+        _refresh_pressed_message(channel, alert, event_type, callback, user.id)
 
         answer_telegram_callback(channel, callback.id, answer_text)
 

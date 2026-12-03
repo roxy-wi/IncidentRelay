@@ -191,10 +191,8 @@ def _user_can_manage_group_users(user, group_id):
     return groups_repo.get_user_group_role(user.id, group_id) in GROUP_USER_ADMIN_ROLES
 
 
-def _user_can_read_team(user, team_id):
-    """
-    Return True when a user can read a team.
-    """
+def user_can_read_team(user, team_id):
+    """Check the user's own team access independently of the caller's API token."""
     if not user:
         return False
     if user.is_admin:
@@ -278,7 +276,7 @@ def _user_can_access_team_or_group_resource(user, team_id, write_required=False)
         if _user_can_write_team(user, team_id):
             return True
     else:
-        if _user_can_read_team(user, team_id):
+        if user_can_read_team(user, team_id):
             return True
 
     team = teams_repo.get_team(team_id)

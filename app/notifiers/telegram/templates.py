@@ -4,6 +4,7 @@ from typing import Any
 
 from app.notifiers.label_fields import alert_annotation, present_label_fields
 from app.notifiers.telegram import timefmt
+from app.services.notifications.templates import channel_content, html_message
 from app.settings import Config
 from app.services.routing.service_context import (
     get_alert_service_links,
@@ -23,6 +24,14 @@ MAX_TELEGRAM_MESSAGE_LENGTH = 4096
 MAX_ALERT_MESSAGE_LENGTH = 1600
 MAX_FIELD_LENGTH = 300
 TRUNCATION_MARKER = "…"
+
+
+def format_channel_message(channel, alert, event_type):
+    """Render a channel post using its configured template or the built-in format."""
+    custom = channel_content(channel, alert, event_type)
+    if custom is not None:
+        return html_message(custom.text[:MAX_TELEGRAM_MESSAGE_LENGTH])
+    return format_telegram_alert_message(alert, event_type)
 
 
 def _service_context_lines(alert: Any) -> list[str]:

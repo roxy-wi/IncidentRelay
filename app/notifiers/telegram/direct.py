@@ -12,7 +12,9 @@ from requests import exceptions as requests_exceptions
 from telebot import types
 from telebot.apihelper import ApiTelegramException
 
+from app.notifiers.telegram.direct_policy import should_send_dm, telegram_chat_id
 from app.notifiers.telegram.journal import journal_lines
+from app.services.alerts.assignment import get_alert_for_assignee_notification
 from app.services.alerts.priority import format_alert_title_with_priority
 from app.services.alerts.shelving import is_alert_group_shelved
 from app.services.links import build_alert_web_url
@@ -103,17 +105,35 @@ def direct_keyboard(alert, post_url, actions=None):
     return keyboard if keyboard.keyboard else None
 
 
+def _message_for_recipient(alert, chat_id, event_type, post_url, actions):
+    """Build the journal first, then recheck its destination immediately before delivery."""
+    message = {
+        "chat_id": chat_id,
+        "text": _text(alert, event_type),
+        "parse_mode": "HTML",
+        "reply_markup": direct_keyboard(alert, post_url, actions),
+        "disable_web_page_preview": True,
+    }
+    current = get_alert_for_assignee_notification(alert.id, alert.team_id)
+    if current is None or current.assignee_id != alert.assignee_id:
+        return None
+    if current.status != alert.status:
+        return None
+    if telegram_chat_id(current.assignee) != str(chat_id):
+        return None
+    if event_type != "refresh" and not should_send_dm(current, event_type):
+        return None
+    return message
+
+
 def send_direct(bot, chat_id, alert, event_type, post_url, actions=None):
     """Write to the assignee. Returns the stored message data, or None."""
 
     try:
-        sent = bot.send_message(
-            chat_id=chat_id,
-            text=_text(alert, event_type),
-            parse_mode="HTML",
-            reply_markup=direct_keyboard(alert, post_url, actions),
-            disable_web_page_preview=True,
-        )
+        message = _message_for_recipient(alert, chat_id, event_type, post_url, actions)
+        if message is None:
+            return None
+        sent = bot.send_message(**message)
     except (ApiTelegramException, requests_exceptions.RequestException) as exc:
         logger.warning(
             "telegram direct message was not sent",
@@ -138,18 +158,16 @@ def send_direct(bot, chat_id, alert, event_type, post_url, actions=None):
 def refresh_direct(bot, alert, stored, actions=None):
     """Rewrite the direct message for the current alert state.
 
-    Returns False when Telegram reports that nothing changed.
+    Returns False when the recipient is no longer eligible or the message is unchanged.
     """
 
     try:
-        bot.edit_message_text(
-            chat_id=stored["chat_id"],
-            message_id=int(stored["message_id"]),
-            text=_text(alert, "refresh"),
-            parse_mode="HTML",
-            reply_markup=direct_keyboard(alert, stored.get("post_url"), actions),
-            disable_web_page_preview=True,
+        message = _message_for_recipient(
+            alert, stored["chat_id"], "refresh", stored.get("post_url"), actions,
         )
+        if message is None:
+            return False
+        bot.edit_message_text(message_id=int(stored["message_id"]), **message)
     except ApiTelegramException as exc:
         if "message is not modified" in str(exc).lower():
             return False

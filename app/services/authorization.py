@@ -159,7 +159,7 @@ def authorize_team(user, team_id, permission):
     from app.services import rbac
 
     checks = {
-        "read": rbac._user_can_read_team,
+        "read": rbac.user_can_read_team,
         "write": rbac._user_can_write_team,
         "respond": rbac._user_can_respond_team,
         "oncall": rbac._user_can_view_team_oncall,

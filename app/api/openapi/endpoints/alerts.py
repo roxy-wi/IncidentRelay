@@ -51,7 +51,12 @@ def classification_operations():
             },
         }
         if method != "get":
-            operation["responses"].update({"400": response("Invalid assessment."), "409": response("Conflict.")})
+            operation["responses"].update({
+                "400": response("Invalid assessment. Target errors include a reason: self_target, "
+                                "target_is_duplicate or incident_team."),
+                "409": response("Classification conflict. The reason is version_changed, disabled, canonical_in_use, "
+                                "already_linked or conflict. Reload the assessment after a version change."),
+            })
         if method == "put":
             operation["requestBody"] = json_body(
                 "Supply the last review version (initially 0). For duplicate, specify exactly one canonical_group_id "

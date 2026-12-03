@@ -19,11 +19,13 @@ function renderAlertReview(alert, modal) {
     const outcome = field("classification");
     const mode = field("mode");
     const target = field("target");
+    const lookupError = form.find("[data-review-lookup-error]");
     const edit = section.find("[data-review-edit]");
     const t = key => i18n.t("alert_details.review." + key);
     function destroyPicker() {
         destroyTomSelectIfExists(target[0]);
         target.empty();
+        lookupError.empty();
     }
     destroyPicker();
     destroyTomSelectIfExists(outcome[0]);
@@ -73,6 +75,8 @@ function renderAlertReview(alert, modal) {
             options: selectedId ? [{id: selectedId, label: "#" + selectedId}] : [],
             items: selectedId ? [selectedId] : [], loadThrottle: 250,
             placeholder: t("choose"),
+            onType: () => lookupError.empty(),
+            onChange: () => lookupError.empty(),
             shouldLoad: query => query.trim().length >= 2 || /^#?\d+$/.test(query.trim()),
             load: function (query, callback) {
                 const term = query.trim();
@@ -91,7 +95,14 @@ function renderAlertReview(alert, modal) {
                         outcome.val() !== "incident" || (row.team_id === alert.team_id &&
                             !["closed", "cancelled"].includes(row.workflow_status)));
                     callback(options.map(row => ({id: row.id, label: "#" + row.id + " " + row.title})));
-                }, xhr => { callback(); if (xhr.status !== 404 && xhr.status !== 403) showApiError(xhr); });
+                }, xhr => {
+                    if (target[0].tomselect !== this) return;
+                    if (this.control_input.value.trim() === term) {
+                        lookupError.text(t(xhr.status === 404 || xhr.status === 403 ? "unavailable" : "search_failed"));
+                    }
+                    delete this.loadedSearches[query];
+                    callback();
+                });
             },
         });
     }
@@ -133,7 +144,7 @@ function renderAlertReview(alert, modal) {
         const data = {version: review.version, classification: outcome.val(), note: field("note").val()};
         if (["group_target", "incident_target"].includes(mode.val())) {
             const id = Number(target.val());
-            if (!clear && !id) { showError(t("choose")); return; }
+            if (!clear && !id) { showError(t("select_target")); return; }
             data[mode.val() === "group_target" ? "canonical_group_id" : "incident_id"] = id;
         } else if (mode.val() === "create_incident") {
             data.create_incident = true;
@@ -147,7 +158,17 @@ function renderAlertReview(alert, modal) {
         const failed = xhr => {
             if (currentDetailsAlertId !== alert.id || !modal.hasClass("is-open")) return;
             form.find("button").add(edit).prop("disabled", false);
-            showError(xhr.status === 403 || xhr.status === 404 ? t("unavailable") : getApiErrorMessage(xhr));
+            const reason = xhr.responseJSON?.reason;
+            if (xhr.status === 400 || xhr.status === 409) {
+                const fallback = t(xhr.status === 409 ? "conflict" : "invalid");
+                showError(i18n.t("alert_details.review." + reason, {}, fallback));
+            } else if (xhr.status === 403) {
+                showError(t("permission_denied"));
+            } else if (xhr.status === 404) {
+                showError(t("unavailable"));
+            } else {
+                showError(i18n.t("shared.api.request_failed"));
+            }
             if (xhr.status === 409) {
                 error.append(" ", $("<button>").attr("type", "button").addClass("btn btn-secondary btn-sm")
                     .text(t("reload")).on("click", reload));

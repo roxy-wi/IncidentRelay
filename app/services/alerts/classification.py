@@ -14,6 +14,22 @@ from app.services.rbac import can_access_team_or_group_resource, can_read_team_o
 from app.services.serializers.common import serialize_utc_datetime
 
 
+class ClassificationConflict(core.IncidentConflictError):
+    """A conflict with a stable reason for localized operator guidance."""
+
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
+class InvalidClassificationTarget(ValueError):
+    """A rejected target with a stable reason for the classification editor."""
+
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
 def can_classify(user, team_id):
     """Allow responders and operational editors within their credential bounds."""
     return bool(user and (is_admin_user(user) or (team_id and (
@@ -68,15 +84,17 @@ def _check_duplicate(group_id, canonical_id, target, actor):
         if not _token_permits("alerts:read") or not can_read_team_object(actor, target):
             raise LookupError("Classification target is unavailable")
         if canonical_id == group_id:
-            raise ValueError("An AlertGroup cannot be its own duplicate target")
+            raise InvalidClassificationTarget("self_target", "An AlertGroup cannot be its own duplicate target")
         if AlertGroupReview.select().where(
             AlertGroupReview.group == canonical_id, AlertGroupReview.classification == "duplicate",
         ).exists():
-            raise ValueError("Choose the canonical target of the duplicate")
+            raise InvalidClassificationTarget("target_is_duplicate", "Choose the canonical target of the duplicate")
     if AlertGroupReview.select().where(
         AlertGroupReview.canonical_group == group_id,
     ).exists():
-        raise core.IncidentConflictError("Move existing duplicate references before reclassifying their canonical group")
+        raise ClassificationConflict(
+            "canonical_in_use", "Move existing duplicate references before reclassifying their canonical group",
+        )
 
 
 def _record_review(group, review, version, after, actor, api_token_id):
@@ -130,11 +148,13 @@ def update_review(group_id, *, expected_version, update=None):
         if not can_classify(actor, group.team_id):
             raise PermissionError("Permission to classify this AlertGroup is required")
         if classification_policy(group) == "off":
-            raise core.IncidentConflictError("Classification is disabled for this team")
+            raise ClassificationConflict("disabled", "Classification is disabled for this team")
 
         review = AlertGroupReview.get_or_none(AlertGroupReview.group == group.id)
         if expected_version != (review.version if review else 0):
-            raise core.IncidentConflictError("Classification changed. Reload the AlertGroup before saving.")
+            raise ClassificationConflict(
+                "version_changed", "Classification changed. Reload the AlertGroup before saving.",
+            )
         if incident_id and (not _token_permits("incidents:read") or not can_read_team_object(actor, incident)):
             raise LookupError("Classification target is unavailable")
         if outcome == "duplicate":
@@ -149,14 +169,14 @@ def update_review(group_id, *, expected_version, update=None):
                 raise PermissionError("Incident write permission is required to create or link an Incident")
             if update.create_incident:
                 if incident_core_repo.active_link_for_group(group.id):
-                    raise core.IncidentConflictError("This AlertGroup already has an open Incident")
+                    raise ClassificationConflict("already_linked", "This AlertGroup already has an open Incident")
                 created = core.create_incident_from_alert_group(
                     group.id, title=group.title[:255], notify=False, **actor_info,
                 )
                 incident_id = created.id
             else:
                 if incident.team_id != group.team_id:
-                    raise ValueError("Select an Incident in the AlertGroup team")
+                    raise InvalidClassificationTarget("incident_team", "Select an Incident in the AlertGroup team")
                 core.link_alert_group(incident_id, group.id, user=actor, **actor_info)
 
         _record_review(group, review, expected_version, (outcome, note, canonical_id, incident_id),

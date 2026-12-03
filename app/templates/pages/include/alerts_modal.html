@@ -137,7 +137,7 @@
             <div data-review-summary></div>
             <p data-review-note></p>
             <form id="alert-review-form" class="is-hidden" data-review-form>
-              <p class="form-error is-hidden" role="alert" data-review-error></p>
+              <p class="field-error-text is-hidden" role="alert" data-review-error></p>
               <div class="alert-review-fields">
                 <div class="alert-review-field">
                   <label for="alert-review-outcome">{{ _('alert_details.review.title') }}</label>
@@ -155,6 +155,7 @@
                 <div class="alert-review-field" data-review-picker>
                   <label for="alert-review-target">{{ _('alert_details.review.choose') }}</label>
                   <select id="alert-review-target" name="target" class="input"></select>
+                  <span class="field-error-text" role="status" data-review-lookup-error></span>
                 </div>
               </div>
               <div class="alert-review-field">
