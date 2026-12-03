@@ -257,6 +257,85 @@ def test_create_maintenance_window_rejects_invalid_dates(client, db):
     assert response.get_json()["error"] == "validation_error"
 
 
+def test_group_window_read_is_scoped_even_with_optional_api_auth(client, monkeypatch):
+    from app.settings import Config
+
+    monkeypatch.setattr(Config, "API_AUTH_REQUIRED", False)
+    group, team, route, service, _, headers = create_manager_context()
+    foreign = create_group()
+    outsider = make_headers(create_user(group=foreign, group_role="viewer"))
+    url = "/api/maintenance-windows"
+    saved = client.post(url, headers=headers, json=create_window_payload({"scope_type": "group", "group_id": group.id}))
+    assert saved.status_code == 201
+    window_id = saved.json["id"]
+    detail = f"{url}/{window_id}"
+    assert client.get(url).status_code == client.get(detail).status_code == 401
+    assert client.get(url, headers=outsider).json == []
+    assert client.get(f"{url}?group_id={group.id}", headers=outsider).status_code == 403
+    assert client.get(detail, headers=outsider).status_code == 403
+    member = make_headers(create_user(group=group, group_role="viewer"))
+    assert client.get(detail, headers=member).json["id"] == window_id
+    assert [w["id"] for w in client.get(url, headers=member).json] == [window_id]
+    MaintenanceWindowScope.create(maintenance_window=window_id, scope_type="group", group=foreign)
+    assert client.get(detail, headers=member).status_code == 403
+    assert client.get(url, headers=member).json == []
+    details = client.get(f"/api/services/{service.id}/details", headers=headers)
+    assert details.status_code == 200
+    assert details.json["maintenance_windows"] == []
+    assert details.json["summary"]["maintenance_windows"] == 0
+    assert details.json["service"]["active_maintenance"] is None
+    routes = response_items(client.get("/api/routes", headers=headers))
+    assert next(item for item in routes if item["id"] == route.id)["active_maintenance"] is None
+    alert = create_test_alert_group(route=route, service=service, suffix=unique_slug("mixed-window"))
+    alert.maintenance_window = window_id
+    alert.maintenance_behavior = "suppress_notifications"
+    alert.save()
+    alert_data = client.get(f"/api/alert-groups/{alert.id}", headers=headers).json
+    assert alert_data["maintenance_window_id"] is None
+    assert alert_data["active_maintenance"]["starts_at"] is None
+    assert alert_data["active_maintenance"]["behavior"] == "suppress_notifications"
+
+
+def test_legacy_window_read_uses_owner_when_scopes_are_empty(client):
+    group = create_group()
+    user = make_headers(create_user(group=group, group_role="viewer"))
+    other = make_headers(create_user(group=create_group(), group_role="viewer"))
+    now = utc_now()
+    window = MaintenanceWindow.create(group=group, name="Legacy", starts_at=now, ends_at=now + timedelta(hours=1))
+    url = f"/api/maintenance-windows/{window.id}"
+    assert client.get(url, headers=user).status_code == 200
+    assert client.get(url, headers=other).status_code == 403
+    window.group = None
+    window.save()
+    assert client.get(url, headers=user).status_code == 403
+
+
+def test_team_token_can_read_its_team_window_but_not_a_group_wide_window(client):
+    from app.modules.db import tokens_repo
+    from app.modules.token_hashing import hash_token
+
+    group, team, _, _, _, headers = create_manager_context()
+    url = "/api/maintenance-windows"
+
+    def create_window(kind, target):
+        response = client.post(url, headers=headers, json=create_window_payload({
+            "scope_type": kind, f"{kind}_id": target.id,
+        }))
+        assert response.status_code == 201
+        return response.json["id"]
+
+    group_window = create_window("group", group)
+    team_window = create_window("team", team)
+    token = unique_slug("reader")
+    tokens_repo.create_api_token(
+        name="Team reader", token_prefix=token[:12], token_hash=hash_token(token), scopes=["maintenance:read"],
+        user_id=create_user(is_admin=True).id, group_id=group.id, team_id=team.id,
+    )
+    scoped = {"Authorization": f"Bearer {token}"}
+    assert [w["id"] for w in client.get(url, headers=scoped).json] == [team_window]
+    assert client.get(f"{url}/{group_window}", headers=scoped).status_code == 403
+
+
 def test_list_maintenance_windows(client, db):
     group, team, route, service, user, headers = create_manager_context()
 

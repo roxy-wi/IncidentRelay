@@ -5,6 +5,11 @@ from copy import deepcopy
 
 CHANNEL_SECRET_PLACEHOLDER = "__INCIDENTRELAY_SECRET__"
 
+
+class MattermostTokenRequired(ValueError):
+    """A stored bot token cannot be transferred to another API base URL."""
+
+
 _CHANNEL_SECRET_KEYS = {
     "telegram": {"bot_token"},
     "slack": {"bot_token", "app_token", "signing_secret", "webhook_url"},
@@ -46,6 +51,13 @@ def merge_channel_config_secrets(
                 f"channel secret placeholder for {key} has no stored value"
             )
 
+        if channel_type == "mattermost" and key == "bot_token":
+            # Compare the same base used by the notifier, including any tenant path.
+            previous_url = existing.get("api_url")
+            next_url = result.get("api_url")
+            if not (isinstance(previous_url, str) and isinstance(next_url, str)
+                    and previous_url and previous_url.rstrip("/") == next_url.rstrip("/")):
+                raise MattermostTokenRequired("Enter a new Mattermost bot token when changing the API URL.")
         result[key] = existing[key]
 
     return result

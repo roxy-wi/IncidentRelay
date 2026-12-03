@@ -40,7 +40,7 @@ IncidentRelay поддерживает два стиля доставки в Mat
 
 ```json
 {
-  "base_url": "https://mattermost.example.com",
+  "api_url": "https://mattermost.example.com",
   "bot_token": "...",
   "channel_id": "...",
   "callback_secret": "change-me"
@@ -48,6 +48,9 @@ IncidentRelay поддерживает два стиля доставки в Mat
 ```
 
 Правильно задайте `[server] public_base_url`, потому что кнопкам нужны URL колбэков, доступные для Mattermost.
+
+Укажите конечный адрес API Mattermost. При смене адреса или базового пути введите новый
+токен бота. При изменении других параметров канала можно сохранить скрытый токен.
 
 ## Mattermost user ID
 

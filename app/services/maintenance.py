@@ -192,6 +192,41 @@ def _window_owner_from_scopes(scopes):
     }
 
 
+def readable_window_scopes(window, user):
+    """Return the checked scope snapshot, or None if any part is inaccessible."""
+    if window is None or user is None:
+        return None
+
+    def group_visible(group_id):
+        return token_allows_owner(group_id) and rbac.can_read_group(user, group_id)
+
+    if window.team_id:
+        if not rbac.can_read_team(user, window.team_id):
+            return None
+        if window.group_id and not rbac.can_read_group(user, window.group_id):
+            return None
+    elif window.group_id and not group_visible(window.group_id):
+        return None
+
+    scopes = maintenance_repo.list_maintenance_window_scopes(window)
+    if not scopes and not (window.group_id or window.team_id or rbac.is_admin_user(user)):
+        return None
+    for scope in scopes:
+        if scope.scope_type not in {"group", "team", "service", "route"}:
+            return None
+        if not getattr(scope, f"{scope.scope_type}_id"):
+            return None
+        if scope.group_id and not group_visible(scope.group_id):
+            return None
+        if scope.team_id and not rbac.can_read_team(user, scope.team_id):
+            return None
+        if scope.service_id and not rbac.can_read_team_object(user, scope.service):
+            return None
+        if scope.route_id and not rbac.can_read_team_object(user, scope.route):
+            return None
+    return scopes
+
+
 def _can_manage_scope(current_user, scope):
     if getattr(current_user, "is_admin", False):
         return True

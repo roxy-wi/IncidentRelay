@@ -7,7 +7,7 @@ from app.views.services.blueprint import services_bp
 from app.modules.db import maintenance_repo, services_repo
 from app.modules.db.models import AlertGroup, EventOrchestration
 from app.services.rbac import require_team_read, current_user
-from app.services.serializers.services import serialize_utc_datetime, serialize_maintenance_window, serialize_service, \
+from app.services.serializers.services import readable_maintenance_window, serialize_utc_datetime, serialize_service, \
     serialize_service_readiness_state, serialize_service_link, serialize_service_runbook, serialize_service_dependency, \
     serialize_service_readiness, serialize_service_sli, serialize_service_slo
 from app.services.service_catalog import readiness as service_readiness
@@ -147,10 +147,8 @@ def _service_maintenance_windows(service):
         include_finished=False,
     )
 
-    return [
-        serialize_maintenance_window(window)
-        for window in windows
-    ]
+    user = current_user()
+    return [item for window in windows if (item := readable_maintenance_window(window, user)) is not None]
 
 
 def _service_analytics_payload(
@@ -274,6 +272,7 @@ def _service_details_payload(service, *, days):
         include_disabled=True,
     )
     slo_evaluations = evaluate_service_slos(slos)
+    maintenance_windows = _service_maintenance_windows(service)
 
     impact = build_single_service_impact_v2(
         service.id,
@@ -291,7 +290,7 @@ def _service_details_payload(service, *, days):
         "priority_policy_resolution": _service_priority_policy_resolution(service),
         "summary": {
             "alerts": alert_summary,
-            "maintenance_windows": len(_service_maintenance_windows(service)),
+            "maintenance_windows": len(maintenance_windows),
             "links": len(links),
             "runbooks": len(runbooks),
             "upstream_dependencies": len(upstream_dependencies),
@@ -301,7 +300,7 @@ def _service_details_payload(service, *, days):
             "slos": len(slos),
             "readiness": serialize_service_readiness_state(readiness_state),
         },
-        "maintenance_windows": _service_maintenance_windows(service),
+        "maintenance_windows": maintenance_windows,
         "links": [
             serialize_service_link(link, current_user())
             for link in links

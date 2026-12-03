@@ -3075,6 +3075,24 @@ class SsoProvider(SoftDeleteModel):
         table_name = "sso_provider"
 
 
+class SamlLoginReceipt(BaseModel):
+    """Identifiers consumed together when accepting a SAML login."""
+
+    provider = ForeignKeyField(SsoProvider, on_delete="CASCADE")
+    request_hash = CharField(max_length=64)
+    response_hash = CharField(max_length=64)
+    assertion_hash = CharField(max_length=64)
+    expires_at = DateTimeField(index=True)
+
+    class Meta:
+        table_name = "saml_login_receipt"
+        indexes = (
+            (("provider", "request_hash"), True),
+            (("provider", "response_hash"), True),
+            (("provider", "assertion_hash"), True),
+        )
+
+
 class SsoIdentity(BaseModel):
     """External SSO identity linked to local IncidentRelay user."""
 

@@ -15,7 +15,7 @@ from app.services.rbac import (
     require_group_write,
     require_team_or_group_resource_access,
 )
-from app.services.channel_config import merge_channel_config_secrets
+from app.services.channel_config import MattermostTokenRequired, merge_channel_config_secrets
 from app.services.notifications.template_management import TemplateConflict, TemplateUnavailable, channel_assignment
 from app.services.serializers.channels import serialize_channel
 from app.services.validation import make_error_response, safe_exception_response, validate_body
@@ -272,6 +272,8 @@ def update_channel(channel_id):
             current_channel.channel_type,
             current_channel.config,
         )
+    except MattermostTokenRequired as exc:
+        return make_error_response("validation_error", str(exc), 400)
     except ValueError as exc:
         return safe_exception_response(
             exc,

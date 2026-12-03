@@ -43,11 +43,13 @@ def channel_assignment(template_id, team_id, channel_type, existing=None):
                 raise TemplateUnavailable("This channel does not support the template's output kind")
         if existing:
             row = lock_row(NotificationChannel.select().where(NotificationChannel.id == existing.id))
-            if not row or (row.team_id, row.group_id, row.template_id, row.deleted) != (
+            if not row or (row.team_id, row.group_id, row.template_id, row.deleted, row.channel_type, row.config) != (
                 existing.team_id,
                 existing.group_id,
                 existing.template_id,
                 existing.deleted,
+                existing.channel_type,
+                existing.config,
             ):
                 raise TemplateConflict("The channel changed. Reload it before saving.")
             if row.team_id:

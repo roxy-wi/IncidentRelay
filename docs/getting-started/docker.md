@@ -52,6 +52,11 @@ The config file is selected by:
 INCIDENTRELAY_CONFIG_FILE
 ```
 
+Starting with 2.6.0, both Docker configurations require a user session or API
+token for protected API requests. Incoming webhooks and heartbeat pings still
+use their integration credentials. If you mount a config from an earlier
+release, set `api_auth_required = true` in its `[auth]` section.
+
 ## Non-root services (2.3.1 and later)
 
 The Docker image retains **root only for entrypoint initialization**. After

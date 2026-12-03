@@ -4,7 +4,7 @@ from app.settings import Config
 from app.notifiers.label_fields import alert_annotation, present_label_fields
 from app.notifiers.plugins import IncomingWebhookNotifier, alert_service_label
 from app.notifiers.mattermost.actions import build_mattermost_action_signature
-from app.services.outbound_http import safe_request
+from app.services.outbound_http import OutboundHttpError, safe_request
 from app.services.notifications.templates import channel_content, markdown_message
 from app.services.links import build_alert_web_url, build_source_event_url
 from app.services.routing.service_context import (
@@ -231,7 +231,10 @@ class MattermostNotifier(IncomingWebhookNotifier):
             json=payload,
             headers={"Authorization": f"Bearer {config['bot_token']}"},
             timeout=10,
+            allow_redirects=False,
         )
+        if 300 <= response.status_code < 400:
+            raise OutboundHttpError("Mattermost Bot API returned a redirect. Configure the final API URL.")
         response.raise_for_status()
         return response.json()
 

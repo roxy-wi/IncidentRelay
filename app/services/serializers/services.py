@@ -1,5 +1,6 @@
 from app.modules.user_colors import user_color
 from app.modules.db import services_repo, maintenance_repo
+from app.services.maintenance import readable_window_scopes
 from app.services.serializers.common import serialize_utc_datetime, attach_team_permissions, attach_group_permissions, \
     serialize_local_datetime
 from app.services.serializers.users import serialize_user_short
@@ -205,6 +206,7 @@ def serialize_service(service, current_user=None, readiness_state=None):
         "updated_at": serialize_utc_datetime(service.updated_at),
         "readiness": serialize_service_readiness_state(readiness_state),
         "active_maintenance": serialize_active_maintenance_for_scope(
+            user=current_user,
             group_id=service.team.group_id if service.team_id and service.team else None,
             team_id=service.team_id,
             service_id=service.id,
@@ -576,7 +578,7 @@ def serialize_maintenance_window_scope(scope):
     }
 
 
-def serialize_maintenance_window(window, include_scopes=True):
+def serialize_maintenance_window(window, include_scopes=True, *, scopes=None):
     data = {
         "id": window.id,
         "group_id": window.group_id,
@@ -606,16 +608,21 @@ def serialize_maintenance_window(window, include_scopes=True):
     }
 
     if include_scopes:
-        data["scopes"] = [
-            serialize_maintenance_window_scope(scope)
-            for scope in maintenance_repo.list_maintenance_window_scopes(window)
-        ]
+        if scopes is None:
+            scopes = maintenance_repo.list_maintenance_window_scopes(window)
+        data["scopes"] = [serialize_maintenance_window_scope(scope) for scope in scopes]
 
     return data
 
 
-def serialize_maintenance_window_ref(window):
-    if not window:
+def readable_maintenance_window(window, user):
+    """Serialize exactly the scopes checked for this principal."""
+    scopes = readable_window_scopes(window, user)
+    return serialize_maintenance_window(window, scopes=scopes) if scopes is not None else None
+
+
+def serialize_maintenance_window_ref(window, user=None):
+    if readable_window_scopes(window, user) is None:
         return None
 
     return {
@@ -630,7 +637,7 @@ def serialize_maintenance_window_ref(window):
     }
 
 
-def serialize_active_maintenance_for_scope(*, group_id=None, team_id=None, service_id=None, route_id=None):
+def serialize_active_maintenance_for_scope(*, user=None, group_id=None, team_id=None, service_id=None, route_id=None):
     window = maintenance_repo.find_active_maintenance_window(
         group_id=group_id,
         team_id=team_id,
@@ -638,7 +645,7 @@ def serialize_active_maintenance_for_scope(*, group_id=None, team_id=None, servi
         route_id=route_id,
     )
 
-    return serialize_maintenance_window_ref(window)
+    return serialize_maintenance_window_ref(window, user)
 
 
 def serialize_maintenance_window_occurrence(window):

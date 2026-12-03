@@ -40,7 +40,7 @@ Typical config fields:
 
 ```json
 {
-  "base_url": "https://mattermost.example.com",
+  "api_url": "https://mattermost.example.com",
   "bot_token": "...",
   "channel_id": "...",
   "callback_secret": "change-me"
@@ -48,6 +48,9 @@ Typical config fields:
 ```
 
 Set `[server] public_base_url` correctly, because buttons need callback URLs that Mattermost can reach.
+
+Use the final Mattermost API URL. Enter a fresh bot token when changing that URL,
+including its base path. Other channel edits can keep the masked token.
 
 ## Mattermost user ID
 
