@@ -1,4 +1,7 @@
 {
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "Token del bot de MAX",
+  "channels.max.chat_id": "ID del chat de MAX",
   "channels.templates.assignment": "Plantilla de notificación",
   "channels.templates.manage": "Plantillas de notificación",
   "channels.templates.edit": "Editar plantilla",

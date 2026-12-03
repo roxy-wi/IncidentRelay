@@ -12,6 +12,7 @@ class MattermostTokenRequired(ValueError):
 
 _CHANNEL_SECRET_KEYS = {
     "telegram": {"bot_token"},
+    "max": {"bot_token"},
     "slack": {"bot_token", "app_token", "signing_secret", "webhook_url"},
     "lark": {"webhook_url", "signing_secret"},
     "mattermost": {"bot_token", "callback_secret", "webhook_url"},

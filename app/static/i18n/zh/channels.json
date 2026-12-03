@@ -1,4 +1,7 @@
 {
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "MAX 机器人令牌",
+  "channels.max.chat_id": "MAX 聊天 ID",
   "channels.templates.assignment": "通知模板",
   "channels.templates.manage": "通知模板",
   "channels.templates.edit": "编辑模板",

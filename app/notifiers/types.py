@@ -5,6 +5,7 @@ views and notifier registry cannot drift apart.
 """
 
 TELEGRAM_CHANNEL = "telegram"
+MAX_CHANNEL = "max"
 SLACK_CHANNEL = "slack"
 LARK_CHANNEL = "lark"
 MATTERMOST_CHANNEL = "mattermost"
@@ -15,6 +16,7 @@ EMAIL_CHANNEL = "email"
 
 CHANNEL_TYPE_VALUES = (
     TELEGRAM_CHANNEL,
+    MAX_CHANNEL,
     SLACK_CHANNEL,
     LARK_CHANNEL,
     MATTERMOST_CHANNEL,
@@ -25,7 +27,7 @@ CHANNEL_TYPE_VALUES = (
 )
 
 CHANNEL_TYPE_PATTERN = (
-    r"^(telegram|slack|lark|mattermost|webhook|discord|teams|email)$"
+    r"^(telegram|max|slack|lark|mattermost|webhook|discord|teams|email)$"
 )
 
 WEBHOOK_STYLE_CHANNELS = frozenset(

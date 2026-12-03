@@ -1,4 +1,7 @@
 {
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "Токен бота MAX",
+  "channels.max.chat_id": "ID чата MAX",
   "channels.templates.assignment": "Шаблон уведомления",
   "channels.templates.manage": "Шаблоны уведомлений",
   "channels.templates.edit": "Редактирование шаблона",

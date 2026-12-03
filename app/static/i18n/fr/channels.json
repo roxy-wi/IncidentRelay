@@ -1,4 +1,7 @@
 {
+  "channels.type.max": "MAX",
+  "channels.max.bot_token": "Jeton du bot MAX",
+  "channels.max.chat_id": "ID du chat MAX",
   "channels.templates.assignment": "Modèle de notification",
   "channels.templates.manage": "Modèles de notification",
   "channels.templates.edit": "Modifier le modèle",
