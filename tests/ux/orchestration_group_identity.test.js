@@ -27,7 +27,7 @@ function scope(user, selectedGroupId = "") {
         currentUser: user,
         asArray: value => Array.isArray(value) ? value : [],
         $: selector => {
-            assert.equal(selector, "#active-group-select");
+            assert.equal(selector, "#orchestration-group");
             return {val: () => selectedGroupId};
         },
     };
@@ -44,8 +44,14 @@ assert.equal(scope(user).getCurrentUserGroupRole(2), "user_admin");
 assert.equal(scope(user).getCurrentUserGroupRole(6), null);
 
 // Explicit active choice and persisted active group keep their precedence.
-assert.equal(scope({...user, active_group_id: 3}, "4").orchestrationGroupId(), 4);
-assert.equal(scope({...user, active_group_id: 3}).orchestrationGroupId(), 3);
+const multi = {...user, is_admin: true, groups: [
+    {id: null, group_id: 1, role: "admin", active: true}, membership
+]};
+assert.equal(scope(multi).orchestrationGroupId(), null);
+assert.equal(scope({...multi, groups: [...multi.groups].reverse()}).orchestrationGroupId(), null);
+assert.equal(scope({...multi, active_group_id: 1}, "2").orchestrationGroupId(), 2);
+assert.equal(scope({...multi, active_group_id: 1}).orchestrationGroupId(), 1);
+assert.equal(scope(multi, "99").orchestrationGroupId(), null);
 assert.equal(scope({...user, groups: []}).orchestrationGroupId(), null);
 
 // Prevent false-positive permissions if a membership id equals another group id.

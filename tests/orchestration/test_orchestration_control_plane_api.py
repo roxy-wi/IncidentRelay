@@ -68,12 +68,17 @@ def _rule(name="critical"):
 
 def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers):
     group = create_group(slug="control-plane")
+    session = client.get("/api/auth/me", headers=admin_headers)
+    assert session.status_code == 200
+    selectable = next(item for item in session.json["groups"] if item["group_slug"] == group.slug)
+    assert selectable["id"] is None
+    assert selectable["group_id"] == group.id
 
     created = client.post(
         "/api/event-orchestrations",
         headers=admin_headers,
         json={
-            "group_id": group.id,
+            "group_id": selectable["group_id"],
             "name": "Production routing",
             "description": "Control-plane test",
             "scope": "global",
