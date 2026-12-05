@@ -8,11 +8,11 @@ Start in the bot must not break the channel delivery.
 import logging
 from html import escape
 
-from requests import exceptions as requests_exceptions
 from telebot import types
 from telebot.apihelper import ApiTelegramException
 
-from app.notifiers.telegram.direct_policy import should_send_dm, telegram_chat_id
+from app.modules.notification_time import format_moment
+from app.notifiers.telegram.direct_policy import telegram_chat_id
 from app.notifiers.telegram.journal import journal_lines
 from app.services.alerts.assignment import get_alert_for_assignee_notification
 from app.services.alerts.priority import format_alert_title_with_priority
@@ -51,6 +51,10 @@ def direct_text(alert, event_type, shelved=False, journal=()):
 
     text = f"{icon} <b>{title}</b>\n{line}"
 
+    started = getattr(alert, "first_seen_at", None)
+    if started:
+        text += "\nStarted: " + format_moment(started, getattr(alert, "assignee", None))
+
     if journal:
         text += "\n\n<b>Journal:</b>\n<pre>" + "\n".join(journal) + "</pre>"
 
@@ -61,7 +65,7 @@ def channel_post_url(message):
     """Return the t.me link of a channel post, or None for a private chat."""
 
     chat = message.chat
-    message_id = int(message.message_id)
+    message_id = message.message_id
     username = getattr(chat, "username", None)
 
     if username:
@@ -121,32 +125,16 @@ def _message_for_recipient(alert, chat_id, event_type, post_url, actions):
         return None
     if telegram_chat_id(current.assignee) != str(chat_id):
         return None
-    if event_type != "refresh" and not should_send_dm(current, event_type):
-        return None
     return message
 
 
 def send_direct(bot, chat_id, alert, event_type, post_url, actions=None):
     """Write to the assignee. Returns the stored message data, or None."""
 
-    try:
-        message = _message_for_recipient(alert, chat_id, event_type, post_url, actions)
-        if message is None:
-            return None
-        sent = bot.send_message(**message)
-    except (ApiTelegramException, requests_exceptions.RequestException) as exc:
-        logger.warning(
-            "telegram direct message was not sent",
-            extra={
-                "extra": {
-                    "event_type": "telegram_direct_failed",
-                    "alert_group_id": getattr(alert, "id", None),
-                    "telegram_error": getattr(exc, "description", None)
-                    or exc.__class__.__name__,
-                }
-            },
-        )
+    message = _message_for_recipient(alert, chat_id, event_type, post_url, actions)
+    if message is None:
         return None
+    sent = bot.send_message(**message)
 
     return {
         "chat_id": str(chat_id),

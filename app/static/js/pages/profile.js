@@ -1,5 +1,7 @@
 let lastGeneratedProfileToken = "";
 let currentProfileData = null;
+let shiftPreferencesSaving = false;
+let shiftPreferencesChanged = false;
 
 function setProfileStatus(selector, message, isError) {
     /*
@@ -210,6 +212,9 @@ function loadProfile() {
         $("#profile-telegram").val(profile.telegram_user_id || "");
         $("#profile-slack").val(profile.slack_user_id || "");
         $("#profile-mattermost").val(profile.mattermost_user_id || "");
+        $("#profile-max").val(profile.max_user_id || "");
+        $(".profile-shift-messenger").each(function () { this.checked = (profile.shift_messengers || []).includes(this.value); });
+        $("#profile-shift-reminder").val(String(profile.shift_reminder_minutes || 0));
         $("#profile-notify-shift-start-email").prop(
             "checked",
             profile.notify_oncall_shift_start_email !== false
@@ -218,11 +223,6 @@ function loadProfile() {
         $("#profile-notify-shift-end-email").prop(
             "checked",
             profile.notify_oncall_shift_end_email !== false
-        );
-
-        $("#profile-notify-shift-start-mattermost").prop(
-            "checked",
-            profile.notify_oncall_shift_start_mattermost !== false
         );
 
         if (window.AppTimezones) {
@@ -263,9 +263,7 @@ function saveProfile() {
             telegram_user_id: $("#profile-telegram").val() || null,
             slack_user_id: $("#profile-slack").val() || null,
             mattermost_user_id: $("#profile-mattermost").val() || null,
-            notify_oncall_shift_start_email: $("#profile-notify-shift-start-email").is(":checked"),
-            notify_oncall_shift_end_email: $("#profile-notify-shift-end-email").is(":checked"),
-            notify_oncall_shift_start_mattermost: $("#profile-notify-shift-start-mattermost").is(":checked")
+            max_user_id: $("#profile-max").val().trim() || null
         },
         function (profile) {
             currentProfileData = profile;
@@ -298,19 +296,33 @@ function saveProfileShiftNotificationPreferences() {
     /*
      * Save shift notification preferences immediately when a switch changes.
      */
+    if (shiftPreferencesSaving) {
+        shiftPreferencesChanged = true;
+        return;
+    }
+    shiftPreferencesSaving = true;
+    function finish() {
+        shiftPreferencesSaving = false;
+        if (shiftPreferencesChanged) {
+            shiftPreferencesChanged = false;
+            saveProfileShiftNotificationPreferences();
+        }
+    }
     setProfileInlineStatus("#profile-shift-notification-status", i18n.t("profile.status.saving"), false);
 
     apiPut(
         "/api/profile",
         {
+            shift_messengers: $(".profile-shift-messenger:checked").map(function () { return this.value; }).get(),
+            shift_reminder_minutes: Number($("#profile-shift-reminder").val() || 0),
             notify_oncall_shift_start_email: $("#profile-notify-shift-start-email").is(":checked"),
-            notify_oncall_shift_end_email: $("#profile-notify-shift-end-email").is(":checked"),
-            notify_oncall_shift_start_mattermost: $("#profile-notify-shift-start-mattermost").is(":checked")
+            notify_oncall_shift_end_email: $("#profile-notify-shift-end-email").is(":checked")
         },
         function (profile) {
             currentProfileData = profile;
             setProfileInlineStatus("#profile-shift-notification-status", i18n.t("profile.status.saved"), false);
             renderProfileHeader(profile);
+            finish();
         },
         function (xhr) {
             setProfileInlineStatus(
@@ -318,6 +330,7 @@ function saveProfileShiftNotificationPreferences() {
                 getApiErrorMessage(xhr, i18n.t("profile.status.save_notifications_failed")),
                 true
             );
+            finish();
         }
     );
 }
@@ -562,7 +575,7 @@ $(document).on("click", "#save-profile-top", saveProfile);
 $(document).on("click", "#save-active-group", saveActiveGroup);
 $(document).on(
     "change",
-    "#profile-notify-shift-start-email, #profile-notify-shift-end-email, #profile-notify-shift-start-mattermost",
+    "#profile-notify-shift-start-email, #profile-notify-shift-end-email, .profile-shift-messenger, #profile-shift-reminder",
     saveProfileShiftNotificationPreferences
 );
 

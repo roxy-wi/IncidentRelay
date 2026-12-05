@@ -38,7 +38,7 @@ journalctl -u incidentrelay-telegram-worker -f
 
 ## Message text
 
-Posts keep the existing fields, including priority, source, alert id and the ACK link. They also show **Started** when the group has a start time, **Firing for** on reminders, and any of Environment, Cluster, Namespace, Project, Server, Address and Device that the alert actually carries. A `dashboard` or `dashboard_url` annotation or label becomes a Dashboard link. Acknowledged posts use 👀 so they are not mistaken for a resolved alert. Times follow `[telegram] timezone`.
+Posts keep the existing fields, including priority, source, alert id and the ACK link. They also show **Started** when the group has a start time, **Firing for** on reminders, and any of Environment, Cluster, Namespace, Project, Server, Address and Device that the alert actually carries. A `dashboard` or `dashboard_url` annotation or label becomes a Dashboard link. Acknowledged posts use 👀 so they are not mistaken for a resolved alert. Times follow `[main] timezone`.
 
 ## Several channels on one bot
 
@@ -46,11 +46,11 @@ Posts keep the existing fields, including priority, source, alert id and the ACK
 
 ## User Telegram ID
 
-A user can have a Telegram user ID in their profile. Callbacks are attributed to that user. When `[telegram] dm_priorities` is set, the same id is the private chat the bot writes to. The user has to press Start in the bot once, or Telegram refuses the message. That refusal is logged and the channel post is still delivered.
+Enter your numeric Telegram ID in your profile and press Start in the selected bot.
 
 ## Direct messages
 
-With `dm_priorities` empty, nothing here changes. With `dm_priorities = p1,p2`, a firing notification or reminder at those priorities also sends the assignee a private message: the alert title, a short journal, the same action buttons, and a link to the channel post. An escalation sends that message to the new assignee at any priority. Acknowledge, Resolve and Shelve from the private message update both the private message and the channel post.
+Create a Telegram notification rule in your profile and select its priorities, events and delay. Private messages use the recipient’s timezone.
 
 ## Proxy
 

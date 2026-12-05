@@ -9,13 +9,13 @@ from tests.factories import create_group, create_user
 
 @pytest.mark.parametrize("term", [
     "IXED", "пЁтР", "OPS@EXAMPLE", "555-01", "998877", "_slack", "chat%id",
-    "123456789012345678901", "²",
+    "123456789012345678901", "²", "675430123",
 ])
 def test_admin_search_matches_literal_substrings(client, admin_headers, term):
     target = User.create(
         username="Mixed_Login", display_name="Пётр", email="ops@example.org",
         phone="+44-555-0101", telegram_user_id="123456789012345678901998877",
-        slack_user_id="ir_slack", mattermost_user_id="chat%id²",
+        slack_user_id="ir_slack", mattermost_user_id="chat%id²", max_user_id="86754301239",
     )
     User.create(username="decoy", slack_user_id="irXslack", mattermost_user_id="chatXid")
 

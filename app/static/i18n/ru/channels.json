@@ -111,6 +111,7 @@
   "channels.mattermost.bot_token": "Токен бота",
   "channels.mattermost.channel_id": "ID канала",
   "channels.mattermost.callback_secret": "Секрет callback",
+  "channels.mattermost.callback_secret_placeholder": "Для нового канала пустое поле заполнится автоматически",
   "channels.mattermost.webhook_url": "URL входящего webhook Mattermost",
   "channels.mattermost.help": "Режим Bot API поддерживает кнопки подтверждения и закрытия. Входящий webhook отправляет только обычные сообщения.",
   "channels.slack.connection": "Подключение Slack",

@@ -16,7 +16,7 @@ from app.notifiers.telegram import direct
 from app.notifiers.telegram import poller as poller_module
 from app.notifiers.telegram.actions import build_telegram_action_data
 from app.notifiers.telegram.bot import send_telegram_alert, update_telegram_alert
-from app.settings import Config
+from app.services.alerts.assignment import get_alert_for_assignee_notification
 from tests.factories import (
     create_channel,
     create_group,
@@ -135,16 +135,27 @@ def _team_member_world():
     )
 
 
+def _post_with_existing_private_card(channel, alert, text):
+    """Simulate a pre-upgrade delivery that recorded its DM inside the shared post."""
+    result = send_telegram_alert(channel, alert, text)
+    current = get_alert_for_assignee_notification(alert.id, alert.team_id)
+    if current:
+        stored = direct.send_direct(bot_module.get_telegram_bot(channel.config["bot_token"]),
+                                    current.assignee.telegram_user_id, current, "notification", None)
+        if stored:
+            result["provider_payload"]["direct"] = {**stored, "user_id": current.assignee_id}
+    return result
+
+
 def test_removed_team_membership_stops_dm_refresh_on_ack(db, monkeypatch):
     """Group membership stays active; only the team membership is removed."""
 
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _team_member_world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
     monkeypatch.setattr(poller_module, "get_telegram_bot", lambda token: bot)
 
-    result = send_telegram_alert(world.channel, world.alert, "firing text")
+    result = _post_with_existing_private_card(world.channel, world.alert, "firing text")
 
     assert [item["chat_id"] for item in bot.direct_messages()] == ["5151"]
     post_id = result["external_message_id"]
@@ -181,7 +192,6 @@ def test_removed_team_membership_stops_dm_refresh_on_ack(db, monkeypatch):
 
 
 def test_reassignment_during_channel_post_pages_the_current_assignee(db, monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _team_member_world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
@@ -193,7 +203,7 @@ def test_reassignment_during_channel_post_pages_the_current_assignee(db, monkeyp
         return send(**kwargs)
 
     monkeypatch.setattr(bot, "send_message", send_with_handoff)
-    result = send_telegram_alert(world.channel, world.alert, "firing")
+    result = _post_with_existing_private_card(world.channel, world.alert, "firing")
 
     assert [item["chat_id"] for item in bot.direct_messages()] == [world.responder.telegram_user_id]
     assert result["provider_payload"]["direct"]["user_id"] == world.responder.id
@@ -201,11 +211,10 @@ def test_reassignment_during_channel_post_pages_the_current_assignee(db, monkeyp
 
 @pytest.mark.parametrize("account_change", [{"active": False}, {"deleted": True}, {"telegram_user_id": "6060"}])
 def test_account_change_during_channel_edit_leaves_private_message_untouched(db, monkeypatch, account_change):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
-    first = send_telegram_alert(world.channel, world.alert, "firing")
+    first = _post_with_existing_private_card(world.channel, world.alert, "firing")
     delivery = SimpleNamespace(**first)
     edit = bot.edit_message_text
 
@@ -223,12 +232,11 @@ def test_account_change_during_channel_edit_leaves_private_message_untouched(db,
 
 @pytest.mark.parametrize("event", ["notification", "resolved"])
 def test_recipient_revoked_while_building_journal_receives_no_private_content(db, monkeypatch, event):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _team_member_world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
     if event == "resolved":
-        first = send_telegram_alert(world.channel, world.alert, "firing")
+        first = _post_with_existing_private_card(world.channel, world.alert, "firing")
         delivery = SimpleNamespace(**first)
         world.alert.status = "resolved"
         world.alert.save(only=[AlertGroup.status])
@@ -239,7 +247,7 @@ def test_recipient_revoked_while_building_journal_receives_no_private_content(db
 
     monkeypatch.setattr(direct, "journal_lines", journal_after_revocation)
     if event == "notification":
-        result = send_telegram_alert(world.channel, world.alert, "firing")
+        result = _post_with_existing_private_card(world.channel, world.alert, "firing")
         assert result["external_channel_id"] == CHANNEL_CHAT_ID
         assert bot.direct_messages() == []
     else:
@@ -249,13 +257,12 @@ def test_recipient_revoked_while_building_journal_receives_no_private_content(db
 
 
 def test_team_member_with_access_receives_dm_refresh_on_ack(db, monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _team_member_world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
     monkeypatch.setattr(poller_module, "get_telegram_bot", lambda token: bot)
 
-    result = send_telegram_alert(world.channel, world.alert, "firing text")
+    result = _post_with_existing_private_card(world.channel, world.alert, "firing text")
     post_id = result["external_message_id"]
     notifications_repo.save_notification(
         group_id=world.alert.id,
@@ -287,12 +294,11 @@ def test_team_member_with_access_receives_dm_refresh_on_ack(db, monkeypatch):
 def test_deactivated_account_does_not_receive_dm_refresh(db, monkeypatch):
     """Deactivate the assignee account after the first DM. No refresh."""
 
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
 
-    result = send_telegram_alert(world.channel, world.alert, "firing text")
+    result = _post_with_existing_private_card(world.channel, world.alert, "firing text")
 
     direct_messages = bot.direct_messages()
     assert len(direct_messages) == 1
@@ -338,12 +344,11 @@ def test_deactivated_account_does_not_receive_dm_refresh(db, monkeypatch):
 def test_changed_telegram_id_does_not_receive_dm_refresh(db, monkeypatch):
     """Change the assignee's Telegram id after the first DM. No refresh."""
 
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
 
-    result = send_telegram_alert(world.channel, world.alert, "firing text")
+    result = _post_with_existing_private_card(world.channel, world.alert, "firing text")
 
     direct_messages = bot.direct_messages()
     assert len(direct_messages) == 1
@@ -390,12 +395,11 @@ def test_changed_telegram_id_does_not_receive_dm_refresh(db, monkeypatch):
 def test_reassignment_does_not_refresh_former_assignee(db, monkeypatch):
     """Reassign the alert after the first DM. The old assignee receives no refresh."""
 
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
 
-    result = send_telegram_alert(world.channel, world.alert, "firing text")
+    result = _post_with_existing_private_card(world.channel, world.alert, "firing text")
 
     direct_messages = bot.direct_messages()
     assert len(direct_messages) == 1
@@ -443,12 +447,11 @@ def test_reassignment_does_not_refresh_former_assignee(db, monkeypatch):
 def test_unchanged_authorized_assignee_receives_refresh(db, monkeypatch):
     """The same active assignee receives the refresh. This is the happy path."""
 
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
 
-    result = send_telegram_alert(world.channel, world.alert, "firing text")
+    result = _post_with_existing_private_card(world.channel, world.alert, "firing text")
 
     direct_messages = bot.direct_messages()
     assert len(direct_messages) == 1

@@ -111,6 +111,7 @@
   "channels.mattermost.bot_token": "Token del bot",
   "channels.mattermost.channel_id": "ID del canal",
   "channels.mattermost.callback_secret": "Secreto de callback",
+  "channels.mattermost.callback_secret_placeholder": "Se genera para los canales nuevos si se deja en blanco",
   "channels.mattermost.webhook_url": "URL del webhook entrante de Mattermost",
   "channels.mattermost.help": "El modo Bot API admite botones Confirmar y Resolver. El modo webhook entrante solo envía mensajes simples.",
   "channels.slack.connection": "Conexión de Slack",

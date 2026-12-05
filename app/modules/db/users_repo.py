@@ -43,7 +43,7 @@ def _build_user_search_condition(search):
 
     fields = (
         User.username, User.display_name, User.email, User.phone,
-        User.telegram_user_id, User.slack_user_id, User.mattermost_user_id,
+        User.telegram_user_id, User.slack_user_id, User.mattermost_user_id, User.max_user_id,
     )
     matches = catalog_search(fields, search)
 
@@ -274,7 +274,7 @@ def create_user_if_missing(username, **kwargs):
 
 
 def update_user(user_id, data):
-    """ Update a user."""
+    """Update only the supplied fields so independent profile edits can coexist."""
     user = get_user(user_id)
     for field in [
         "username",
@@ -288,16 +288,19 @@ def update_user(user_id, data):
         "telegram_user_id",
         "slack_user_id",
         "mattermost_user_id",
+        "max_user_id",
+        "shift_messengers",
+        "shift_reminder_minutes",
         "notify_oncall_shift_start_email",
         "notify_oncall_shift_end_email",
-        "notify_oncall_shift_start_mattermost",
         "active",
         "is_admin",
         "password_hash",
     ]:
         if field in data:
             setattr(user, field, data[field])
-    user.save()
+    if user.dirty_fields:
+        user.save(only=user.dirty_fields)
     return user
 
 

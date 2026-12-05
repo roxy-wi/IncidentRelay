@@ -1,5 +1,6 @@
 let systemSettingsVersion = 0;
 let systemSettingsSaving = false;
+let personalBotChannels = null;
 
 function advancedSettingsChanges() {
     const changes = {};
@@ -23,7 +24,7 @@ function loadSystemSettings(changes) {
     const numbers = controls.find("input[type=number]");
     const status = $("#system-settings-status");
     systemSettingsSaving = saving;
-    controls.find("input, button").prop("disabled", true);
+    controls.find("input, select, button").prop("disabled", true);
     $("#system-settings-reload").prop("disabled", saving);
     status.addClass("is-hidden");
 
@@ -42,12 +43,19 @@ function loadSystemSettings(changes) {
             this.defaultValue = String(values[this.name]);
             if (!keepDraft) this.value = this.defaultValue;
         });
+        const selected = values.personal_channels || {};
+        if (saving && personalBotChannels) {
+            renderPersonalChannelSelectors(selected);
+        } else {
+            loadPersonalChannelSelectors(selected, version);
+        }
         controls.removeClass("is-hidden");
         if (saving) status.text(i18n.t("system_settings.saved")).removeClass("is-hidden");
         finish();
     }, function (xhr) {
         if (version !== systemSettingsVersion) return;
         switches.each(function () { this.checked = this.defaultChecked; });
+        controls.find("select").prop("disabled", false);
         if (!saving) controls.addClass("is-hidden");
         status.text(i18n.t(saving ? "system_settings.save_failed" : "system_settings.load_failed"))
             .removeClass("is-hidden");
@@ -75,4 +83,43 @@ $(document).on("submit", "#system-settings-advanced", function (event) {
     }
     const changes = advancedSettingsChanges();
     if (Object.keys(changes).length) loadSystemSettings(changes);
+});
+
+function loadPersonalChannelSelectors(selected, version) {
+    apiGet("/api/channels", function (channels) {
+        if (version !== systemSettingsVersion) return;
+        personalBotChannels = channels
+            .filter(c => c.enabled && c.config?.bot_token && c.config.mode !== "webhook"
+                && (c.channel_type !== "mattermost" || c.config.api_url))
+            .map(({id, name, channel_type}) => ({id, name, channel_type}));
+        renderPersonalChannelSelectors(selected);
+    }, function (xhr) {
+        if (version !== systemSettingsVersion) return;
+        personalBotChannels = null;
+        showApiError(xhr);
+    });
+}
+
+function renderPersonalChannelSelectors(selected) {
+    $("#personal-channel-selectors select").each(function () {
+        const method = this.dataset.method;
+        const select = $(this).empty();
+        select.append(new Option(i18n.t("system_settings.no_personal_channel"), "0"));
+        for (const channel of personalBotChannels) {
+            if (channel.channel_type === method) {
+                select.append(new Option(channel.name + " (#" + channel.id + ")", channel.id));
+            }
+        }
+        if (selected[method] && !Array.from(this.options).some(o => Number(o.value) === selected[method])) {
+            select.append(new Option("#" + selected[method], selected[method]));
+        }
+        select.val(String(selected[method] || 0)).prop("disabled", false);
+        this.dataset.saved = this.value;
+    });
+}
+
+$(document).on("change", "#personal-channel-selectors select", function () {
+    const channelId = Number(this.value);
+    this.value = this.dataset.saved;
+    loadSystemSettings({personal_channels: {[this.dataset.method]: channelId}});
 });

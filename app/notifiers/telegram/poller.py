@@ -15,6 +15,7 @@ from app.services.alerts.actions import acknowledge_alert, resolve_alert
 from app.services.alerts.review_policy import ClassificationRequired
 from app.services.alerts.shelving import shelve_alert_group, unshelve_alert_group
 from app.services.rbac import can_respond_team
+from app.services.notifications import personal
 from app.notifiers.telegram.templates import format_channel_message
 from app.notifiers.telegram.actions import (
     parse_telegram_action_data,
@@ -446,6 +447,12 @@ def _refresh_pressed_message(channel, alert, event_type, callback, user_id):
 
         if _is_stored_direct(delivery, chat_id, message_id):
             return
+
+        card = personal.latest_card(alert.id, user_id, "telegram")
+        if card and _same_message(chat_id, message_id, card.external_channel_id, card.external_message_id):
+            binding = card.provider_payload or {}
+            if binding.get("channel_id") == channel.id and binding.get("bot_key") == personal.channel_key(channel):
+                return
 
         bot = get_telegram_bot((channel.config or {}).get("bot_token"))
         stored = {

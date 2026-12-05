@@ -111,6 +111,7 @@
   "channels.mattermost.bot_token": "Bot Token",
   "channels.mattermost.channel_id": "频道 ID",
   "channels.mattermost.callback_secret": "回调密钥",
+  "channels.mattermost.callback_secret_placeholder": "新建频道时留空将自动生成密钥",
   "channels.mattermost.webhook_url": "Mattermost 传入 Webhook 地址",
   "channels.mattermost.help": "Bot API 模式支持“确认”和“解决”按钮；传入 Webhook 模式仅发送纯文本消息。",
   "channels.slack.connection": "Slack 连接",

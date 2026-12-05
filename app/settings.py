@@ -330,6 +330,7 @@ class Config:
         30,
     )
 
+    # Deprecated fallback for existing Mattermost bot channels without a callback_secret.
     MATTERMOST_ACTION_SECRET = settings.get("mattermost", "action_secret", SECRET_KEY) or SECRET_KEY
     MATTERMOST_API_URL = settings.get("mattermost", "api_url", "")
     MATTERMOST_BOT_TOKEN = settings.get("mattermost", "bot_token", "")
@@ -374,9 +375,6 @@ class Config:
         "shelve_durations",
         "1h",
     )
-    # Empty disables direct messages, including escalation handoffs.
-    TELEGRAM_DM_PRIORITIES = settings.get("telegram", "dm_priorities", "")
-    TELEGRAM_TIMEZONE = settings.get("telegram", "timezone", "UTC")
 
     ONCALL_SHIFT_EMAIL_CHECK_INTERVAL_SECONDS = settings.get_int(
         "oncall",

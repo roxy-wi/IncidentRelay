@@ -1,45 +1,6 @@
-"""Display times for Telegram messages.
+"""Formatting for Telegram alert cards."""
 
-IncidentRelay stores naive UTC values. The ``[telegram] timezone`` option
-selects one display zone. ``UTC`` keeps the historical
-``dd.mm.YYYY HH:MM:SS UTC`` text.
-"""
-
-from datetime import timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-from app.settings import Config
-
-
-def display_zone():
-    """Return the configured display zone, or UTC when the name is unknown."""
-
-    name = (getattr(Config, "TELEGRAM_TIMEZONE", None) or "UTC").strip()
-
-    try:
-        return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError):
-        return timezone.utc
-
-
-def format_moment(value):
-    """Return a local timestamp. UTC keeps seconds and the UTC suffix."""
-
-    if not value:
-        return "-"
-
-    try:
-        if value.tzinfo is None:
-            value = value.replace(tzinfo=timezone.utc)
-
-        local = value.astimezone(display_zone())
-    except (AttributeError, ValueError, OverflowError):
-        return str(value)
-
-    if getattr(display_zone(), "key", "UTC") == "UTC":
-        return local.strftime("%d.%m.%Y %H:%M:%S UTC")
-
-    return local.strftime("%d.%m.%Y %H:%M %Z")
+from app.modules.notification_time import format_moment as format_moment
 
 
 def format_duration(delta):

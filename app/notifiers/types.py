@@ -4,6 +4,12 @@ Keep channel type names in one place so API schemas, OpenAPI docs,
 views and notifier registry cannot drift apart.
 """
 
+from typing import Literal, get_args
+
+
+PersonalMessenger = Literal["telegram", "mattermost", "slack", "max"]
+PERSONAL_MESSENGERS = get_args(PersonalMessenger)
+
 TELEGRAM_CHANNEL = "telegram"
 MAX_CHANNEL = "max"
 SLACK_CHANNEL = "slack"

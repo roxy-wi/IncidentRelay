@@ -15,14 +15,8 @@ from app.notifiers.telegram.direct import (
     DIRECT_PAYLOAD_KEY,
     channel_post_url,
     refresh_direct,
-    send_direct,
 )
-from app.notifiers.telegram.direct_policy import (
-    DM_EVENT_TYPES,
-    dm_priorities,
-    should_send_dm,
-    telegram_chat_id,
-)
+from app.notifiers.telegram.direct_policy import telegram_chat_id
 from app.services.alerts.assignment import get_alert_for_assignee_notification
 from app.services.links import build_alert_web_url
 from app.services.alerts.shelving import is_alert_group_shelved
@@ -210,15 +204,15 @@ def send_telegram_alert(channel, alert, text, event_type="notification"):
     )
 
     provider_payload = {
+        "configured_chat_id": str(chat_id),
         "chat_id": message.chat.id,
         "message_id": message.message_id,
         "event_type": event_type,
     }
 
-    direct = _notify_assignee(bot, channel, alert, event_type, message)
-
-    if not direct:
-        direct = _stored_direct(channel, alert)
+    if alert.id:
+        provider_payload["post_url"] = channel_post_url(message)
+    direct = _stored_direct(channel, alert) if alert.id else None
 
     if direct:
         provider_payload[DIRECT_PAYLOAD_KEY] = direct
@@ -249,47 +243,6 @@ def _stored_direct(channel, alert):
         return None
 
     return payload.get(DIRECT_PAYLOAD_KEY) or None
-
-
-def _notify_assignee(bot, channel, alert, event_type, post):
-    """Page the assignee in a private chat. Never fails the channel delivery."""
-
-    try:
-        if event_type not in DM_EVENT_TYPES or not dm_priorities():
-            return None
-
-        current = get_alert_for_assignee_notification(alert.id, alert.team_id)
-        if current is None or current.status != "firing" or not should_send_dm(current, event_type):
-            return None
-
-        chat_id = telegram_chat_id(current.assignee)
-        if chat_id is None:
-            return None
-
-        direct = send_direct(
-            bot,
-            chat_id,
-            current,
-            event_type,
-            channel_post_url(post),
-            build_alert_keyboard(channel, current),
-        )
-
-        if direct:
-            direct["user_id"] = current.assignee_id
-
-        return direct
-    except Exception:
-        logger.exception(
-            "telegram direct message failed",
-            extra={
-                "extra": {
-                    "event_type": "telegram_direct_error",
-                    "alert_group_id": getattr(alert, "id", None),
-                }
-            },
-        )
-        return None
 
 
 def update_telegram_alert(channel, alert, text, delivery, event_type="resolved"):
@@ -333,10 +286,12 @@ def update_telegram_alert(channel, alert, text, delivery, event_type="resolved")
         return False
 
     new_payload = {
+        "configured_chat_id": previous.get("configured_chat_id"),
         "chat_id": chat_id,
         "message_id": message_id,
         "event_type": event_type,
         "updated": True,
+        "post_url": previous.get("post_url"),
     }
 
     if DIRECT_PAYLOAD_KEY in previous:

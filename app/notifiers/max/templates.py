@@ -3,6 +3,7 @@
 from html import escape
 from urllib.parse import urlsplit
 
+from app.modules.notification_time import format_moment
 from app.services.alerts.correlation import format_correlation_plain
 from app.services.alerts.priority import alert_priority_label, format_alert_title_with_priority
 from app.services.alerts.shelving import get_active_shelve
@@ -46,7 +47,7 @@ def _person_name(user):
 
 
 def _date(value):
-    return _html(value.strftime("%d.%m.%Y %H:%M:%S UTC") if hasattr(value, "strftime") else value, 60)
+    return _html(format_moment(value) if hasattr(value, "strftime") else value, 60)
 
 
 def _service_name(alert):

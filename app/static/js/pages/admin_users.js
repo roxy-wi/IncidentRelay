@@ -283,6 +283,11 @@ function renderAdminUserMessengers(user) {
             .addClass("details-meta")
             .text(i18n.t("users.row.mattermost", {id: user.mattermost_user_id || "-"}))
     );
+    box.append(
+        $("<div>")
+            .addClass("details-meta")
+            .text(i18n.t("users.row.max", {id: user.max_user_id || "-"}))
+    );
 
     return box;
 }
@@ -552,6 +557,7 @@ function collectAdminUserPayload() {
         telegram_user_id: $("#admin-user-telegram").val().trim() || null,
         slack_user_id: $("#admin-user-slack").val().trim() || null,
         mattermost_user_id: $("#admin-user-mattermost").val().trim() || null,
+        max_user_id: $("#admin-user-max").val().trim() || null,
         password: $("#admin-user-password").val() || null,
         is_admin: $("#admin-user-is-admin").is(":checked"),
         active: $("#admin-user-active").is(":checked"),
@@ -629,6 +635,7 @@ function fillAdminUserForm(user) {
     $("#admin-user-telegram").val(user.telegram_user_id || "");
     $("#admin-user-slack").val(user.slack_user_id || "");
     $("#admin-user-mattermost").val(user.mattermost_user_id || "");
+    $("#admin-user-max").val(user.max_user_id || "");
     $("#admin-user-password").val("");
     $("#admin-user-is-admin").prop("checked", !!user.is_admin);
     $("#admin-user-active").prop("checked", !!user.active);
@@ -740,6 +747,7 @@ function resetAdminUserForm() {
     $("#admin-user-telegram").val("");
     $("#admin-user-slack").val("");
     $("#admin-user-mattermost").val("");
+    $("#admin-user-max").val("");
     $("#admin-user-password").val("");
     $("#admin-user-is-admin").prop("checked", false);
     $("#admin-user-active").prop("checked", true).prop("disabled", false);

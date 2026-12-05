@@ -135,7 +135,8 @@ config:
     telegram_worker_file: /var/log/incidentrelay/incidentrelay-telegram-worker.log
     slack_worker_file: /var/log/incidentrelay/incidentrelay-slack-worker.log
   mattermost:
-    # Empty inherits main.secret_key in the rendered Helm config.
+    # Deprecated fallback for existing bot channels without a callback_secret.
+    # An empty value inherits main.secret_key in the rendered Helm config.
     action_secret: ""
   voice:
     provider: stub

@@ -154,13 +154,14 @@ def create_channel():
         payload.name,
     )
 
-    if existing_channel:
-        if not existing_channel.deleted:
-            return channel_name_conflict_response(payload.name)
+    if existing_channel and not existing_channel.deleted:
+        return channel_name_conflict_response(payload.name)
 
+    config = merge_channel_config_secrets(payload.channel_type, payload.config)
+    if existing_channel:
         with channel_assignment(payload.template_id, payload.team_id, payload.channel_type, existing_channel):
             channel = channels_repo.restore_channel(
-                existing_channel.id, channel_type=payload.channel_type, config=payload.config,
+                existing_channel.id, channel_type=payload.channel_type, config=config,
                 enabled=payload.enabled, group_id=team.group_id, template_id=payload.template_id,
             )
 
@@ -189,7 +190,7 @@ def create_channel():
         with channel_assignment(payload.template_id, payload.team_id, payload.channel_type):
             channel = channels_repo.create_channel(
                 team_id=payload.team_id, name=payload.name, channel_type=payload.channel_type,
-                config=payload.config, enabled=payload.enabled, group_id=team.group_id,
+                config=config, enabled=payload.enabled, group_id=team.group_id,
                 template_id=payload.template_id,
             )
     except IntegrityError as exc:

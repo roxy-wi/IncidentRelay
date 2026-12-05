@@ -12,7 +12,6 @@ from app.modules.db.models import AlertGroup
 from app.notifiers.telegram import bot as bot_module
 from app.notifiers.telegram import poller as poller_module
 from app.notifiers.telegram.actions import build_telegram_action_data
-from app.settings import Config
 from tests.factories import (
     create_channel,
     create_group,
@@ -85,7 +84,6 @@ def _world():
 def test_channel_username_callback_uses_channel_template_not_dm(db, monkeypatch):
     """Public channel configured via @username. ACK callback uses channel template."""
 
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
@@ -132,7 +130,6 @@ def test_channel_username_callback_uses_channel_template_not_dm(db, monkeypatch)
 def test_private_chat_callback_uses_dm_template(db, monkeypatch):
     """Private chat callback uses the DM template. This is the control case."""
 
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     world.alert.priority_slug = "p1"
     world.alert.save()

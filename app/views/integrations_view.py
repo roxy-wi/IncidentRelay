@@ -55,7 +55,8 @@ from app.services.integrations.aws_sns import (
     confirm_aws_sns_subscription,
     validate_aws_sns_message,
 )
-from app.notifiers.mattermost.actions import verify_mattermost_action_signature
+from app.notifiers.mattermost.actions import mattermost_callback_secret, verify_mattermost_action_signature
+from app.services.channel_config import uses_mattermost_bot_api
 from app.notifiers.slack.actions import (
     SlackActionError,
     handle_slack_action,
@@ -862,10 +863,11 @@ def mattermost_action():
         return jsonify({"ephemeral_text": "Action rejected"}), 403
 
     config = channel.config or {}
-    signing_secret = config.get("callback_secret") or Config.MATTERMOST_ACTION_SECRET
+    if channel.channel_type != "mattermost" or not uses_mattermost_bot_api(config):
+        return jsonify({"ephemeral_text": "Action rejected"}), 403
 
     if not verify_mattermost_action_signature(
-        signing_secret,
+        mattermost_callback_secret(config),
         signature,
         action,
         alert_id,

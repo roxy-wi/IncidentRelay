@@ -195,9 +195,11 @@ class User(SoftDeleteModel):
     telegram_user_id = CharField(null=True)
     slack_user_id = CharField(null=True)
     mattermost_user_id = CharField(null=True)
+    max_user_id = CharField(null=True)
+    shift_messengers = JSONTextField(default=list, null=True)
+    shift_reminder_minutes = IntegerField(default=0)
     notify_oncall_shift_start_email = BooleanField(default=True)
     notify_oncall_shift_end_email = BooleanField(default=True)
-    notify_oncall_shift_start_mattermost = BooleanField(default=True)
     password_hash = CharField(null=True)
     active = BooleanField(default=True)
     is_admin = BooleanField(default=False)
@@ -2789,7 +2791,9 @@ class AlertNotificationEvent(BaseModel):
 
 
 class OnCallShiftEmailNotification(BaseModel):
-    """Deduplication log for on-call shift start/end email notifications."""
+    """Shift deliveries. Keep the historical table name and fingerprints."""
+
+    method = CharField(default="email")
 
     id = AutoField()
 
@@ -2920,6 +2924,8 @@ class SystemSettings(BaseModel):
     """Installation-wide operational settings."""
 
     id = IntegerField(primary_key=True, default=1, constraints=[Check("id = 1")])
+    personal_channels = JSONTextField(null=True)
+    personal_channel_keys = JSONTextField(null=True)
     change_intake_enabled = BooleanField(default=False)
     change_worker_enabled = BooleanField(default=True)
     change_max_future_seconds = IntegerField(
@@ -3344,6 +3350,7 @@ class UserNotificationRule(SoftDeleteModel):
 
     position = IntegerField(default=0)
     method = CharField(index=True)
+    priorities = JSONTextField(null=True)
     delay_seconds = IntegerField(default=0)
     enabled = BooleanField(default=True)
     severities = JSONTextField(null=True)
@@ -3363,6 +3370,8 @@ class UserNotificationRule(SoftDeleteModel):
 
 class UserNotificationDelivery(BaseModel):
     """Scheduled or sent user-level notification delivery."""
+
+    attempts = IntegerField(default=0)
 
     id = AutoField()
 

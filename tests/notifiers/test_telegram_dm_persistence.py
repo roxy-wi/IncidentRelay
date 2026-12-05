@@ -12,7 +12,6 @@ from app.modules.db.models import AlertGroup
 from app.notifiers.telegram import bot as bot_module
 from app.notifiers.telegram.direct import DIRECT_PAYLOAD_KEY
 from app.services.notifications.delivery import notify_alert
-from app.settings import Config
 from tests.factories import (
     attach_channel,
     create_channel,
@@ -87,24 +86,29 @@ def _delivery(world):
     )
 
 
+def _legacy_delivery(world, bot):
+    assert notify_alert(world.alert, "notification", enqueue_rules=False) == 1
+    post = _delivery(world)
+    stored = {"chat_id": "7070", "message_id": 1899, "user_id": world.assignee.id,
+              "post_url": "https://t.me/c/700/1898"}
+    post.provider_payload = {**post.provider_payload, DIRECT_PAYLOAD_KEY: stored}
+    post.save()
+    return stored
+
+
 def test_update_keeps_the_original_dm_and_resolve_edits_both(db, monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
 
-    assert notify_alert(world.alert, "notification", enqueue_rules=False) == 1
-
-    assert len(bot.channel_posts()) == 1
-    assert len(bot.direct_messages()) == 1
-    original_dm = bot.direct_messages()[0]
+    original_dm = _legacy_delivery(world, bot)
 
     world.alert.message = "updated message"
     world.alert.save()
 
     assert notify_alert(world.alert, "update", enqueue_rules=False) == 1
 
-    assert len(bot.direct_messages()) == 1
+    assert not bot.direct_messages()
     assert len(bot.channel_posts()) == 2
     latest_post = bot.channel_posts()[-1]
 
@@ -132,12 +136,11 @@ def test_update_keeps_the_original_dm_and_resolve_edits_both(db, monkeypatch):
 
 
 def test_carried_reference_is_not_refreshed_for_a_new_assignee(db, monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
 
-    notify_alert(world.alert, "notification", enqueue_rules=False)
+    _legacy_delivery(world, bot)
     notify_alert(world.alert, "update", enqueue_rules=False)
 
     successor = create_user(group=world.alert.team.group, is_admin=True)

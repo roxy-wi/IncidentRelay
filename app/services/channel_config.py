@@ -1,5 +1,6 @@
 """Helpers for safely exposing and updating channel configuration secrets."""
 
+import secrets
 from copy import deepcopy
 
 
@@ -33,13 +34,23 @@ def mask_channel_config(channel_type, config):
     return result
 
 
+def mattermost_bot_api_ready(config):
+    """Check that the channel has the credentials and destination for bot posts."""
+    return bool(config.get("api_url") and config.get("bot_token") and config.get("channel_id"))
+
+
+def uses_mattermost_bot_api(config):
+    """Recognize explicit Bot API mode and existing channels with inferred mode."""
+    return config.get("mode") == "bot_api" or mattermost_bot_api_ready(config)
+
+
 def merge_channel_config_secrets(
     channel_type,
     incoming_config,
-    existing_channel_type,
-    existing_config,
+    existing_channel_type=None,
+    existing_config=None,
 ):
-    """Replace update placeholders with values from the stored config."""
+    """Prepare channel secrets for creation or merge them with the stored config."""
     result = deepcopy(incoming_config or {})
     existing = existing_config or {}
 
@@ -60,6 +71,18 @@ def merge_channel_config_secrets(
                     and previous_url and previous_url.rstrip("/") == next_url.rstrip("/")):
                 raise MattermostTokenRequired("Enter a new Mattermost bot token when changing the API URL.")
         result[key] = existing[key]
+
+    if (
+        channel_type == "mattermost"
+        and uses_mattermost_bot_api(result)
+        and not result.get("callback_secret")
+    ):
+        previous = existing if existing_channel_type == "mattermost" else {}
+        if not uses_mattermost_bot_api(previous):
+            result["callback_secret"] = secrets.token_urlsafe(32)
+        elif previous.get("callback_secret"):
+            result["callback_secret"] = previous["callback_secret"]
+        # Legacy bot channels without a key keep using the global action_secret.
 
     return result
 

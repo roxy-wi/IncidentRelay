@@ -111,6 +111,7 @@
   "channels.mattermost.bot_token": "Jeton du bot",
   "channels.mattermost.channel_id": "ID du canal",
   "channels.mattermost.callback_secret": "Secret de rappel",
+  "channels.mattermost.callback_secret_placeholder": "Généré pour les nouveaux canaux si le champ reste vide",
   "channels.mattermost.webhook_url": "URL du webhook entrant Mattermost",
   "channels.mattermost.help": "Le mode API du bot prend en charge les boutons Acquitter et Résoudre. Le mode webhook entrant envoie uniquement des messages simples.",
   "channels.slack.connection": "Connexion Slack",

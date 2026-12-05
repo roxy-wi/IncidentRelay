@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import pytest
 from requests import exceptions as requests_exceptions
 
 from app.modules.common import utc_now
@@ -10,10 +11,12 @@ from app.notifiers.telegram import bot as bot_module
 from app.notifiers.telegram import direct, poller
 from app.notifiers.telegram.actions import build_telegram_action_data
 from app.notifiers.telegram.bot import send_telegram_alert
-from app.notifiers.telegram.direct_policy import should_send_dm, telegram_chat_id
+from app.notifiers.telegram.direct_policy import telegram_chat_id
 from app.notifiers.telegram.journal import format_offset, journal_lines
 from app.notifiers.telegram.timefmt import format_moment
 from app.settings import Config
+from app.services.notifications import personal, rules
+from app.modules.db.models import SystemSettings, UserNotificationDelivery
 from tests.factories import (
     create_channel,
     create_group,
@@ -90,23 +93,22 @@ def _world(priority_slug="p1", telegram_user_id="4242"):
     )
 
 
-def test_direct_messages_stay_off_until_priorities_are_configured():
-    alert = SimpleNamespace(priority_slug="p1", status="firing")
-    assert should_send_dm(alert, "notification") is False
-    assert should_send_dm(alert, "escalation") is False
+def test_telegram_requires_a_private_numeric_id():
     assert telegram_chat_id(SimpleNamespace(telegram_user_id="")) is None
     assert telegram_chat_id(SimpleNamespace(telegram_user_id="@name")) is None
     assert telegram_chat_id(SimpleNamespace(telegram_user_id="4242")) == "4242"
 
 
-def test_escalation_pages_any_priority_when_direct_messages_are_enabled(monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1,p2")
-    warning = SimpleNamespace(priority_slug="p3")
-    low = SimpleNamespace(priority_slug="p4")
+def _select_bot(world):
+    SystemSettings.update(personal_channels={"telegram": world.channel.id},
+                          personal_channel_keys={"telegram": personal.channel_key(world.channel)}).execute()
+    return rules.create_user_rule(world.assignee, method="telegram", priorities=["p1"])
 
-    assert should_send_dm(warning, "notification") is False
-    assert should_send_dm(low, "escalation") is True
-    assert should_send_dm(low, "resolved") is False
+
+def test_escalation_respects_user_priority_filter(db):
+    world = _world(priority_slug="p4")
+    _select_bot(world)
+    assert not rules.list_matching_rules(world.alert, "escalation")
 
 
 def test_utc_keeps_the_historical_timestamp_and_another_zone_converts():
@@ -115,13 +117,13 @@ def test_utc_keeps_the_historical_timestamp_and_another_zone_converts():
 
 
 def test_configured_zone_drops_seconds(monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_TIMEZONE", "Europe/Moscow")
+    user = SimpleNamespace(timezone="Europe/Moscow")
     moment = datetime(2026, 10, 22, 9, 25)
-    assert format_moment(moment) == "22.10.2026 12:25 MSK"
+    assert format_moment(moment, user) == "22.10.2026 12:25 MSK"
 
 
 def test_unknown_zone_falls_back_to_utc(monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_TIMEZONE", "Not/AZone")
+    monkeypatch.setattr(Config, "DEFAULT_TIMEZONE", "Not/AZone")
     moment = datetime(2026, 10, 22, 9, 25, tzinfo=timezone.utc)
     assert format_moment(moment) == "22.10.2026 09:25:00 UTC"
 
@@ -137,13 +139,18 @@ def test_journal_offset_and_assignment_line(db):
 
 
 def test_matching_priority_sends_a_private_message_with_the_channel_buttons(db, monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1,p2")
     world = _world()
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
 
     result = send_telegram_alert(world.channel, world.alert, "channel text")
 
+    assert not bot.direct_messages()
+    _select_bot(world)
+    notifications_repo.save_notification(group_id=world.alert.id, channel_id=world.channel.id, **result,
+                                         event_type="notification")
+    assert rules.enqueue_user_notifications(world.alert) == 1
+    delivery = UserNotificationDelivery.get()
     direct_messages = bot.direct_messages()
     assert len(direct_messages) == 1
     assert direct_messages[0]["chat_id"] == "4242"
@@ -157,13 +164,12 @@ def test_matching_priority_sends_a_private_message_with_the_channel_buttons(db, 
     assert "Acknowledge" in labels
     assert "Shelve 1h" in labels
     assert "Open alert in channel" in labels
-    assert result["provider_payload"]["direct"]["chat_id"] == "4242"
-    assert result["provider_payload"]["direct"]["user_id"] == world.assignee.id
-    assert result["provider_payload"]["direct"]["post_url"] == "https://t.me/c/500/901"
+    assert delivery.external_channel_id == "4242"
+    assert delivery.user_id == world.assignee.id
+    assert delivery.provider_payload["post_url"] == "https://t.me/c/500/901"
 
 
 def test_direct_message_failure_does_not_fail_the_channel_post(db, monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     world = _world()
     bot = FakeTelegramBot()
     bot.fail_direct = requests_exceptions.ConnectionError("refused")
@@ -171,14 +177,18 @@ def test_direct_message_failure_does_not_fail_the_channel_post(db, monkeypatch):
 
     result = send_telegram_alert(world.channel, world.alert, "channel text")
 
+    _select_bot(world)
+    assert rules.enqueue_user_notifications(world.alert) == 0
+    assert UserNotificationDelivery.get().status == "pending"
     assert result["external_message_id"]
     assert "direct" not in result["provider_payload"]
     assert len(bot.sent) == 1
 
 
-def test_ack_from_the_direct_message_updates_the_channel_post(db, monkeypatch):
+@pytest.mark.parametrize("legacy", [True, False], ids=["legacy-card", "profile-card"])
+def test_ack_from_the_direct_message_updates_the_channel_post(db, monkeypatch, legacy):
     world = _world()
-    notifications_repo.save_notification(
+    result = notifications_repo.save_notification(
         group_id=world.alert.id,
         channel_id=world.channel.id,
         provider="telegram",
@@ -199,6 +209,13 @@ def test_ack_from_the_direct_message_updates_the_channel_post(db, monkeypatch):
     bot = FakeTelegramBot()
     monkeypatch.setattr(bot_module, "get_telegram_bot", lambda token: bot)
     monkeypatch.setattr(poller, "get_telegram_bot", lambda token: bot)
+    message_id = 902
+    if not legacy:
+        result.provider_payload = {"chat_id": CHANNEL_CHAT_ID, "message_id": 10}
+        result.save()
+        _select_bot(world)
+        assert rules.enqueue_user_notifications(world.alert) == 1
+        message_id = int(UserNotificationDelivery.get().external_message_id)
     markup = direct.direct_keyboard(
         world.alert,
         "https://t.me/c/500/10",
@@ -210,7 +227,7 @@ def test_ack_from_the_direct_message_updates_the_channel_post(db, monkeypatch):
         from_user=SimpleNamespace(id=4242),
         message=SimpleNamespace(
             chat=SimpleNamespace(id=4242, type="private"),
-            message_id=902,
+            message_id=message_id,
             reply_markup=markup,
         ),
     )

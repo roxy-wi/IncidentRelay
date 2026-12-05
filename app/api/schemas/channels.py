@@ -192,6 +192,11 @@ class ChannelBaseSchema(ApiModel):
                 config.pop("signing_secret", None)
 
         if self.channel_type == "mattermost":
+            secret = config.get("callback_secret")
+            if secret is not None and not isinstance(secret, str):
+                raise ValueError("mattermost callback_secret must be a string")
+            if not (secret or "").strip():
+                config.pop("callback_secret", None)
             mode = config.get("mode") or ("bot_api" if config.get("api_url") else "webhook")
             if mode == "bot_api":
                 missing = [

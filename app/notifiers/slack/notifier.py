@@ -207,6 +207,17 @@ class SlackNotifier(IncomingWebhookNotifier):
             ),
         }
 
+    def send_personal(self, config, contact, text, *, verify=None):
+        """Open a one-person DM and send literal text without link previews."""
+        chat_id = self._request(config, "conversations.open", {"users": contact})["channel"]["id"]
+        if verify:
+            verify()
+        message = self._request(config, "chat.postMessage", {
+            "channel": chat_id, "text": text[:4000], "mrkdwn": False,
+            "unfurl_links": False, "unfurl_media": False,
+        })
+        return chat_id, message["ts"]
+
     def _request(self, config, method, payload):
         """Call a Slack Web API method."""
         try:

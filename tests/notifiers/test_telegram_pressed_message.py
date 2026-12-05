@@ -13,7 +13,6 @@ from app.modules.db.models import AlertGroup, NotificationChannel, NotificationT
 from app.notifiers.telegram import bot as bot_module
 from app.notifiers.telegram import poller as poller_module
 from app.notifiers.telegram.actions import build_telegram_action_data
-from app.settings import Config
 from tests.factories import (
     create_channel,
     create_group,
@@ -44,7 +43,6 @@ class FakeTelegramBot:
 
 
 def _world(monkeypatch):
-    monkeypatch.setattr(Config, "TELEGRAM_DM_PRIORITIES", "p1")
     group = create_group()
     team = create_team(group)
     assignee = create_user(group=group, is_admin=True)

@@ -28,7 +28,7 @@ def journal_lines(alert, event_type="refresh", now=None):
         entries.append((start, assigned))
 
     for shelf in _shelves(alert):
-        entries.append((shelf.shelved_at, _shelved_text(shelf)))
+        entries.append((shelf.shelved_at, _shelved_text(shelf, assignee=getattr(alert, "assignee", None))))
 
         if shelf.unshelved_at:
             entries.append(
@@ -109,7 +109,7 @@ def _assigned_text(alert):
     return None
 
 
-def _shelved_text(shelf):
+def _shelved_text(shelf, assignee=None):
     who = _person(
         getattr(shelf, "shelved_by", None)
         if getattr(shelf, "shelved_by_id", None)
@@ -118,7 +118,7 @@ def _shelved_text(shelf):
     ends_at = getattr(shelf, "ends_at", None)
 
     if ends_at:
-        return f"shelved until {timefmt.format_moment(ends_at)}: {who}"
+        return f"shelved until {timefmt.format_moment(ends_at, assignee)}: {who}"
 
     return f"shelved: {who}"
 
