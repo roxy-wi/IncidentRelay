@@ -143,8 +143,12 @@ class Team(SoftDeleteModel):
     description = TextField(null=True)
     escalation_enabled = BooleanField(default=True)
     escalation_after_reminders = IntegerField(default=2)
+    classification_policy = CharField(max_length=32, default="optional", constraints=[SQL("DEFAULT 'optional'")])
     active = BooleanField(default=True)
     created_at = DateTimeField(default=utc_now)
+
+    class Meta:
+        indexes = ((("group", "name"), False),)
 
 
 class MatcherPreset(SoftDeleteModel):
@@ -191,9 +195,11 @@ class User(SoftDeleteModel):
     telegram_user_id = CharField(null=True)
     slack_user_id = CharField(null=True)
     mattermost_user_id = CharField(null=True)
+    max_user_id = CharField(null=True)
+    shift_messengers = JSONTextField(default=list, null=True)
+    shift_reminder_minutes = IntegerField(default=0)
     notify_oncall_shift_start_email = BooleanField(default=True)
     notify_oncall_shift_end_email = BooleanField(default=True)
-    notify_oncall_shift_start_mattermost = BooleanField(default=True)
     password_hash = CharField(null=True)
     active = BooleanField(default=True)
     is_admin = BooleanField(default=False)
@@ -411,6 +417,22 @@ class DirectorySyncCurrent(BaseModel):
         table_name = "directory_sync_current"
 
 
+class NotificationTemplate(BaseModel):
+    """Team-owned presentation shared by notification channels."""
+
+    team = ForeignKeyField(Team, backref="notification_templates", on_delete="CASCADE")
+    name = CharField(max_length=120)
+    kind = CharField(max_length=16)
+    enabled = BooleanField(default=True)
+    subject = TextField(default="")
+    body = JSONTextField()
+    version = IntegerField(default=1)
+
+    class Meta:
+        table_name = "notification_template"
+        indexes = ((("team", "name"), True),)
+
+
 class NotificationChannel(SoftDeleteModel):
     """Notification target."""
 
@@ -420,6 +442,7 @@ class NotificationChannel(SoftDeleteModel):
     name = CharField()
     channel_type = CharField()
     config = JSONTextField(null=True)
+    template = ForeignKeyField(NotificationTemplate, null=True, backref="channels", on_delete="RESTRICT", index=False)
     enabled = BooleanField(default=True)
     created_at = DateTimeField(default=utc_now)
 
@@ -1060,6 +1083,28 @@ class ServiceImpactSnapshotItem(BaseModel):
             (("service", "captured_at"), False),
             (("primary_reason", "captured_at"), False),
         )
+
+
+class ServiceImpactCaptureHead(BaseModel):
+    """Last distinct state for one source, visibility scope and filter set."""
+
+    scope_key = CharField(primary_key=True, max_length=64)
+    digest = CharField(null=True, max_length=64)
+    snapshot = ForeignKeyField(ServiceImpactSnapshot, null=True, on_delete="CASCADE")
+
+    class Meta:
+        table_name = "service_impact_capture_head"
+
+
+class ServiceImpactObservation(BaseModel):
+    """Confirmation of a previously captured state at an actual sampling time."""
+
+    snapshot = ForeignKeyField(ServiceImpactSnapshot, on_delete="CASCADE")
+    observed_at = DateTimeField(index=True)
+
+    class Meta:
+        table_name = "service_impact_observation"
+        indexes = ((("snapshot", "observed_at"), True),)
 
 
 class ServiceStandard(SoftDeleteModel):
@@ -1961,6 +2006,19 @@ class Incident(BaseModel):
         )
 
 
+class IncidentMerge(BaseModel):
+    """Canonical destination for a historical Incident."""
+
+    source = ForeignKeyField(Incident, primary_key=True, backref="merge_record", on_delete="CASCADE")
+    merged_into = ForeignKeyField(Incident, backref="merged_incidents", on_delete="RESTRICT")
+    merged_by = ForeignKeyField(User, null=True, on_delete="SET NULL")
+    merged_at = DateTimeField(default=utc_now)
+
+    class Meta:
+        table_name = "incident_merge"
+        constraints = [Check("source_id <> merged_into_id")]
+
+
 class IncidentComment(BaseModel):
     """Operational comment attached to a first-class Incident."""
 
@@ -2158,6 +2216,22 @@ class AlertGroup(BaseModel):
             (("status", "resolved_at"), False),
             (("merged_into",), False),
         )
+
+
+class AlertGroupReview(BaseModel):
+    """Latest operator assessment, versioned independently of the signal lifecycle."""
+
+    group = ForeignKeyField(AlertGroup, primary_key=True, on_delete="CASCADE")
+    classification = CharField(null=True, index=True)
+    note = TextField(null=True)
+    canonical_group = ForeignKeyField(AlertGroup, null=True, on_delete="SET NULL", backref="duplicate_reviews")
+    incident = ForeignKeyField(Incident, null=True, on_delete="SET NULL")
+    classified_by = ForeignKeyField(User, null=True, on_delete="SET NULL")
+    classified_at = DateTimeField(null=True)
+    version = IntegerField(default=0)
+
+    class Meta:
+        table_name = "alert_group_review"
 
 
 class IncidentAlertGroupLink(BaseModel):
@@ -2717,7 +2791,9 @@ class AlertNotificationEvent(BaseModel):
 
 
 class OnCallShiftEmailNotification(BaseModel):
-    """Deduplication log for on-call shift start/end email notifications."""
+    """Shift deliveries. Keep the historical table name and fingerprints."""
+
+    method = CharField(default="email")
 
     id = AutoField()
 
@@ -2848,6 +2924,8 @@ class SystemSettings(BaseModel):
     """Installation-wide operational settings."""
 
     id = IntegerField(primary_key=True, default=1, constraints=[Check("id = 1")])
+    personal_channels = JSONTextField(null=True)
+    personal_channel_keys = JSONTextField(null=True)
     change_intake_enabled = BooleanField(default=False)
     change_worker_enabled = BooleanField(default=True)
     change_max_future_seconds = IntegerField(
@@ -3001,6 +3079,24 @@ class SsoProvider(SoftDeleteModel):
 
     class Meta:
         table_name = "sso_provider"
+
+
+class SamlLoginReceipt(BaseModel):
+    """Identifiers consumed together when accepting a SAML login."""
+
+    provider = ForeignKeyField(SsoProvider, on_delete="CASCADE")
+    request_hash = CharField(max_length=64)
+    response_hash = CharField(max_length=64)
+    assertion_hash = CharField(max_length=64)
+    expires_at = DateTimeField(index=True)
+
+    class Meta:
+        table_name = "saml_login_receipt"
+        indexes = (
+            (("provider", "request_hash"), True),
+            (("provider", "response_hash"), True),
+            (("provider", "assertion_hash"), True),
+        )
 
 
 class SsoIdentity(BaseModel):
@@ -3254,6 +3350,7 @@ class UserNotificationRule(SoftDeleteModel):
 
     position = IntegerField(default=0)
     method = CharField(index=True)
+    priorities = JSONTextField(null=True)
     delay_seconds = IntegerField(default=0)
     enabled = BooleanField(default=True)
     severities = JSONTextField(null=True)
@@ -3273,6 +3370,8 @@ class UserNotificationRule(SoftDeleteModel):
 
 class UserNotificationDelivery(BaseModel):
     """Scheduled or sent user-level notification delivery."""
+
+    attempts = IntegerField(default=0)
 
     id = AutoField()
 

@@ -143,6 +143,158 @@ def test_hybrid_runtime_applies_event_routing_service_and_grouping(db):
     assert execution.trace_json["applied"] is True
 
 
+def test_label_routing_reuses_one_rule_for_multiple_teams_and_services(db):
+    group = create_group()
+    orchestration = _publish(group, _always([
+        {"type": "set_team", "label_key": "owner.example/l3_team"},
+        {"type": "set_service", "label_key": "tech.service"},
+    ]))
+    # These catalog entries did not exist at publication. Both teams own a compute service.
+    for name, slug, label in [
+        ("L3 Support", "jira-l3-support-12ab34cd56ef", "L3 Support"),
+        ("Site Reliability", "sre", "sre"),
+    ]:
+        team = create_team(group, name=name, slug=slug)
+        route = create_route(team, source="alertmanager")
+        service = create_service(team, slug="compute")
+        event = {
+            "source": route.source, "orchestration_group_id": group.id,
+            "title": "Compute unavailable", "dedup_key": slug,
+            "labels": {"owner.example/l3_team": label, "tech.service": "compute"},
+        }
+        simulation = simulate_event(orchestration.id, event, version_id=orchestration.active_version_id)
+        assert simulation["selected"]["team"]["id"] == team.id
+        assert simulation["selected"]["service"]["id"] == service.id
+        result = upsert_alert(event)
+        assert result.alert_id is not None, result.reason
+        alert = Alert.get_by_id(result.alert_id)
+        assert (alert.team_id, alert.service_id, alert.route_id) == (team.id, service.id, route.id)
+
+
+def test_team_label_prefers_a_unique_active_name_in_the_group_over_a_slug(db):
+    group = create_group()
+    create_team(group, slug="support")
+    expected = create_team(group, name="support")
+    create_team(create_group(), name="support")
+    inactive = create_team(group, name="support")
+    inactive.active = False
+    inactive.save()
+    deleted = create_team(group, name="support")
+    deleted.deleted = True
+    deleted.save()
+    _publish(group, _always([{"type": "set_team", "label_key": "owner"}]))
+    event = {"source": "alertmanager", "orchestration_group_id": group.id, "labels": {"owner": "support"}}
+
+    assert run_event_orchestration(event).team.id == expected.id
+
+
+def test_unmatched_stop_rule_allows_fallback_team_in_simulation_and_runtime(db):
+    group = create_group()
+    fallback = create_team(group)
+    orchestration = _publish(group, [
+        {
+            "name": "Team from alert label",
+            "condition_tree": {"field": "labels.l3_team", "operator": "exists"},
+            "actions": [{"type": "set_team", "label_key": "l3_team"}],
+            "processing_mode": "stop",
+        },
+        {
+            "name": "Fallback team",
+            "condition_tree": {},
+            "actions": [{"type": "set_team", "team_id": fallback.id}],
+        },
+    ])
+    event = {
+        "source": "alertmanager", "orchestration_group_id": group.id, "labels": {},
+        "dedup_key": "disk-full", "title": "Disk full",
+    }
+    simulation = simulate_event(orchestration.id, event, version_id=orchestration.active_version_id)
+    runtime = run_event_orchestration(event)
+    assert simulation["selected"]["team"]["id"] == runtime.team.id == fallback.id
+    recorded = OrchestrationExecution.get_by_id(runtime.execution_ids[0])
+    for trace in (simulation["execution"], recorded.trace_json["result"]):
+        first, second = trace["rules"]
+        assert first["code"] == "rule_not_matched"
+        assert first["actions"] == []
+        assert second["matched"]
+        assert trace["stopped_at"] is None
+
+
+@pytest.mark.parametrize(
+    ("case", "labels", "reason"),
+    [
+        ("missing", {}, "nonempty team name or slug"),
+        ("non_string", {"support": 123}, "nonempty team name or slug"),
+        ("foreign", {"support": "support-team"}, "No active team"),
+        ("inactive", {"support": "support-team"}, "No active team"),
+        ("deleted", {"support": "support-team"}, "No active team"),
+        ("ambiguous", {"support": "support"}, "Multiple active teams"),
+        ("wrong_case", {"support": "SUPPORT"}, "No active team"),
+    ],
+)
+def test_team_label_failure_respects_scope_and_failure_policy(db, case, labels, reason):
+    group = create_group()
+    team = create_team(create_group() if case == "foreign" else group, name="support", slug="support-team")
+    if case == "ambiguous":
+        create_team(group, name=team.name, slug=team.name)
+    if case in {"inactive", "deleted"}:
+        team.active = case != "inactive"
+        team.deleted = case == "deleted"
+        team.save()
+    _publish(group, _always([
+        {"type": "set_team", "label_key": "support", "on_failure": "stop_rule"},
+        {"type": "set_title", "value": "Should be skipped"},
+    ]))
+    event = {
+        "source": "alertmanager", "orchestration_group_id": group.id, "title": "Original",
+        "labels": labels,
+    }
+    runtime = run_event_orchestration(event)
+    assert runtime.team is None
+    assert event["title"] == "Original"
+    execution = OrchestrationExecution.get_by_id(runtime.execution_ids[0])
+    action, = execution.trace_json["result"]["rules"][0]["actions"]
+    assert not action["success"] and action["outcome"] == "stop_rule"
+    assert reason in action["reason"]
+
+
+@pytest.mark.parametrize("case", ["wrong_team", "disabled", "deleted", "no_team"])
+def test_service_label_cannot_select_an_unavailable_service(db, case):
+    group = create_group()
+    team = create_team(group)
+    owner = create_team(group) if case == "wrong_team" else team
+    service = create_service(owner, slug="compute", enabled=case != "disabled")
+    if case == "deleted":
+        service.deleted = True
+        service.save()
+    actions = [] if case == "no_team" else [{"type": "set_team", "team_id": team.id}]
+    actions.append({"type": "set_service", "label_key": "app"})
+    orchestration = _publish(group, _always(actions))
+    event = {
+        "source": "alertmanager", "orchestration_group_id": group.id,
+        "dedup_key": "test", "title": "Test", "labels": {"app": "compute"},
+    }
+    result = simulate_event(orchestration.id, event, version_id=orchestration.active_version_id)
+    assert result["selected"]["service"] is None
+    step = result["execution"]["rules"][0]["actions"][-1]
+    assert step["success"] is False
+    assert step["outcome"] == "continue"
+
+
+def test_service_label_uses_the_team_of_an_explicit_route(db):
+    group = create_group()
+    team = create_team(group)
+    route = create_route(team)
+    service = create_service(team, slug="compute")
+    _publish(group, _always([
+        {"type": "set_route", "route_id": route.id},
+        {"type": "set_label", "name": "routing_service", "value": "compute"},
+        {"type": "set_service", "label_key": "routing_service"},
+    ]))
+    result = run_event_orchestration({"source": route.source, "orchestration_group_id": group.id})
+    assert result.service.id == service.id
+
+
 def test_active_runtime_propagates_reopen_window_without_changing_group_window(db):
     group = create_group()
     team = create_team(group)
@@ -490,8 +642,11 @@ def test_lifecycle_applies_runtime_mutation_and_attaches_execution(db):
 def test_lifecycle_runs_service_orchestration_for_legacy_service_match(db):
     group = create_group()
     team = create_team(group)
-    route = create_route(team, source="alertmanager")
+    default_service = create_service(team)
+    route = create_route(team, source="alertmanager", service=default_service)
     service = create_service(team, name="Lifecycle service", slug="lifecycle-service")
+    service.default_escalation_policy = create_escalation_policy(team)
+    service.save()
     ServiceMatchRule.create(
         team=team,
         route=route,
@@ -523,14 +678,52 @@ def test_lifecycle_runs_service_orchestration_for_legacy_service_match(db):
         "payload": {},
     }
 
-    result = upsert_alert(alert_data)
+    result = upsert_alert(alert_data.copy())
 
     assert result.alert.service_id == service.id
+    assert result.group.service_id == service.id
+    assert result.group.escalation_policy_id == service.default_escalation_policy_id
     assert result.alert.severity == "critical"
     execution = OrchestrationExecution.get(
         OrchestrationExecution.event_fingerprint == "runtime-service-lifecycle-1"
     )
     assert execution.alert_id == result.alert.id
+
+    unmatched = upsert_alert({
+        **alert_data, "external_id": "unmatched", "dedup_key": "unmatched",
+        "labels": {},
+    })
+    assert unmatched.alert.service_id == default_service.id
+    assert unmatched.alert.severity == "warning"
+
+
+@pytest.mark.parametrize("explicit_service", [False, True])
+def test_orchestrated_route_uses_final_labels_unless_a_service_is_selected(db, explicit_service):
+    group = create_group()
+    team = create_team(group)
+    route = create_route(team, service=create_service(team))
+    radar = create_service(team, name="Radar")
+    override = create_service(team)
+    ServiceMatchRule.create(
+        team=team, service=radar, name="Radar alerts", matchers={"service": "Radar", "status": "firing"},
+    )
+    actions = [
+        {"type": "set_route", "route_id": route.id},
+        {"type": "set_label", "name": "service", "value": "Radar"},
+        {"type": "set_event_action", "value": "trigger"},
+    ]
+    if explicit_service:
+        actions.append({"type": "set_service", "service_id": override.id})
+    orchestration = _publish(group, _always(actions))
+    event = {
+        "source": route.source, "orchestration_group_id": group.id,
+        "external_id": "rerouted", "dedup_key": "rerouted", "title": "Rerouted alert",
+        "status": "resolved", "severity": "warning", "labels": {}, "payload": {},
+    }
+    expected = override if explicit_service else radar
+    preview = simulate_event(orchestration.id, event, version_id=orchestration.active_version_id)
+    assert preview["selected"]["service"]["id"] == expected.id
+    assert upsert_alert(event).alert.service_id == expected.id
 
 
 def test_lifecycle_uses_orchestration_grouping_window(db, monkeypatch):

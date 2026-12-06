@@ -12,6 +12,7 @@ from app.modules.db.models import (
     Alert,
     AlertEvent,
     AlertGroup,
+    AlertGroupReview,
     AlertGroupShelve,
     AlertRoute,
     AlertComment,
@@ -171,12 +172,19 @@ def build_alert_groups_query(
     include_merged=False,
     involvement=None,
     involvement_user_id=None,
+    classification=None,
 ):
     """Build the base alert groups query with filters."""
 
+    review_required = (
+        (Team.classification_policy == "required_before_manual_close")
+        & (AlertGroup.status == "resolved")
+        & AlertGroupReview.classification.is_null()
+    )
     query = (
         AlertGroup
-        .select(AlertGroup, Team, AlertRoute, Rotation, User)
+        .select(AlertGroup, Team, AlertRoute, Rotation, User, AlertGroupReview.classification,
+                review_required.alias("review_required"))
         .join(Team, JOIN.LEFT_OUTER)
         .switch(AlertGroup)
         .join(AlertRoute, JOIN.LEFT_OUTER)
@@ -184,6 +192,8 @@ def build_alert_groups_query(
         .join(Rotation, JOIN.LEFT_OUTER)
         .switch(AlertGroup)
         .join(User, JOIN.LEFT_OUTER, on=(AlertGroup.assignee == User.id))
+        .join_from(AlertGroup, AlertGroupReview, JOIN.LEFT_OUTER,
+                   on=(AlertGroupReview.group == AlertGroup.id), attr="list_review")
     )
 
     if not include_merged:
@@ -200,6 +210,15 @@ def build_alert_groups_query(
 
     if assigned_to_user_id:
         query = query.where(AlertGroup.assignee == assigned_to_user_id)
+
+    outcomes = normalize_filter_values(classification)
+    if outcomes:
+        matches = AlertGroupReview.classification.in_(outcomes)
+        if "none" in outcomes:
+            matches |= AlertGroupReview.classification.is_null()
+        if "review_required" in outcomes:
+            matches |= review_required
+        query = query.where(matches)
 
     if involvement:
         if not involvement_user_id:
@@ -452,6 +471,7 @@ def paginate_alert_groups(
     include_merged=False,
     involvement=None,
     involvement_user_id=None,
+    classification=None,
 ):
     """Return alert groups with backend pagination, filtering and sorting."""
 
@@ -463,6 +483,7 @@ def paginate_alert_groups(
     query = build_alert_groups_query(
         team_id=team_id,
         team_ids=team_ids,
+        classification=classification,
         status=status,
         source=source,
         severity=severity,

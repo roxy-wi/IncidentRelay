@@ -1,5 +1,4 @@
 let priorityPoliciesCache = [];
-let selectedPriorityPolicyDetailsId = null;
 let selectedPriorityPolicyRulesId = null;
 let priorityPolicyRulesCache = [];
 let priorityPolicyMatcherPresetsCache = [];
@@ -37,7 +36,6 @@ function refreshPriorityPolicies() {
         priorityPoliciesCache = asArray(policies);
         renderPriorityPoliciesSummary();
         renderPriorityPoliciesTable();
-        restorePriorityPolicyDetails();
         updatePriorityPolicyCreateButtonState();
     });
 }
@@ -151,7 +149,7 @@ function renderPriorityPoliciesTable() {
     $("#priority-policies-total-count").text(priorityPoliciesCache.length);
 
     if (!policies.length) {
-        tbody.append($("<tr>").append($("<td>").attr("colspan", "7").addClass("empty-cell").text(i18n.t("priority_policies.empty.found"))));
+        tbody.append($("<tr>").append($("<td>").attr("colspan", "9").addClass("empty-cell").text(i18n.t("priority_policies.empty.found"))));
         return;
     }
 
@@ -163,12 +161,14 @@ function renderPriorityPolicyRow(policy) {
 
     row.append(
         $("<td>")
-            .append($("<button>").attr("type", "button").addClass("name-button").text(policy.name || "-").on("click", function () { renderPriorityPolicyDetails(policy, {scroll: true}); }))
+            .append($("<strong>").text(policy.name || "-"))
             .append($("<div>").addClass("row-subtitle").text(policy.description || i18n.t("priority_policies.row.fallback", {id: policy.id})))
     );
 
     row.append($("<td>").append($("<span>").addClass("pill").text(policy.team_slug || policy.team_name || "-")));
     row.append($("<td>").text(priorityPolicyUpdateModeLabel(policy.update_mode)));
+    row.append($("<td>").text(priorityPolicySourceModeLabel(policy.source_priority_mode)));
+    row.append($("<td>").text(priorityPolicyFallbackLabel(policy)));
     row.append($("<td>").text(policy.rules_count || 0));
     row.append($("<td>").text(policy.services_count || 0));
 
@@ -221,100 +221,6 @@ function renderPriorityPolicyActions(policy) {
             },
         ],
     });
-}
-
-function priorityPolicyDetailsItem(label, value) {
-    return $("<div>").addClass("details-item")
-        .append($("<div>").addClass("details-label").text(label))
-        .append($("<div>").addClass("details-value").text(value === null || value === undefined || value === "" ? "-" : value));
-}
-
-function renderPriorityPolicyDetails(policy, options) {
-    selectedPriorityPolicyDetailsId = policy.id;
-    $("#priority-policy-details-subtitle").text((policy.team_slug || policy.team_name || "-") + " / " + (policy.enabled ? i18n.t("priority_policies.status.enabled") : i18n.t("priority_policies.status.disabled")));
-
-    const body = $("#priority-policy-details-body");
-    body.empty();
-
-    body.append(
-        $("<div>").addClass("details-list")
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.name"), policy.name))
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.team"), policy.team_slug || policy.team_name))
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.description"), policy.description))
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.team_default"), policy.default_for_team ? i18n.t("priority_policies.values.yes") : i18n.t("priority_policies.values.no")))
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.update_mode"), priorityPolicyUpdateModeLabel(policy.update_mode)))
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.source_priority"), priorityPolicySourceModeLabel(policy.source_priority_mode)))
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.fallback"), priorityPolicyFallbackLabel(policy)))
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.rules"), String(policy.rules_count || 0)))
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.services"), String(policy.services_count || 0)))
-            .append(priorityPolicyDetailsItem(i18n.t("priority_policies.details.status"), policy.enabled ? i18n.t("priority_policies.status.enabled") : i18n.t("priority_policies.status.disabled")))
-    );
-
-    const actions = $("<div>").addClass("details-actions");
-
-    appendIconActionIfAllowed(actions, policy, {
-        required: "write",
-        icon: "fas fa-edit",
-        label: i18n.t("priority_policies.actions.edit_policy"),
-        onClick: function () { editPriorityPolicy(policy.id); },
-    });
-
-    appendIconActionIfAllowed(actions, policy, {
-        required: "write",
-        icon: "fas fa-list",
-        label: i18n.t("priority_policies.actions.manage_rules"),
-        onClick: function () { openPriorityPolicyRulesModal(policy.id); },
-    });
-
-    appendIconActionIfAllowed(actions, policy, {
-        required: "write",
-        icon: policy.enabled ? "fas fa-pause" : "fas fa-play",
-        label: policy.enabled ? i18n.t("priority_policies.actions.disable_policy") : i18n.t("priority_policies.actions.enable_policy"),
-        className: policy.enabled ? "btn-warning" : "btn-success",
-        onClick: function () { setPriorityPolicyEnabled(policy, !policy.enabled); },
-    });
-
-    appendIconActionIfAllowed(actions, policy, {
-        required: "delete",
-        icon: "fas fa-trash-alt",
-        label: i18n.t("priority_policies.actions.remove_policy"),
-        className: "btn-danger",
-        onClick: function () { removePriorityPolicy(policy); },
-    });
-
-    if (actions.children().length) {
-        body.append(actions);
-    }
-
-    if (options && options.scroll) {
-        scrollToAndHighlight("#priority-policy-details-body", {highlight: "#priority-policy-details-body", block: "nearest"});
-    }
-}
-
-function renderPriorityPolicyDetailsEmpty() {
-    selectedPriorityPolicyDetailsId = null;
-    $("#priority-policy-details-subtitle").text(i18n.t("priority_policies.details.select"));
-    $("#priority-policy-details-body").empty().append($("<div>").addClass("details-empty").text(i18n.t("priority_policies.details.select_help")));
-}
-
-function restorePriorityPolicyDetails() {
-    const policies = getFilteredPriorityPolicies();
-
-    if (!policies.length) {
-        renderPriorityPolicyDetailsEmpty();
-        return;
-    }
-
-    if (selectedPriorityPolicyDetailsId) {
-        const selected = policies.find(function (policy) { return Number(policy.id) === Number(selectedPriorityPolicyDetailsId); });
-
-        if (selected) {
-            renderPriorityPolicyDetails(selected);
-            return;
-        }
-    }
-
-    renderPriorityPolicyDetails(policies[0]);
 }
 
 function getPriorityPolicyById(policyId) {
@@ -902,8 +808,8 @@ $(document).on("click", "#close-priority-policy-form-modal", function () { close
 $(document).on("click", "#reset-priority-policy-form", resetPriorityPolicyForm);
 $(document).on("click", "#save-priority-policy", savePriorityPolicy);
 $(document).on("click", "#reload-priority-policies", refreshPriorityPolicies);
-$(document).on("input", "#priority-policies-search", function () { renderPriorityPoliciesTable(); restorePriorityPolicyDetails(); });
-$(document).on("change", "#priority-policies-status-filter", function () { renderPriorityPoliciesTable(); restorePriorityPolicyDetails(); });
+$(document).on("input", "#priority-policies-search", renderPriorityPoliciesTable);
+$(document).on("change", "#priority-policies-status-filter", renderPriorityPoliciesTable);
 $(document).on("change", "#priority-policy-update-mode, #priority-policy-source-priority-mode, #priority-policy-fallback-mode", updatePriorityPolicyBehaviorHints);
 $(document).on("click", "#add-priority-policy-rule", addPriorityPolicyRule);
 $(document).on("click", "#reload-priority-policy-rules", reloadPriorityPolicyRules);

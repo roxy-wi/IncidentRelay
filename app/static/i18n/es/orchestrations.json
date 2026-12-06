@@ -1,4 +1,8 @@
 {
+  "orchestrations.rule_editor.reference_mode": "Selección del destino",
+  "orchestrations.rule_editor.from_catalog": "Elegir del catálogo",
+  "orchestrations.rule_editor.from_label": "Por etiqueta de alerta",
+  "orchestrations.rule_editor.label_key": "Nombre de la etiqueta sin el prefijo labels.",
   "nav.event_orchestration": "Orquestación de eventos",
   "pages.orchestrations.title": "Orquestación de eventos",
   "pages.orchestrations.subtitle": "Enruta, enriquece, suprime y automatiza eventos entrantes",
@@ -97,6 +101,7 @@
   "orchestrations.executions.applied": "Aplicado",
   "orchestrations.executions.not_applied": "No aplicado",
   "orchestrations.executions.candidate_actual": "Candidato → resultado real",
+  "orchestrations.executions.diff_unavailable": "Faltan los datos de entrada o de salida para la comparación.",
   "orchestrations.webhooks.title": "Acciones webhook",
   "orchestrations.webhooks.help": "Acciones salientes reutilizables y cifradas ejecutadas de forma asíncrona.",
   "orchestrations.webhooks.name": "Nombre",

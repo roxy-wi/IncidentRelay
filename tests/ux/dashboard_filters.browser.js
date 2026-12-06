@@ -59,6 +59,22 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await page.locator('.menu-link[data-page][href="' + pathname + '"]').click();
     }
     try {
+        await page.goto(`/alerts?team=${f.team}&classification=review_required`);
+        await alertsRows([f.resolved]);
+        await page.locator("#alerts-table .alert-title-cell").getByText("Needs review", {exact: true}).waitFor();
+        await page.goto(`/alerts?team=${f.team}&status=firing&classification=none`);
+        await alertsRows([f.responder, f.stakeholder, f.unrelated]);
+        const control = page.locator("#alerts-classification-filter + .ts-wrapper .ts-control");
+        const bounds = await control.boundingBox();
+        await control.click({position: {x: bounds.width - 15, y: bounds.height / 2}});
+        await page.locator('#alerts-classification-filter-ts-dropdown [data-value="false_positive"]').click();
+        await alertsRows(all);
+        assert.deepEqual(new URL(page.url()).searchParams.getAll("classification").sort(), ["false_positive", "none"]);
+        await page.reload();
+        await alertsRows(all);
+        assert.equal(await page.locator("#alerts-table .alert-title-cell .ui-status-badge-orange").innerText(), "False positive");
+        assert.match(await page.locator("#alerts-active-filters").innerText(), /Unclassified/);
+
         await page.goto(`/alerts?team=${f.team}&assigned_to_me=true&status=firing`);
         await page.waitForFunction(id => typeof alertsCache !== "undefined" && alertsCache.length === 1 && alertsCache[0].id === id, f.assigned);
         assert.equal(await page.locator("#alerts-involvement-filter").inputValue(), "assigned", "legacy bookmarks retain assignment filtering");

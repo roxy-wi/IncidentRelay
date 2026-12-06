@@ -616,30 +616,29 @@
 
             <label for="service-rule-position">{{ _("routes.rules.position") }}</label>
             <input id="service-rule-position" class="input" type="number" min="0" value="0">
+
+            <label class="md-checkbox">
+              <input id="service-rule-match-all" type="checkbox" aria-controls="service-rule-conditions">
+              <span>{{ _("routes.rules.match_all") }}</span>
+            </label>
+
+            <div id="service-rule-conditions" class="form-stack">
               <label for="service-rule-matcher-preset">{{ _("routes.rules.matcher_preset") }}</label>
               <select id="service-rule-matcher-preset" class="input">
-                  <option value="">{{ _("routes.form.no_preset") }}</option>
+                <option value="">{{ _("routes.form.no_preset") }}</option>
               </select>
 
-                <div id="service-rule-matcher-preset-hint" class="help-text">
-                  {{ _("routes.form.no_preset_hint") }}
-                </div>
-
-            <div class="json-editor">
-              <div class="json-editor-header">
-                  <span>{{ _("routes.rules.additional_matchers") }}</span>
+              <div id="service-rule-matcher-preset-hint" class="help-text">
+                {{ _("routes.form.no_preset_hint") }}
               </div>
 
-              <textarea
-                id="service-rule-matchers"
-                class="input code-textarea json-editor-textarea"
-                rows="8"
-                spellcheck="false"
-              >{
-              "labels": {
-                "cluster": "cloud-postgresql"
-              }
-            }</textarea>
+              <div class="json-editor">
+                <div class="json-editor-header">
+                  <span>{{ _("routes.rules.additional_matchers") }}</span>
+                </div>
+                <textarea id="service-rule-matchers" class="input code-textarea json-editor-textarea"
+                          rows="8" spellcheck="false">{}</textarea>
+              </div>
             </div>
 
             <label class="md-checkbox">

@@ -267,14 +267,18 @@ class ServiceMatchRuleBaseSchema(ApiModel):
     )
     matcher_preset_id: int | None = Field(default=None, ge=1)
     matchers: Dict[str, Any] = Field(default_factory=dict)
+    match_all: bool = False
 
     enabled: bool = True
 
     @model_validator(mode="after")
     def validate_matchers(self):
-        """Require a preset, local matchers or both."""
-        if not self.matcher_preset_id and not self.matchers:
-            raise ValueError("Service match rule must have a matcher preset or local matchers")
+        """Require explicit opt-in for a rule without conditions."""
+        has_conditions = bool(self.matcher_preset_id or self.matchers)
+        if self.match_all and has_conditions:
+            raise ValueError("match_all cannot be combined with a matcher preset or local matchers")
+        if not self.match_all and not has_conditions:
+            raise ValueError("Service match rule must have a matcher preset, local matchers or match_all=true")
         return self
 
 

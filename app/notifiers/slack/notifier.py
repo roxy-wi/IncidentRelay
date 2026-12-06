@@ -9,6 +9,7 @@ from app.services.alerts.priority import (
 )
 from app.services.links import build_alert_web_url, build_source_event_url
 from app.services.outbound_http import safe_request
+from app.services.notifications.templates import channel_content, slack_message
 from app.services.routing.service_context import (
     get_alert_service_links,
     get_alert_service_runbooks,
@@ -206,6 +207,17 @@ class SlackNotifier(IncomingWebhookNotifier):
             ),
         }
 
+    def send_personal(self, config, contact, text, *, verify=None):
+        """Open a one-person DM and send literal text without link previews."""
+        chat_id = self._request(config, "conversations.open", {"users": contact})["channel"]["id"]
+        if verify:
+            verify()
+        message = self._request(config, "chat.postMessage", {
+            "channel": chat_id, "text": text[:4000], "mrkdwn": False,
+            "unfurl_links": False, "unfurl_media": False,
+        })
+        return chat_id, message["ts"]
+
     def _request(self, config, method, payload):
         """Call a Slack Web API method."""
         try:
@@ -287,6 +299,13 @@ class SlackNotifier(IncomingWebhookNotifier):
             include_actions=True,
     ):
         """Build a Slack Block Kit message."""
+        custom = channel_content(channel, alert, event_type)
+        if custom:
+            section = {"type": "mrkdwn", "verbatim": True, "text": slack_message(custom.text)[:3000]}
+            blocks = [{"type": "section", "text": section}]
+            if include_actions and self._can_show_actions(alert):
+                blocks.append(self._actions(channel, alert))
+            return {"text": self._escape_text(custom.text)[:4000], "blocks": blocks, "mrkdwn": False}
         title = self._title_for_alert(alert, event_type)
         description = self._description_for_alert(
             alert,

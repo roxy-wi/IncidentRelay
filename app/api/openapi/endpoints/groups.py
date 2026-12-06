@@ -17,6 +17,7 @@ from app.api.schemas.roles import (
     GROUP_VIEWER_ROLE,
 )
 from app.api.openapi.common import response, path_param, json_body
+from app.api.openapi.endpoints.users import MAX_USER_ID_SCHEMA
 
 
 ERROR_SCHEMA = {
@@ -109,6 +110,7 @@ GROUP_USER_CREATE_SCHEMA = {
         "telegram_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "example": "123456789"},
         "slack_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "example": "U012ABCDEF"},
         "mattermost_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "example": "9x8y7z6abc"},
+        "max_user_id": MAX_USER_ID_SCHEMA,
         "password": {"type": "string", "minLength": 8, "maxLength": 256, "writeOnly": True, "example": "strong-password"},
         "group_role": {
             "type": "string",
@@ -133,6 +135,7 @@ USER_RESPONSE_SCHEMA = {
         "telegram_user_id": {"type": "string", "nullable": True},
         "slack_user_id": {"type": "string", "nullable": True},
         "mattermost_user_id": {"type": "string", "nullable": True},
+        "max_user_id": MAX_USER_ID_SCHEMA,
         "active": {"type": "boolean"},
         "is_admin": {"type": "boolean"},
         "active_group_id": {"type": "integer", "nullable": True},

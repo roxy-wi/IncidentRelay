@@ -524,6 +524,16 @@ def cmd_sync_slack_admins(args):
     print(json.dumps({"status": "ok", "usergroup_id": usergroup_id, "users": results}, indent=2))
 
 
+def cmd_compact_impact_snapshots(args):
+    """Estimate or compact legacy Service Impact JSON without deleting history."""
+    from app.services.service_catalog.impact_compaction import compact_service_impact_history
+
+    db = init_database()
+    with db.connection_context():
+        result = compact_service_impact_history(apply=args.apply, after_id=args.after_id, limit=args.limit)
+    print(json.dumps(result, indent=2))
+
+
 def main():
     """
     Run management commands.
@@ -535,6 +545,12 @@ def main():
     migrate_parser = subparsers.add_parser("migrate")
     migrate_parser.add_argument("--up-to")
     migrate_parser.set_defaults(func=cmd_migrate)
+
+    compact = subparsers.add_parser("compact-impact-snapshots", help="Estimate redundant Service Impact JSON.")
+    compact.add_argument("--apply", action="store_true", help="Rewrite one historical snapshot per transaction.")
+    compact.add_argument("--after-id", type=int, default=0, help="Start after this snapshot ID.")
+    compact.add_argument("--limit", type=int, help="Maximum number of snapshots to inspect.")
+    compact.set_defaults(func=cmd_compact_impact_snapshots)
 
     status_parser = subparsers.add_parser("migration-status")
     status_parser.set_defaults(func=cmd_migration_status)

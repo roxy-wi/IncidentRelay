@@ -3,6 +3,7 @@ from pydantic import EmailStr, Field, field_validator
 from app.api.schemas.base import ApiModel
 from app.api.schemas.limits import (
     CONTACT_ID_MAX_LENGTH,
+    MAX_USER_ID_PATTERN,
     DISPLAY_NAME_MAX_LENGTH,
     PHONE_MAX_LENGTH,
     ROLE_MAX_LENGTH,
@@ -46,6 +47,7 @@ class UserFieldsSchema(ApiModel):
         default=None,
         max_length=CONTACT_ID_MAX_LENGTH,
     )
+    max_user_id: str | None = Field(default=None, pattern=MAX_USER_ID_PATTERN)
 
     @field_validator("phone")
     @classmethod

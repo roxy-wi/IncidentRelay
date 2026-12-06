@@ -15,12 +15,28 @@ from app.services.rbac import (
     require_group_write,
     require_team_or_group_resource_access,
 )
-from app.services.channel_config import merge_channel_config_secrets
+from app.services.channel_config import MattermostTokenRequired, merge_channel_config_secrets
+from app.services.notifications.template_management import TemplateConflict, TemplateUnavailable, channel_assignment
 from app.services.serializers.channels import serialize_channel
 from app.services.validation import make_error_response, safe_exception_response, validate_body
 from app.services.service_catalog.reconciliation import reconcile_channel_services
 
 channels_bp = Blueprint("channels_api", __name__)
+
+
+@channels_bp.errorhandler(TemplateUnavailable)
+def invalid_assignment(exc):
+    return make_error_response("invalid_template", str(exc), 400)
+
+
+@channels_bp.errorhandler(TemplateConflict)
+def stale_assignment(exc):
+    return make_error_response("conflict", str(exc), 409)
+
+
+@channels_bp.errorhandler(PermissionError)
+def denied_assignment(exc):
+    return make_error_response("forbidden", str(exc), 403)
 
 
 def load_authorized_channel(channel_id, *, write_required=False):
@@ -138,17 +154,16 @@ def create_channel():
         payload.name,
     )
 
-    if existing_channel:
-        if not existing_channel.deleted:
-            return channel_name_conflict_response(payload.name)
+    if existing_channel and not existing_channel.deleted:
+        return channel_name_conflict_response(payload.name)
 
-        channel = channels_repo.restore_channel(
-            existing_channel.id,
-            channel_type=payload.channel_type,
-            config=payload.config,
-            enabled=payload.enabled,
-            group_id=team.group_id,
-        )
+    config = merge_channel_config_secrets(payload.channel_type, payload.config)
+    if existing_channel:
+        with channel_assignment(payload.template_id, payload.team_id, payload.channel_type, existing_channel):
+            channel = channels_repo.restore_channel(
+                existing_channel.id, channel_type=payload.channel_type, config=config,
+                enabled=payload.enabled, group_id=team.group_id, template_id=payload.template_id,
+            )
 
         write_audit(
             "channel.restore",
@@ -172,14 +187,12 @@ def create_channel():
         ), 201
 
     try:
-        channel = channels_repo.create_channel(
-            team_id=payload.team_id,
-            name=payload.name,
-            channel_type=payload.channel_type,
-            config=payload.config,
-            enabled=payload.enabled,
-            group_id=team.group_id,
-        )
+        with channel_assignment(payload.template_id, payload.team_id, payload.channel_type):
+            channel = channels_repo.create_channel(
+                team_id=payload.team_id, name=payload.name, channel_type=payload.channel_type,
+                config=config, enabled=payload.enabled, group_id=team.group_id,
+                template_id=payload.template_id,
+            )
     except IntegrityError as exc:
         existing_channel = channels_repo.get_channel_by_team_and_name(
             payload.team_id,
@@ -242,6 +255,7 @@ def update_channel(channel_id):
             return error
 
     target_team_id = payload.team_id or current_channel.team_id
+    template_id = payload.template_id if "template_id" in payload.model_fields_set else current_channel.template_id
 
     existing_channel = channels_repo.get_channel_by_team_and_name(
         target_team_id,
@@ -259,6 +273,8 @@ def update_channel(channel_id):
             current_channel.channel_type,
             current_channel.config,
         )
+    except MattermostTokenRequired as exc:
+        return make_error_response("validation_error", str(exc), 400)
     except ValueError as exc:
         return safe_exception_response(
             exc,
@@ -273,16 +289,15 @@ def update_channel(channel_id):
         "channel_type": payload.channel_type,
         "config": merged_config,
         "enabled": payload.enabled,
+        "template": template_id,
     }
 
     if payload.team_id and payload.team_id != current_channel.team_id:
         update_data["group"] = teams_repo.get_team(payload.team_id).group_id
 
     try:
-        channel = channels_repo.update_channel(
-            channel_id,
-            update_data,
-        )
+        with channel_assignment(template_id, target_team_id, payload.channel_type, current_channel):
+            channel = channels_repo.update_channel(channel_id, update_data)
     except IntegrityError as exc:
         existing_channel = channels_repo.get_channel_by_team_and_name(
             target_team_id,

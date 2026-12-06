@@ -11,7 +11,7 @@ import pytest
 from werkzeug.serving import make_server
 
 from app.login import create_access_token
-from app.modules.db.models import IncidentResponder, UserGroup
+from app.modules.db.models import AlertGroupReview, IncidentResponder, UserGroup
 from tests.alerts.test_alerts_involvement_filter import alert_group, linked_incident
 from tests.factories import (
     create_group,
@@ -46,6 +46,8 @@ def test_alert_filter_preferences():
 def test_dashboard_filters_browser(app, db):
     group = create_group()
     team = create_team(group, name="Platform")
+    team.classification_policy = "required_before_manual_close"
+    team.save()
     other_team = create_team(group, name="Network")
     other_group = create_group()
     foreign_team = create_team(other_group, name="Other group team")
@@ -56,6 +58,7 @@ def test_dashboard_filters_browser(app, db):
     other_service = create_service(other_team, name="Network API")
     foreign_service = create_service(foreign_team, name="Other group API")
     assigned = alert_group(team, "Assigned alert", assignee=user, service=service)
+    AlertGroupReview.create(group=assigned, classification="false_positive")
     responder = alert_group(team, "Responder alert", service=service)
     IncidentResponder.create(
         incident=linked_incident(responder), target_type="user", target_user=user

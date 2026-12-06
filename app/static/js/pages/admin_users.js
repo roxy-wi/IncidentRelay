@@ -12,7 +12,7 @@ let adminUsersPagination = {
     has_next: false,
 };
 let adminUsersSearchTimer = null;
-let adminUsersLastAppliedQueryString = null;
+let adminUsersRequest = 0;
 
 
 function isCurrentAdminUser(user) {
@@ -52,9 +52,15 @@ function refreshAdminUsers() {
     /*
      * Refresh admin user table.
      */
-    applyAdminUsersQueryParams();
+    clearTimeout(adminUsersSearchTimer);
+    if (normalizeAppRoutePath(location.pathname) !== "/admin/users") return;
+
+    const requestId = ++adminUsersRequest;
+    const isCurrent = () => requestId === adminUsersRequest
+        && normalizeAppRoutePath(location.pathname) === "/admin/users";
 
     apiGet(buildAdminUsersApiUrl(), function (response) {
+        if (!isCurrent()) return;
         adminUsersCache = adminUsersResponseItems(response);
         adminUsersPagination = adminUsersResponsePagination(response);
         adminUsersCurrentPage = adminUsersPagination.page || adminUsersCurrentPage;
@@ -64,6 +70,8 @@ function refreshAdminUsers() {
         renderAdminUsersSummaryFromResponse(response, adminUsersCache);
         renderAdminUsersTable(adminUsersCache);
         renderAdminUsersPagination(adminUsersPagination);
+    }, function (xhr) {
+        if (isCurrent()) showApiError(xhr);
     });
 }
 
@@ -275,6 +283,11 @@ function renderAdminUserMessengers(user) {
             .addClass("details-meta")
             .text(i18n.t("users.row.mattermost", {id: user.mattermost_user_id || "-"}))
     );
+    box.append(
+        $("<div>")
+            .addClass("details-meta")
+            .text(i18n.t("users.row.max", {id: user.max_user_id || "-"}))
+    );
 
     return box;
 }
@@ -447,15 +460,7 @@ function resetAdminUsersPagination() {
 
 
 function applyAdminUsersQueryParams() {
-    const queryString = window.location.search || "";
-
-    if (adminUsersLastAppliedQueryString === queryString) {
-        return;
-    }
-
-    adminUsersLastAppliedQueryString = queryString;
-
-    const params = new URLSearchParams(queryString);
+    const params = new URLSearchParams(window.location.search);
 
     $("#admin-users-search").val(params.get("search") || "");
 
@@ -493,7 +498,6 @@ function writeAdminUsersQueryParams() {
     const nextUrl = window.location.pathname + (query ? "?" + query : "");
 
     history.replaceState({path: nextUrl}, "", nextUrl);
-    adminUsersLastAppliedQueryString = window.location.search || "";
 }
 
 
@@ -553,6 +557,7 @@ function collectAdminUserPayload() {
         telegram_user_id: $("#admin-user-telegram").val().trim() || null,
         slack_user_id: $("#admin-user-slack").val().trim() || null,
         mattermost_user_id: $("#admin-user-mattermost").val().trim() || null,
+        max_user_id: $("#admin-user-max").val().trim() || null,
         password: $("#admin-user-password").val() || null,
         is_admin: $("#admin-user-is-admin").is(":checked"),
         active: $("#admin-user-active").is(":checked"),
@@ -630,6 +635,7 @@ function fillAdminUserForm(user) {
     $("#admin-user-telegram").val(user.telegram_user_id || "");
     $("#admin-user-slack").val(user.slack_user_id || "");
     $("#admin-user-mattermost").val(user.mattermost_user_id || "");
+    $("#admin-user-max").val(user.max_user_id || "");
     $("#admin-user-password").val("");
     $("#admin-user-is-admin").prop("checked", !!user.is_admin);
     $("#admin-user-active").prop("checked", !!user.active);
@@ -741,6 +747,7 @@ function resetAdminUserForm() {
     $("#admin-user-telegram").val("");
     $("#admin-user-slack").val("");
     $("#admin-user-mattermost").val("");
+    $("#admin-user-max").val("");
     $("#admin-user-password").val("");
     $("#admin-user-is-admin").prop("checked", false);
     $("#admin-user-active").prop("checked", true).prop("disabled", false);
@@ -879,15 +886,11 @@ function applyAdminUserFormPermissions(user) {
 
 $(document).on("click", "#reload-admin-users", refreshAdminUsers);
 $(document).on("input", "#admin-users-search", function () {
-    if (adminUsersSearchTimer) {
-        clearTimeout(adminUsersSearchTimer);
-    }
-
-    adminUsersSearchTimer = setTimeout(function () {
-        resetAdminUsersPagination();
-        writeAdminUsersQueryParams();
-        refreshAdminUsers();
-    }, 250);
+    ++adminUsersRequest;
+    clearTimeout(adminUsersSearchTimer);
+    resetAdminUsersPagination();
+    writeAdminUsersQueryParams();
+    adminUsersSearchTimer = setTimeout(refreshAdminUsers, 250);
 });
 $(document).on("click", "#new-admin-user", openNewAdminUserModal);
 $(document).on("click", "#admin-save-user", saveAdminUser);
@@ -927,9 +930,5 @@ $(document).on("click", "#admin-users-next-page", function () {
 
     adminUsersCurrentPage += 1;
     writeAdminUsersQueryParams();
-    refreshAdminUsers();
-});
-window.addEventListener("popstate", function () {
-    adminUsersLastAppliedQueryString = null;
     refreshAdminUsers();
 });

@@ -728,7 +728,14 @@ Stored configuration should reference the stable field ID.
 
 # 14. Templates
 
-Reuse IncidentRelay's existing safe template engine where possible.
+The planned Jira notification channel can use the same team-owned message template as Email
+or chat. `channel_content(channel, group, event_type)` supplies a `RenderedMessage`. Map its
+`subject` to Jira summary and its `body` to description using the connection's Jira serializer.
+Use the alert title when the optional subject is empty. Channel configuration owns the project,
+issue type, connection and credentials. The Jira delivery adapter owns issue creation, storing
+the returned key, retries and updates. Previewing content performs no Jira request.
+
+The available variables and defaults are documented in [Notification channels](../integrations/channels.md#shared-notification-templates).
 
 Example summary:
 

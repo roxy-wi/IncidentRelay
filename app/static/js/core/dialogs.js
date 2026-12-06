@@ -252,6 +252,7 @@ function closeAppModal(selectorOrElement) {
 
     resetAppOverlayZIndexIfIdle();
 
+    modal.triggerHandler("appmodal:closed");
     return modal;
 }
 

@@ -6,10 +6,13 @@ from app.services.serializers.business_services import serialize_business_servic
 from app.services.serializers.channels import serialize_channel_short
 from app.services.serializers.common import serialize_utc_datetime, attach_team_permissions
 from app.services.serializers.rotations import serialize_rotation_short, serialize_escalation_policy_short
+from app.services.maintenance import readable_window_scopes
 from app.services.serializers.services import serialize_service_short, serialize_maintenance_window_occurrence
 from app.services.serializers.teams import serialize_team_short
 from app.services.serializers.users import serialize_user_short
 from app.services.alerts.shelving import serialize_shelve_state
+from app.services.alerts.classification import review_data
+from app.services.rbac import is_admin_user
 from app.services.links import build_alert_resource_links
 
 
@@ -688,7 +691,6 @@ def serialize_alert_group(
         "escalation_rule_position": group.escalation_rule.position if group.escalation_rule else None,
         "escalation_rule_target_type": group.escalation_rule.target_type if group.escalation_rule else None,
         "team_escalation_enabled": group.team.escalation_enabled if group.team else None,
-        "maintenance_window_id": group.maintenance_window_id,
         "maintenance_suppressed": group.maintenance_suppressed,
         "orchestration_suppressed": bool(
             getattr(group, "orchestration_suppressed", False)
@@ -707,6 +709,8 @@ def serialize_alert_group(
 
     if include_details:
         data["policy_context"] = _current_alert_group_policy_context(group, route, service)
+        if group.team_id or is_admin_user(current_user):
+            data["review"] = review_data(group, current_user)
         data["alerts"] = [
             serialize_alert(alert, current_user=current_user)
             for alert in alerts or []
@@ -725,7 +729,9 @@ def serialize_alert_group(
             for impact in business_services_repo.list_active_incident_impacts(group.id)
         ]
 
-    data["active_maintenance"] = serialize_attached_maintenance_ref(group)
+    maintenance = serialize_attached_maintenance_ref(group, current_user)
+    data["active_maintenance"] = maintenance
+    data["maintenance_window_id"] = maintenance["id"] if maintenance else None
 
     return attach_team_permissions(data, team.id if team else None, current_user)
 
@@ -759,7 +765,7 @@ def serialize_alert_comment(comment):
     }
 
 
-def serialize_attached_maintenance_ref(obj):
+def serialize_attached_maintenance_ref(obj, user=None):
     window = None
     window_id = getattr(obj, "maintenance_window_id", None)
 
@@ -768,6 +774,9 @@ def serialize_attached_maintenance_ref(obj):
             window = obj.maintenance_window
         except Exception:
             window = None
+
+    if window and readable_window_scopes(window, user) is None:
+        window = None
 
     behavior = (
         getattr(obj, "maintenance_behavior", None)

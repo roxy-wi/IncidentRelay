@@ -23,6 +23,7 @@ def create_team(
     escalation_after_reminders=2,
     group_id=None,
     active=True,
+    classification_policy="optional",
 ):
     """Create a team or restore a deleted row in the same group."""
 
@@ -34,6 +35,7 @@ def create_team(
             existing.name = name
             existing.description = description
             existing.escalation_enabled = escalation_enabled
+            existing.classification_policy = classification_policy
             existing.escalation_after_reminders = escalation_after_reminders
             existing.active = active
             existing.deleted = False
@@ -47,6 +49,7 @@ def create_team(
             name=name,
             description=description,
             escalation_enabled=escalation_enabled,
+            classification_policy=classification_policy,
             escalation_after_reminders=escalation_after_reminders,
             active=active,
         )
@@ -101,6 +104,7 @@ def update_team(team_id, data):
             "name",
             "description",
             "escalation_enabled",
+            "classification_policy",
             "escalation_after_reminders",
             "active",
         ]:

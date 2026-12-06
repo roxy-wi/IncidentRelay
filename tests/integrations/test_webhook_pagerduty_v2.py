@@ -61,10 +61,12 @@ def test_normalize_webhook_accepts_pagerduty_events_api_v2():
     assert alert["payload"]["routing_key"] == "[REDACTED]"
 
 
-def test_pagerduty_trigger_acknowledge_and_resolve_use_webhook_route(client, db):
+def test_pagerduty_trigger_acknowledge_and_resolve_use_webhook_route(client, db, admin_headers):
     raw_token = "pagerduty-compatible-routing-key"
     group = create_group(slug="infra")
     team = create_team(group, slug="sre")
+    team.classification_policy = "required_before_manual_close"
+    team.save()
     route = create_route(
         team,
         source="webhook",
@@ -119,6 +121,12 @@ def test_pagerduty_trigger_acknowledge_and_resolve_use_webhook_route(client, db)
     alert = Alert.get_by_id(alert.id)
     assert incident.status == "resolved"
     assert alert.status == "resolved"
+    queue = client.get("/api/alert-groups?classification=review_required", headers=admin_headers)
+    assert [item["id"] for item in queue.json["items"]] == [incident.id]
+    review = client.put(f"/api/alert-groups/{incident.id}/classification", headers=admin_headers,
+                        json={"version": 0, "classification": "other"})
+    assert review.status_code == 200 and not review.json["review_required"]
+    assert client.get("/api/alert-groups?classification=review_required", headers=admin_headers).json["items"] == []
 
 
 def test_pagerduty_unknown_follow_up_is_successful_noop(client, db):

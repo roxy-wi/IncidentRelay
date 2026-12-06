@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 
-from app.modules.db.models import AlertGroup, AuditLog, BrowserPushActionToken, TeamUser
+from app.modules.db.models import AlertGroup, AlertGroupReview, AuditLog, BrowserPushActionToken, TeamUser
 from app.notifiers.browser_push import service as browser_push
 from app.services.alerts.lifecycle import upsert_alert
 from tests.factories import add_user_to_team, create_group, create_route, create_team, create_user
@@ -157,6 +157,28 @@ def test_execute_push_action_resolves_group(db):
     assert entries[0].user_id == user.id
     assert entries[0].data["source"] == "browser_push"
 
+
+
+def test_push_resolution_can_be_retried_after_required_classification(client, classification_prompt):
+    group, user = _group_with_user(status="acknowledged")
+    team = group.team
+    team.classification_policy = "required_before_manual_close"
+    team.save()
+    token = browser_push.create_action_token(user, group, "resolve")
+    payload = {"action": "resolve", "token": token}
+
+    blocked = client.post("/api/push/actions", json=payload)
+    assert blocked.status_code == 409
+    assert blocked.json["error"] == "classification_required"
+    assert blocked.json["message"] == classification_prompt
+    assert AlertGroup.get_by_id(group.id).status == "acknowledged"
+    assert BrowserPushActionToken.get().used_at is None
+
+    AlertGroupReview.create(group=group, classification="known_issue")
+    resolved = client.post("/api/push/actions", json=payload)
+    assert resolved.status_code == 200
+    assert resolved.json["status"] == "resolved"
+    assert BrowserPushActionToken.get().used_at is not None
 
 
 def test_execute_push_shelve_returns_actionable_unshelve_token(db):

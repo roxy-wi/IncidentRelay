@@ -61,18 +61,18 @@ def serialize_user(user, groups=None):
         "telegram_user_id": user.telegram_user_id,
         "slack_user_id": user.slack_user_id,
         "mattermost_user_id": user.mattermost_user_id,
+        "max_user_id": getattr(user, "max_user_id", None),
         "active": user.active,
         "is_admin": user.is_admin,
         "active_group_id": user.active_group.id if user.active_group else None,
         "active_group_slug": user.active_group.slug if user.active_group else None,
+        "shift_messengers": getattr(user, "shift_messengers", None) or [],
+        "shift_reminder_minutes": getattr(user, "shift_reminder_minutes", 0) or 0,
         "notify_oncall_shift_start_email": bool(
             getattr(user, "notify_oncall_shift_start_email", True)
         ),
         "notify_oncall_shift_end_email": bool(
             getattr(user, "notify_oncall_shift_end_email", True)
-        ),
-        "notify_oncall_shift_start_mattermost": bool(
-            getattr(user, "notify_oncall_shift_start_mattermost", True)
         ),
     }
 

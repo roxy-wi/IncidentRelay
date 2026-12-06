@@ -191,6 +191,21 @@ full. Set `pool_enabled = false` to close physical connections after use.
 Budget PostgreSQL's connection limit across all web processes, scheduler
 delivery threads, and other workers. Pool limits are not shared between processes.
 
+### Moving from SQLite to PostgreSQL
+
+1. Stop IncidentRelay, the scheduler and all workers. Back up SQLite. With the SQLite configuration still active, run `python manage.py migrate` from the release you will use for the transfer.
+2. Create an empty PostgreSQL database owned by the IncidentRelay database user.
+3. Run the transfer command from the repository root with your PostgreSQL host, port, database name and user.
+
+   ```bash
+   python tools/migrate_sqlite_to_postgres.py /var/lib/incidentrelay/incidentrelay.db \
+     --pg-host db.example.org --pg-port 5432 --pg-database incidentrelay --pg-user incidentrelay --pg-password
+   ```
+
+   Pass `--pg-password` without a value for a hidden password prompt. For unattended runs, set `INCIDENTRELAY__DATABASE__PASSWORD__FILE` and omit the flag. The connection options apply only to this transfer. If IncidentRelay is already configured for PostgreSQL, the SQLite path is the only required argument.
+
+4. When the command prints `Migration complete.`, point the IncidentRelay configuration at the same PostgreSQL database, keep your existing encryption keys and start the application, scheduler and workers. The script opens SQLite read-only. If the import fails, PostgreSQL rolls back the transfer and you can retry.
+
 ## Outbound HTTP network policy
 
 IncidentRelay protects administrator-configured outbound HTTP requests against
@@ -367,11 +382,20 @@ password = change-me
 
 Email channels default to the assigned user's profile email; optional fallback/fixed recipients can be configured per channel using `recipient_mode` and `recipient_email`. SMTP transport remains global.
 
-## Telegram proxy
+## Telegram
 
-If the environment requires a proxy for Telegram Bot API calls, configure it globally. Keep token values in channel configuration, not in the global config.
+```ini
+[telegram]
+proxy_url =
+shelve_durations = 1h
+```
 
-Example option names depend on the current service config implementation. Use the same config file for web and Telegram worker processes.
+| Option | Default | Description |
+|---|---|---|
+| `proxy_url` | empty | Proxy for Telegram Bot API calls. Keep bot tokens in the channel configuration. |
+| `shelve_durations` | `1h` | Comma-separated shelve buttons: `1h`, `4h`, `7d`. Unknown tokens are ignored. |
+
+Use the same config file for the web process and the Telegram worker. `shelve_durations = 1h,4h,7d` adds 4 hour and 7 day buttons. Seven days is the longest shelf the service accepts.
 
 ## Voice section
 
@@ -487,7 +511,7 @@ The user-notification queue gauges describe current backlog, not history. `state
 
 ### Grafana dashboard
 
-After Prometheus has successfully scraped the IR web service, import the [tools/grafana/incidentrelay-overview.json](https://github.com/roxy-wi/IncidentRelay/blob/v2.5.2/tools/grafana/incidentrelay-overview.json) via **Dashboards → New → Import** in Grafana. Choose **Prometheus**, **IR scrape job** and **Web target** at the top of the dashboard. Changing the **Prometheus** data source refreshes the job and target choices and applies to every panel; no re-import is needed. Set the data source's scrape interval to the actual Prometheus interval so the rate panels use the right window.
+After Prometheus has successfully scraped the IR web service, import the [tools/grafana/incidentrelay-overview.json](https://github.com/roxy-wi/IncidentRelay/blob/v2.6.0/tools/grafana/incidentrelay-overview.json) via **Dashboards → New → Import** in Grafana. Choose **Prometheus**, **IR scrape job** and **Web target** at the top of the dashboard. Changing the **Prometheus** data source refreshes the job and target choices and applies to every panel; no re-import is needed. Set the data source's scrape interval to the actual Prometheus interval so the rate panels use the right window.
 
 Use one job per IR deployment sharing a database. Scrape each web replica as a separate target: the dashboard adds request and event rates, but counts a shared database queue only once. Notification outcomes are rolling **24-hour** counts regardless of the dashboard time range. Missing data is not zero: for example, a database outage can hide the migration count, and an optional worker has no heartbeat line until it first reports. In Docker and Kubernetes, web scrapes may not include counters from separate scheduler or worker containers; their database-backed queue gauges are still available.
 

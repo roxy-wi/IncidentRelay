@@ -12,6 +12,8 @@ from app.modules.db.models import (
 from app.notifiers.browser_push import service as browser_push
 from app.notifiers.email.notifier import EmailNotifier
 from app.notifiers.voice.notifier import VoiceCallNotifier
+from app.services.notifications import personal
+from app.services.alerts.priority import alert_priority_slug
 from app.services.severity import normalize_severity, normalize_severity_list
 from app.modules.db import alerts_repo
 from app.modules.common import as_utc_naive, utc_now
@@ -26,6 +28,7 @@ NOTIFICATION_METHOD_EMAIL = "email"
 NOTIFICATION_METHOD_VOICE_CALL = "voice_call"
 
 NOTIFICATION_RULE_METHODS = {
+    *personal.MESSENGERS,
     NOTIFICATION_METHOD_BROWSER_PUSH,
     NOTIFICATION_METHOD_EMAIL,
     NOTIFICATION_METHOD_VOICE_CALL,
@@ -113,6 +116,7 @@ def serialize_rule(rule):
         "method": rule.method,
         "delay_seconds": rule.delay_seconds,
         "enabled": rule.enabled,
+        "priorities": rule.priorities or [],
         "severities": rule.severities or [],
         "event_types": rule.event_types or [],
         "created_at": rule.created_at.isoformat() if rule.created_at else None,
@@ -139,6 +143,7 @@ def create_user_rule(
     *,
     method,
     delay_seconds=0,
+    priorities=None,
     severities=None,
     event_types=None,
     enabled=True,
@@ -160,6 +165,7 @@ def create_user_rule(
         position=max_position + 1,
         method=method,
         delay_seconds=delay_seconds or 0,
+        priorities=priorities or [],
         severities=severities or [],
         event_types=event_types or [],
         enabled=enabled,
@@ -178,6 +184,7 @@ def update_user_rule(user, rule_id, payload):
 
     validate_rule_payload(method, delay_seconds, severities, event_types)
 
+    rule.priorities = payload.get("priorities", rule.priorities) or []
     rule.method = method
     rule.delay_seconds = delay_seconds or 0
     rule.severities = severities or []
@@ -228,7 +235,10 @@ def validate_rule_payload(method, delay_seconds, severities, event_types):
         normalize_severity_list(severities)
 
     if event_types:
+        if "responder_requested" in event_types and method not in personal.MESSENGERS:
+            raise ValueError("responder_requested requires a personal messenger")
         invalid = set(event_types) - {
+            "responder_requested",
             "notification",
             "reminder",
             "escalation",
@@ -249,15 +259,10 @@ def has_custom_user_rules(user_id):
     if not user_id:
         return False
 
-    return (
-        UserNotificationRule
-        .select(UserNotificationRule.id)
-        .where(
-            (UserNotificationRule.user == user_id)
-            & (UserNotificationRule.deleted == False)
-        )
-        .exists()
+    filters = UserNotificationRule.select(UserNotificationRule.event_types).where(
+        UserNotificationRule.user == user_id, ~UserNotificationRule.deleted,
     )
+    return any(set(rule.event_types or []) != {"responder_requested"} for rule in filters)
 
 
 def list_matching_rules(group, event_type="notification"):
@@ -295,6 +300,9 @@ def rule_matches_group(rule, group, event_type):
         if event_type not in rule_event_types:
             return False
     elif event_type not in DEFAULT_RULE_EVENT_TYPES:
+        return False
+
+    if rule.priorities and alert_priority_slug(group) not in rule.priorities:
         return False
 
     allowed_severities = set(normalize_severity_list(rule.severities or []))
@@ -393,7 +401,7 @@ def enqueue_user_notifications(
             continue
 
         if (
-            delivery.method == NOTIFICATION_METHOD_VOICE_CALL
+            delivery.method in (personal.MESSENGERS | {NOTIFICATION_METHOD_VOICE_CALL})
             and deferred_voice_deliveries is not None
         ):
             deferred_voice_deliveries.append(delivery.id)
@@ -546,6 +554,12 @@ def process_due_user_notifications(limit=100, *, delivery_ids=None):
         )
     processed = 0
 
+    if delivery_ids is None:
+        (UserNotificationDelivery.update(status="pending", updated_at=now)
+         .where(UserNotificationDelivery.method.in_(personal.MESSENGERS),
+                UserNotificationDelivery.event_type != "resolved",
+                UserNotificationDelivery.status == "processing",
+                UserNotificationDelivery.updated_at < now - timedelta(minutes=5)).execute())
     due_deliveries = (
         UserNotificationDelivery
         .select()
@@ -676,6 +690,12 @@ def send_delivery(delivery, *, already_claimed=False):
     network call against concurrent reopen in another worker/process.
     """
     if delivery.event_type != "resolved":
+        if delivery.method in personal.MESSENGERS and not already_claimed:
+            if not (UserNotificationDelivery.update(status="processing", updated_at=utc_now())
+                    .where(UserNotificationDelivery.id == delivery.id, UserNotificationDelivery.status == "pending")
+                    .execute()):
+                return 0
+            delivery = UserNotificationDelivery.get_by_id(delivery.id)
         return _send_delivery_unlocked(delivery)
 
     # Imported lazily: reopen.py imports cancel_pending_group_deliveries from
@@ -787,7 +807,9 @@ def _send_delivery_unlocked(delivery):
         if delivery.method == NOTIFICATION_METHOD_BROWSER_PUSH:
             return send_browser_push_delivery(delivery)
 
-        if delivery.method in DIRECT_NOTIFIERS:
+        if delivery.method in personal.MESSENGERS:
+            result = personal.send_alert(delivery, group)
+        elif delivery.method in DIRECT_NOTIFIERS:
             result = send_direct_notifier_delivery(delivery, group)
         else:
             mark_delivery_failed(
@@ -796,8 +818,26 @@ def _send_delivery_unlocked(delivery):
             )
             return 0
 
+    except personal.PersonalUnavailable as exc:
+        with UserNotificationDelivery._meta.database.atomic():
+            mark_delivery_skipped(delivery, str(exc))
+            alerts_repo.create_alert_event(
+                group_id=group.id, event_type="personal_notification_skipped",
+                message=f"{delivery.method}: {exc}", user_id=delivery.user_id,
+            )
+        return 0
     except Exception as exc:
-        mark_delivery_failed(delivery, str(exc))
+        if delivery.method in personal.MESSENGERS:
+            delivery.attempts += 1
+            delivery.last_error = type(exc).__name__
+            delivery.updated_at = utc_now()
+            delivery.status = "failed" if delivery.attempts >= 5 else "pending"
+            delivery.scheduled_at = delivery.updated_at + timedelta(seconds=30 * 2 ** (delivery.attempts - 1))
+            delivery.save(only=[UserNotificationDelivery.status, UserNotificationDelivery.attempts,
+                                UserNotificationDelivery.last_error, UserNotificationDelivery.updated_at,
+                                UserNotificationDelivery.scheduled_at])
+        else:
+            mark_delivery_failed(delivery, str(exc))
         return 0
 
     delivery.status = "sent"
@@ -831,6 +871,8 @@ def _send_delivery_unlocked(delivery):
         delivery.provider_status = result.get("provider_status")
         delivery.provider_payload = result.get("provider_payload")
         delivery.save()
+        if delivery.method in personal.MESSENGERS and delivery.event_type == "notification":
+            alerts_repo.record_group_notification_time(group, delivery.sent_at)
 
     return 1
 

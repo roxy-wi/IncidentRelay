@@ -16,6 +16,7 @@ from app.modules.db.models import (
     User,
 )
 from app.notifiers.browser_push import service as browser_push
+from app.services.notifications import personal
 from app.services.notifications.retries import delivery_attempt
 from app.settings import Config
 
@@ -52,11 +53,17 @@ def _active_user(user_id):
 def _payload(incident, event, event_type, context=None):
     context = context or {}
     priority = incident.priority.slug if incident.priority_id else "-"
-    url = f"{(Config.PUBLIC_BASE_URL or '').rstrip('/')}/incidents/{incident.id}"
+    base_url = (Config.PUBLIC_BASE_URL or "").rstrip("/")
+    url = f"{base_url}/incidents/{incident.id}"
+    team_help = event_type == "responder_requested" and context.get("target_type") == "team"
+    if team_help:
+        url = f"{base_url}/incidents?responder_request={context['responder_id']}"
     body = (
         f"Incident: {incident.title}\nPriority: {priority}\n"
         f"Status: {incident.workflow_status}\nURL: {url}"
     )
+    if event_type == "responder_requested" and context.get("requested_by_name"):
+        body += "\nRequested by: " + context["requested_by_name"]
     if context.get("message"):
         body += f"\n{context['message']}"
     push = browser_push.build_incident_push_payload(
@@ -64,9 +71,13 @@ def _payload(incident, event, event_type, context=None):
         event_type=event_type,
         context={**context, "message": body, "event_id": event.id},
     )
+    subject = f"Incident #{incident.id}: {incident.title} ({event_type})"
+    if team_help:
+        subject = f"Team help requested for Incident #{incident.id}: {incident.title}"
+        push.update(title=subject, url=url)
     return {
         "event_type": event_type,
-        "subject": f"Incident #{incident.id}: {incident.title} ({event_type})",
+        "subject": subject,
         "body": body,
         "push": push,
     }
@@ -142,6 +153,10 @@ def enqueue_responder(responder, event):
             responder_id=responder.id,
         )
     for user in recipients:
+        priority = incident.priority.slug if incident.priority_id else None
+        for method, delay in personal.responder_rules(user, priority).items():
+            _enqueue(incident, event, method, f"user:{user.id}", payload, user=user,
+                     responder_id=responder.id, next_attempt_at=utc_now() + timedelta(seconds=delay))
         _enqueue(
             incident,
             event,
@@ -151,6 +166,12 @@ def enqueue_responder(responder, event):
             user=user,
             responder_id=responder.id,
         )
+        email = (user.email or "").strip()
+        if responder.target_type == "team" and Config.SMTP_HOST and email:
+            _enqueue(
+                incident, event, "email", hashlib.sha256(email.casefold().encode()).hexdigest(),
+                payload, user=user, recipient=email, responder_id=responder.id,
+            )
 
 
 def _owned(delivery):
@@ -180,7 +201,7 @@ def _is_relevant(delivery):
     if delivery.target_key.startswith("user:") and not delivery.user_id:
         return False
     if delivery.responder_id:
-        return (
+        responder = (
             IncidentResponder.select()
             .where(
                 IncidentResponder.id == delivery.responder_id,
@@ -189,8 +210,23 @@ def _is_relevant(delivery):
                 IncidentResponder.expires_at.is_null(True)
                 | (IncidentResponder.expires_at > utc_now()),
             )
-            .exists()
+            .first()
         )
+        if not responder:
+            return False
+        if responder.target_type == "team" and delivery.target_key != "no_recipients":
+            from app.services.incidents.responder_notifications import team_help_recipients
+
+            recipients = team_help_recipients(responder).where(User.id == delivery.user_id)
+            if delivery.method == "email":
+                user = recipients.first()
+                return bool(user and (user.email or "").strip().casefold() == delivery.recipient.casefold())
+            return recipients.exists()
+        if delivery.method in personal.MESSENGERS:
+            from app.services.incidents.responder_notifications import resolve_responder_recipients
+
+            return any(user.id == delivery.user_id for user in resolve_responder_recipients(responder))
+        return True
     ids = delivery.payload.get("stakeholder_ids", [])
     flag = getattr(
         IncidentStakeholder, STAKEHOLDER_FLAGS[delivery.payload["event_type"]]
@@ -260,6 +296,14 @@ def _send(delivery):
         return "skipped", 0
     if delivery.method == "browser_push":
         return _send_push(delivery)
+    if delivery.method in personal.MESSENGERS:
+        user = delivery.user
+        priority = delivery.incident.priority
+        if delivery.method not in personal.responder_rules(user, priority.slug if priority else None):
+            raise personal.PersonalUnavailable("notification_rule_changed")
+        _save_progress(delivery)
+        personal.send_message(delivery.method, user, delivery.payload["body"])
+        return "sent", 1
     if delivery.method != "email":
         raise DeliveryUnavailable("unsupported_delivery_method")
     from app.services.incidents.stakeholders import send_stakeholder_email
@@ -334,6 +378,7 @@ def _process_one(delivery_id, now):
             now=now,
             max_attempts=MAX_ATTEMPTS,
             error_text=_safe_error,
+            skip_errors=(personal.PersonalUnavailable,),
         )
     with incident_core_repo.incident_transaction(delivery.incident_id):
         updated = (
@@ -356,6 +401,7 @@ def _process_one(delivery_id, now):
                 "source_event_id": delivery.event_id,
                 "method": delivery.method,
                 "attempt": delivery.attempts,
+                **({"reason": values["last_error"]} if status == "skipped" and values.get("last_error") else {}),
             },
         )
         _update_responder_summary(delivery.responder_id)

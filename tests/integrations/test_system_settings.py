@@ -121,6 +121,7 @@ def test_settings_read_only_database_values(
     state = client.get(URL, headers=admin_headers).json
     assert state == {
         **ADVANCED_DEFAULTS,
+        "personal_channels": {},
         "change_intake_enabled": False,
         "change_worker_enabled": True,
     }
@@ -162,6 +163,7 @@ def test_concurrent_edits_preserve_both_values_and_audit(db, admin_user, client,
             future.result(timeout=20)
     assert client.get(URL, headers=admin_headers).json == {
         **ADVANCED_DEFAULTS,
+        "personal_channels": {},
         "change_intake_enabled": True,
         "change_worker_enabled": False,
     }
@@ -172,7 +174,7 @@ def test_settings_api_contract(app, client, admin_headers):
     response = client.get(URL, headers=admin_headers)
     assert response.headers["Cache-Control"] == "no-store"
     assert response.json == {
-        **ADVANCED_DEFAULTS, "change_intake_enabled": False, "change_worker_enabled": True,
+        **ADVANCED_DEFAULTS, "personal_channels": {}, "change_intake_enabled": False, "change_worker_enabled": True,
     }
     paths = build_openapi_spec()["paths"]
     assert set(paths[URL]) == {"get", "patch"}

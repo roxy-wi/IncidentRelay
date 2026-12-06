@@ -3,7 +3,7 @@
 
     const commonKeys = ["involvement", "assigned_to_me", "service_id", "service_ids"];
     const inboxKeys = ["status", "statuses", "severity", "severities", "priority", "priorities",
-        "search", "shelved", "page", "page_size", "sort", "order"];
+        "classification", "search", "shelved", "page", "page_size", "sort", "order"];
     const memory = new Map();
     let storageWarningShown = false;
 

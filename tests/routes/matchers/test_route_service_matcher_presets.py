@@ -185,6 +185,46 @@ def test_service_match_rule_matches_preset_and_local_matchers(db):
     assert not_matched is None
 
 
+def test_explicit_catch_all_round_trip_and_first_matching_rule(client, admin_headers):
+    team = create_team(create_group())
+    route = create_route(team, service=create_service(team))
+    special = create_service(team)
+    ordinary = create_service(team)
+    ServiceMatchRule.create(
+        team=team, route=route, service=special, name="Radar", position=1,
+        matchers={"labels": {"service": "Radar"}},
+    )
+    payload = {
+        "team_id": team.id, "route_id": route.id, "service_id": ordinary.id,
+        "name": "Other alerts", "position": 10, "match_all": True,
+    }
+    url = f"/api/services/{ordinary.id}/match-rules"
+    response = client.post(url, json=payload, headers=admin_headers)
+    assert response.status_code == 201, response.get_json()
+    created = response.get_json()
+    assert created["match_all"] and created["matchers"] == {} and created["matcher_preset_id"] is None
+    assert client.get(url, headers=admin_headers).get_json()[0]["match_all"] is True
+    assert resolve_alert_service(route, {"labels": {"service": "Radar"}}) == special
+    assert resolve_alert_service(route, {"labels": {}}) == ordinary
+
+    edit_url = f"/api/services/match-rules/{created['id']}"
+    conditions = {"matchers": {"severity": "critical"}}
+    for conflicting_fields in (conditions, {"matcher_preset_id": create_matcher_preset(team).id}):
+        response = client.put(edit_url, json={**payload, **conflicting_fields}, headers=admin_headers)
+        assert response.status_code == 400
+    response = client.put(edit_url, json={**payload, "match_all": False}, headers=admin_headers)
+    assert response.status_code == 400
+    assert resolve_alert_service(route, {}) == ordinary
+
+    response = client.put(edit_url, json={**payload, "match_all": False, **conditions}, headers=admin_headers)
+    assert response.status_code == 200
+    assert response.get_json()["match_all"] is False
+    assert resolve_alert_service(route, {"severity": "warning"}) == route.service
+    response = client.put(edit_url, json=payload, headers=admin_headers)
+    assert response.status_code == 200
+    assert response.get_json()["match_all"] is True
+
+
 def test_matcher_preset_used_by_route_cannot_be_deleted(
     client,
     admin_headers,

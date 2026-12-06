@@ -175,6 +175,8 @@ A route can have a default service. This is useful when all alerts entering the 
 
 If one route receives alerts for multiple systems, configure service match rules. A service match rule can use alert labels, annotations or payload fields to attach the alert to the right service.
 
+Unless a service was explicitly selected, IncidentRelay checks the route's rules first, then the team's rules, and uses the route's default service if none match. Within each scope, the first matching rule in position order wins. To make a rule handle all remaining alerts in its scope, select **Match all** and place it after the specific rules.
+
 Example:
 
 ```text

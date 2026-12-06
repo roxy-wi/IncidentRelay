@@ -1,4 +1,7 @@
 {
+  "system_settings.title": "系统设置",
+  "system_settings.personal_channels": "私信机器人",
+  "system_settings.no_personal_channel": "未选择渠道",
   "pages.system-settings.title": "系统设置",
   "system_settings.change_title": "变更智能设置",
   "system_settings.change_intake_enabled": "接收变更事件",

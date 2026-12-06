@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 from .errors import TemplateValidationError, ValidationIssue
-from .fields import normalize_field_reference, resolve_field
+from .fields import ALLOWED_ROOTS, normalize_field_reference, resolve_field
 from .limits import (
     MAX_TEMPLATE_EXPRESSION_LENGTH,
     MAX_TEMPLATE_EXPRESSIONS,
@@ -116,14 +116,14 @@ def _validate_filter(name: str, args: Tuple[Any, ...]) -> None:
             raise TemplateValidationError("truncate length exceeds the output limit")
 
 
-def parse_expression(expression: str) -> ParsedExpression:
+def parse_expression(expression: str, *, roots=ALLOWED_ROOTS) -> ParsedExpression:
     expression = expression.strip()
     if not expression:
         raise TemplateValidationError("template expression cannot be empty")
     if len(expression) > MAX_TEMPLATE_EXPRESSION_LENGTH:
         raise TemplateValidationError("template expression exceeds the size limit")
     parts = _split_pipeline(expression)
-    field = normalize_field_reference(parts[0])
+    field = normalize_field_reference(parts[0], roots=roots)
     if len(parts) - 1 > MAX_TEMPLATE_FILTERS:
         raise TemplateValidationError("template expression has too many filters")
 
@@ -139,7 +139,7 @@ def parse_expression(expression: str) -> ParsedExpression:
     return ParsedExpression(field=field, filters=tuple(filters))
 
 
-def validate_template(template: Any, *, path: str = "template") -> List[ValidationIssue]:
+def validate_template(template: Any, *, path: str = "template", roots=ALLOWED_ROOTS) -> List[ValidationIssue]:
     issues: List[ValidationIssue] = []
     if not isinstance(template, str):
         return [ValidationIssue(path, "invalid_template_type", "template must be a string")]
@@ -160,7 +160,7 @@ def validate_template(template: Any, *, path: str = "template") -> List[Validati
 
     for index, match in enumerate(matches):
         try:
-            parse_expression(match.group(1))
+            parse_expression(match.group(1), roots=roots)
         except (TemplateValidationError, ValueError) as exc:
             code = getattr(exc, "code", "invalid_template")
             issues.append(
@@ -200,13 +200,27 @@ def _apply_filter(value: Any, name: str, args: Sequence[Any], *, missing: bool) 
     raise TemplateValidationError(f"unsupported template filter {name!r}")
 
 
+def expression_value(parsed, context, *, roots=ALLOWED_ROOTS):
+    """Resolve one parsed expression, retaining its JSON type until interpolation."""
+    resolution = resolve_field(context, parsed.field, roots=roots)
+    value, missing = resolution.value, not resolution.found
+    for name, args in parsed.filters:
+        value, missing = _apply_filter(value, name, args, missing=missing)
+    if missing:
+        raise TemplateValidationError(
+            f"template field {parsed.field!r} does not exist", path=parsed.field,
+        )
+    return value
+
+
 def render_template(
     template: str,
     context: Mapping[str, Any],
     *,
     max_output_length: int = MAX_TEMPLATE_OUTPUT_LENGTH,
+    roots=ALLOWED_ROOTS,
 ) -> TemplateRenderResult:
-    issues = validate_template(template)
+    issues = validate_template(template, roots=roots)
     if issues:
         first = issues[0]
         raise TemplateValidationError(first.message, path=first.path)
@@ -227,19 +241,9 @@ def render_template(
 
     for match in _EXPRESSION.finditer(template):
         append(template[cursor : match.start()])
-        parsed = parse_expression(match.group(1))
+        parsed = parse_expression(match.group(1), roots=roots)
         references.append(parsed.field)
-        resolution = resolve_field(context, parsed.field)
-        value = resolution.value
-        missing = not resolution.found
-        for name, args in parsed.filters:
-            value, missing = _apply_filter(value, name, args, missing=missing)
-        if missing:
-            raise TemplateValidationError(
-                f"template field {parsed.field!r} does not exist",
-                path=parsed.field,
-            )
-        append(_stringify(value))
+        append(_stringify(expression_value(parsed, context, roots=roots)))
         cursor = match.end()
     append(template[cursor:])
     return TemplateRenderResult("".join(output), tuple(references))

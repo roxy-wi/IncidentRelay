@@ -31,6 +31,7 @@ def serialize_team(team, current_user=None):
         "name": team.name,
         "description": team.description,
         "escalation_enabled": team.escalation_enabled,
+        "classification_policy": team.classification_policy,
         "escalation_after_reminders": team.escalation_after_reminders,
         "active": team.active,
     }

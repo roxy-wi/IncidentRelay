@@ -19,6 +19,7 @@ os.environ.setdefault("PYTHONPATH", str(ROOT_DIR))
 from app import create_app  # noqa: E402
 from app.db import init_database  # noqa: E402
 from app.login import create_access_token  # noqa: E402
+from app.services.alerts.review_policy import ClassificationRequired  # noqa: E402
 from tests.factories import create_user  # noqa: E402
 from app.modules.db.migrations import migrate  # noqa: E402
 from app.modules.db.models import (  # noqa: E402
@@ -27,6 +28,7 @@ from app.modules.db.models import (  # noqa: E402
     DirectorySyncShift,
     DirectorySyncSource,
     AlertGroupEpisode,
+    AlertGroupReview,
     ClosedGoogleMonitoringIncident,
     SystemSettings,
     ChangeImpact,
@@ -56,6 +58,7 @@ from app.modules.db.models import (  # noqa: E402
     AuditLog,
     Group,
     NotificationChannel,
+    NotificationTemplate,
     Role,
     Rotation,
     RotationMember,
@@ -70,6 +73,7 @@ from app.modules.db.models import (  # noqa: E402
     RotationLayerRestriction,
     RotationLayerMember,
     RotationLayer,
+    SamlLoginReceipt,
     SsoProvider,
     SsoIdentity,
     SsoGroupMapping,
@@ -77,6 +81,10 @@ from app.modules.db.models import (  # noqa: E402
     EscalationPolicyRule,
     Service,
     ServiceChannel,
+    ServiceImpactCaptureHead,
+    ServiceImpactObservation,
+    ServiceImpactSnapshot,
+    ServiceImpactSnapshotItem,
     ServiceDependency,
     ServiceLink,
     ServiceRunbook,
@@ -94,6 +102,7 @@ from app.modules.db.models import (  # noqa: E402
     IncidentPriority,
     Incident,
     IncidentAlertGroupLink,
+    IncidentMerge,
     IncidentEvent,
     IncidentNotificationDelivery,
     IncidentResponder,
@@ -130,6 +139,7 @@ from app.modules.db.models import (  # noqa: E402
 
 
 CLEANUP_MODELS = [
+    IncidentMerge,
     DirectorySyncCurrent,
     DirectorySyncShift,
     DirectorySyncBinding,
@@ -147,6 +157,7 @@ CLEANUP_MODELS = [
     ChangeGrant,
     ChangeSource,
     AlertGroupEpisode,
+    AlertGroupReview,
     AutomationExecution,
     OrchestrationWebhookAction,
     PendingOrchestratedEvent,
@@ -189,6 +200,10 @@ CLEANUP_MODELS = [
     ServiceStandardCheck,
     ServiceStandard,
     ServiceMatchRule,
+    ServiceImpactCaptureHead,
+    ServiceImpactObservation,
+    ServiceImpactSnapshotItem,
+    ServiceImpactSnapshot,
     ServiceChannel,
     ServiceDependency,
     ServiceLink,
@@ -208,6 +223,7 @@ CLEANUP_MODELS = [
     Service,
     NotificationPolicy,
     NotificationChannel,
+    NotificationTemplate,
     OnCallShiftEmailNotification,
     RotationLayerRestriction,
     RotationLayerMember,
@@ -228,6 +244,7 @@ CLEANUP_MODELS = [
     User,
     SsoIdentity,
     SsoGroupMapping,
+    SamlLoginReceipt,
     SsoProvider,
     EscalationPolicyRule,
     EscalationPolicy,
@@ -300,6 +317,13 @@ def app(migrated_database):
 @pytest.fixture
 def client(app):
     return app.test_client()
+
+
+@pytest.fixture
+def classification_prompt(monkeypatch):
+    """Keep the public instruction distinct from the exception during response tests."""
+    monkeypatch.setattr(ClassificationRequired, "__str__", lambda self: "Internal classification diagnostic")
+    return "Classify the alert group in IncidentRelay before resolving it."
 
 
 @pytest.fixture

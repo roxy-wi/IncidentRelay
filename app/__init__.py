@@ -17,6 +17,7 @@ from app.views.alerts_view import alerts_bp
 from app.views.auth_view import auth_bp
 from app.views.calendar_view import calendar_bp
 from app.views.channels_view import channels_bp
+from app.views.notification_templates_view import notification_templates_bp
 from app.views.escalation_policies_view import escalation_policies_bp
 from app.views.docs_view import docs_bp
 from app.views.groups_view import groups_bp
@@ -153,6 +154,7 @@ def register_blueprints(flask_app):
     flask_app.register_blueprint(incidents_bp, url_prefix="/api/incidents")
     flask_app.register_blueprint(maintenance_bp, url_prefix="/api/maintenance-windows")
     flask_app.register_blueprint(channels_bp, url_prefix="/api/channels")
+    flask_app.register_blueprint(notification_templates_bp, url_prefix="/api/channels/templates")
     flask_app.register_blueprint(routes_bp, url_prefix="/api/routes")
     flask_app.register_blueprint(services_bp, url_prefix="/api/services")
     flask_app.register_blueprint(escalation_policies_bp, url_prefix="/api/escalation-policies")

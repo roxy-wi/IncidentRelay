@@ -1,8 +1,9 @@
 from app.api.schemas.roles import TEAM_ROLE_VALUES
 from app.api.openapi.common import response, path_param, json_body
-from app.api.openapi.endpoints.users import USER_TEAM_MEMBERSHIP_SCHEMA
+from app.api.openapi.endpoints.users import MAX_USER_ID_SCHEMA, USER_TEAM_MEMBERSHIP_SCHEMA
 from app.services.api_token_scopes import PROFILE_TOKEN_SCOPE_OPTIONS
 from app.i18n import SUPPORTED_LOCALES
+from app.notifiers.types import PERSONAL_MESSENGERS
 
 
 ERROR_SCHEMA = {
@@ -109,6 +110,8 @@ PROFILE_SCHEMA = {
             "description": "Preferred interface color theme.",
             "example": "dark",
         },
+        "shift_messengers": {"type": "array", "items": {"type": "string", "enum": list(PERSONAL_MESSENGERS)}},
+        "shift_reminder_minutes": {"type": "integer", "enum": [0, 15, 30, 60, 1440]},
         "telegram_user_id": {
             "type": "string",
             "nullable": True,
@@ -133,6 +136,7 @@ PROFILE_SCHEMA = {
             ),
             "example": "9x8y7z6abc",
         },
+        "max_user_id": MAX_USER_ID_SCHEMA,
         "active": {
             "type": "boolean",
             "readOnly": True,
@@ -235,6 +239,8 @@ PROFILE_UPDATE_SCHEMA = {
             "enum": ["system", "light", "dark"],
             "example": "dark",
         },
+        "shift_messengers": {"type": "array", "items": {"type": "string", "enum": list(PERSONAL_MESSENGERS)}},
+        "shift_reminder_minutes": {"type": "integer", "enum": [0, 15, 30, 60, 1440]},
         "telegram_user_id": {
             "type": "string",
             "nullable": True,
@@ -250,6 +256,7 @@ PROFILE_UPDATE_SCHEMA = {
             "nullable": True,
             "example": "9x8y7z6abc",
         },
+        "max_user_id": MAX_USER_ID_SCHEMA,
     },
 }
 

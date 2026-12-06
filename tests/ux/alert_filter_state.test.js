@@ -36,15 +36,19 @@ test("common filters persist across pages and reloads; inbox fields stay in Aler
     assert.deepEqual(params.getAll("service_id"), ["4", "5"]);
     assert.equal(params.get("team"), "2");
     params.set("status", "resolved");
+    params.append("classification", "none");
+    params.append("classification", "known_issue");
     params.set("involvement", "responder");
     b.state.remember("alerts", params);
     const reloaded = browser(b.storage);
     params = reloaded.state.resolve("dashboard");
     assert.equal(params.get("involvement"), "responder");
     assert.equal(params.has("status"), false);
+    assert.equal(params.has("classification"), false);
     reloaded.go("/alerts?team=3");
     params = reloaded.state.resolve("alerts");
     assert.equal(params.get("status"), "resolved");
+    assert.deepEqual(params.getAll("classification"), ["none", "known_issue"]);
     assert.equal(params.get("team"), "3");
 });
 

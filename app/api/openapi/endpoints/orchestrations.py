@@ -136,6 +136,14 @@ ACTION_SCHEMA = {
         "route_id": {"type": "integer", "minimum": 1},
         "team_id": {"type": "integer", "minimum": 1},
         "service_id": {"type": "integer", "minimum": 1},
+        "label_key": {
+            "type": "string", "minLength": 1, "maxLength": 128,
+            "description": (
+                "Use the value of this literal alert label. set_team matches an active team "
+                "in the orchestration group by exact name, then by slug if no name matches. "
+                "Duplicate names fail the action. set_service matches a slug in the selected team."
+            ),
+        },
         "escalation_policy_id": {"type": "integer", "minimum": 1},
         "notification_policy_id": {"type": "integer", "minimum": 1},
         "priority_policy_id": {"type": "integer", "minimum": 1},
