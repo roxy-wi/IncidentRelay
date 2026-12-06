@@ -115,7 +115,7 @@ def test_inbox_classification_filters_before_pagination_and_respects_team_access
     assert client.get("/api/alert-groups?classification=unknown", headers=auth).status_code == 400
 
 
-def test_required_policy_blocks_manual_resolution_until_reviewed(client, admin_headers):
+def test_required_policy_blocks_manual_resolution_until_reviewed(client, admin_headers, classification_prompt):
     team = create_team(create_group())
     team.classification_policy = "required_before_manual_close"
     team.save()
@@ -124,6 +124,7 @@ def test_required_policy_blocks_manual_resolution_until_reviewed(client, admin_h
     with patch("app.services.alerts.actions.update_alert_messages") as notify:
         blocked = client.post(resolve, headers=admin_headers)
         assert blocked.status_code == 409 and blocked.json["error"] == "classification_required"
+        assert blocked.json["message"] == classification_prompt
         assert AlertGroup.get_by_id(group.id).status == "firing"
         assert not AlertEvent.select().exists()
         assert not AuditLog.select().where(AuditLog.action == "alert_group.resolve").exists()

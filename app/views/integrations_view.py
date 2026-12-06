@@ -894,8 +894,8 @@ def mattermost_action():
     elif action == "resolve":
         try:
             alert = resolve_alert(int(alert_id), user_id=user.id, source="mattermost")
-        except ClassificationRequired as exc:
-            return jsonify({"ephemeral_text": str(exc)})
+        except ClassificationRequired:
+            return jsonify({"ephemeral_text": ClassificationRequired.user_message})
         text = f"Alert #{alert.id} resolved"
     elif action == "shelve":
         alert, _ = shelve_alert_group(

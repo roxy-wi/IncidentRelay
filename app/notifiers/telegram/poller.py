@@ -541,8 +541,10 @@ def handle_telegram_callback(channel, callback):
         elif action == "resolve":
             try:
                 alert = resolve_alert(alert_id, user_id=user.id, source="telegram")
-            except ClassificationRequired as exc:
-                answer_telegram_callback(channel, callback.id, str(exc), show_alert=True)
+            except ClassificationRequired:
+                answer_telegram_callback(
+                    channel, callback.id, ClassificationRequired.user_message, show_alert=True,
+                )
                 return
             event_type = "resolved"
             answer_text = f"Alert #{alert.id} resolved"

@@ -83,10 +83,10 @@ def _world(monkeypatch):
     return SimpleNamespace(group=group, assignee=assignee, channel=channel, alert=alert, bot=bot)
 
 
-def _press(world, chat, message_id, telegram_user_id=9191):
+def _press(world, chat, message_id, telegram_user_id=9191, *, action="ack"):
     callback = SimpleNamespace(
         id=f"cb-{message_id}",
-        data=build_telegram_action_data("ack", world.alert.id, world.channel.id),
+        data=build_telegram_action_data(action, world.alert.id, world.channel.id),
         from_user=SimpleNamespace(id=telegram_user_id),
         message=SimpleNamespace(chat=chat, message_id=message_id, reply_markup=None),
     )
@@ -95,6 +95,18 @@ def _press(world, chat, message_id, telegram_user_id=9191):
 
 def _channel_chat():
     return SimpleNamespace(id=CHANNEL_CHAT_ID, type="channel", username=None)
+
+
+def test_resolve_button_returns_classification_prompt(db, monkeypatch, classification_prompt):
+    world = _world(monkeypatch)
+    team = world.alert.team
+    team.classification_policy = "required_before_manual_close"
+    team.save()
+
+    _press(world, _channel_chat(), LATEST_POST_ID, action="resolve")
+
+    assert world.bot.answers == [classification_prompt]
+    assert not world.bot.edited_text
 
 
 def test_ack_on_the_latest_post_edits_it_once(db, monkeypatch):

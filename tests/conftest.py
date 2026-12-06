@@ -19,6 +19,7 @@ os.environ.setdefault("PYTHONPATH", str(ROOT_DIR))
 from app import create_app  # noqa: E402
 from app.db import init_database  # noqa: E402
 from app.login import create_access_token  # noqa: E402
+from app.services.alerts.review_policy import ClassificationRequired  # noqa: E402
 from tests.factories import create_user  # noqa: E402
 from app.modules.db.migrations import migrate  # noqa: E402
 from app.modules.db.models import (  # noqa: E402
@@ -316,6 +317,13 @@ def app(migrated_database):
 @pytest.fixture
 def client(app):
     return app.test_client()
+
+
+@pytest.fixture
+def classification_prompt(monkeypatch):
+    """Keep the public instruction distinct from the exception during response tests."""
+    monkeypatch.setattr(ClassificationRequired, "__str__", lambda self: "Internal classification diagnostic")
+    return "Classify the alert group in IncidentRelay before resolving it."
 
 
 @pytest.fixture

@@ -6,8 +6,10 @@ from app.modules.db.models import AlertGroupReview
 class ClassificationRequired(ValueError):
     """The operator must classify this group before resolving it."""
 
+    user_message = "Classify the alert group in IncidentRelay before resolving it."
+
     def __init__(self):
-        super().__init__("Classify the alert group in IncidentRelay before resolving it.")
+        super().__init__(self.user_message)
 
 
 def classification_policy(group):

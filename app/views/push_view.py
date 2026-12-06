@@ -90,8 +90,8 @@ def run_push_action():
 
     try:
         result = browser_push.execute_push_action(token=payload.get("token"), action=payload.get("action"))
-    except ClassificationRequired as exc:
-        return jsonify({"ok": False, "error": "classification_required", "message": str(exc)}), 409
+    except ClassificationRequired:
+        return make_error_response("classification_required", ClassificationRequired.user_message, 409, ok=False)
 
     status = 200 if result.get("ok") else 400
     return jsonify(result), status

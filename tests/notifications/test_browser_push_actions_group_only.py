@@ -159,7 +159,7 @@ def test_execute_push_action_resolves_group(db):
 
 
 
-def test_push_resolution_can_be_retried_after_required_classification(client):
+def test_push_resolution_can_be_retried_after_required_classification(client, classification_prompt):
     group, user = _group_with_user(status="acknowledged")
     team = group.team
     team.classification_policy = "required_before_manual_close"
@@ -170,6 +170,7 @@ def test_push_resolution_can_be_retried_after_required_classification(client):
     blocked = client.post("/api/push/actions", json=payload)
     assert blocked.status_code == 409
     assert blocked.json["error"] == "classification_required"
+    assert blocked.json["message"] == classification_prompt
     assert AlertGroup.get_by_id(group.id).status == "acknowledged"
     assert BrowserPushActionToken.get().used_at is None
 

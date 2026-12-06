@@ -406,8 +406,8 @@ def resolve_alert_view(alert_id):
         group = resolve_alert(
             alert_id, user_id=user_id, source="api", api_token_id=current_api_token_id(),
         )
-    except ClassificationRequired as exc:
-        return make_error_response("classification_required", str(exc), 409)
+    except ClassificationRequired:
+        return make_error_response("classification_required", ClassificationRequired.user_message, 409)
 
     return jsonify(
         serialize_alert_group(

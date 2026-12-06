@@ -115,7 +115,9 @@ def _process_slack_action(
         try:
             alert = resolve_alert(alert.id, user_id=user_id, source="slack")
         except ClassificationRequired as exc:
-            raise SlackActionError("classification_required", str(exc), status_code=409) from exc
+            raise SlackActionError(
+                "classification_required", ClassificationRequired.user_message, status_code=409,
+            ) from exc
     elif action == "shelve":
         alert, _ = shelve_alert_group(
             alert.id, user_id=user_id, duration_seconds=3600, source="slack"

@@ -90,3 +90,21 @@ def test_buttons_use_the_channel_key_and_survive_ordinary_edits(
     rotated = {**payload, "config": {**BOT_CONFIG, "callback_secret": "rotated-channel-key"}}
     assert client.put(path, headers=auth_headers, json=rotated).status_code == 200
     assert client.post("/api/integrations/mattermost/actions", json=callback).status_code == 403
+
+
+def test_resolve_button_returns_classification_prompt(client, admin_user, classification_prompt):
+    team = create_team(create_group())
+    team.classification_policy = "required_before_manual_close"
+    team.save()
+    alert = create_impact_alert_group(team=team, service=create_service(team))
+    channel = create_channel(team.group, team, channel_type="mattermost", config=BOT_CONFIG)
+    admin_user.mattermost_user_id = "test-responder"
+    admin_user.save()
+
+    button = next(b for b in MattermostNotifier()._actions(channel, alert) if b["name"] == "Resolve")
+    response = client.post("/api/integrations/mattermost/actions", json={
+        "context": button["integration"]["context"], "user_id": admin_user.mattermost_user_id,
+    })
+
+    assert response.status_code == 200
+    assert response.get_json() == {"ephemeral_text": classification_prompt}
