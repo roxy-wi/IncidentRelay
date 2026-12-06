@@ -642,8 +642,11 @@ def test_lifecycle_applies_runtime_mutation_and_attaches_execution(db):
 def test_lifecycle_runs_service_orchestration_for_legacy_service_match(db):
     group = create_group()
     team = create_team(group)
-    route = create_route(team, source="alertmanager")
+    default_service = create_service(team)
+    route = create_route(team, source="alertmanager", service=default_service)
     service = create_service(team, name="Lifecycle service", slug="lifecycle-service")
+    service.default_escalation_policy = create_escalation_policy(team)
+    service.save()
     ServiceMatchRule.create(
         team=team,
         route=route,
@@ -675,14 +678,52 @@ def test_lifecycle_runs_service_orchestration_for_legacy_service_match(db):
         "payload": {},
     }
 
-    result = upsert_alert(alert_data)
+    result = upsert_alert(alert_data.copy())
 
     assert result.alert.service_id == service.id
+    assert result.group.service_id == service.id
+    assert result.group.escalation_policy_id == service.default_escalation_policy_id
     assert result.alert.severity == "critical"
     execution = OrchestrationExecution.get(
         OrchestrationExecution.event_fingerprint == "runtime-service-lifecycle-1"
     )
     assert execution.alert_id == result.alert.id
+
+    unmatched = upsert_alert({
+        **alert_data, "external_id": "unmatched", "dedup_key": "unmatched",
+        "labels": {},
+    })
+    assert unmatched.alert.service_id == default_service.id
+    assert unmatched.alert.severity == "warning"
+
+
+@pytest.mark.parametrize("explicit_service", [False, True])
+def test_orchestrated_route_uses_final_labels_unless_a_service_is_selected(db, explicit_service):
+    group = create_group()
+    team = create_team(group)
+    route = create_route(team, service=create_service(team))
+    radar = create_service(team, name="Radar")
+    override = create_service(team)
+    ServiceMatchRule.create(
+        team=team, service=radar, name="Radar alerts", matchers={"service": "Radar", "status": "firing"},
+    )
+    actions = [
+        {"type": "set_route", "route_id": route.id},
+        {"type": "set_label", "name": "service", "value": "Radar"},
+        {"type": "set_event_action", "value": "trigger"},
+    ]
+    if explicit_service:
+        actions.append({"type": "set_service", "service_id": override.id})
+    orchestration = _publish(group, _always(actions))
+    event = {
+        "source": route.source, "orchestration_group_id": group.id,
+        "external_id": "rerouted", "dedup_key": "rerouted", "title": "Rerouted alert",
+        "status": "resolved", "severity": "warning", "labels": {}, "payload": {},
+    }
+    expected = override if explicit_service else radar
+    preview = simulate_event(orchestration.id, event, version_id=orchestration.active_version_id)
+    assert preview["selected"]["service"]["id"] == expected.id
+    assert upsert_alert(event).alert.service_id == expected.id
 
 
 def test_lifecycle_uses_orchestration_grouping_window(db, monkeypatch):

@@ -27,6 +27,7 @@ from app.services.orchestration.cache import published_definition_cache
 from app.services.orchestration.engine import execute_rule_tree
 from app.services.orchestration.fields import build_context
 from app.services.orchestration.safety import safe_trace_value
+from app.services.routing.service_resolution import resolve_alert_service
 from app.services.alerts.event_history import ALERT_EVENT_HISTORY_LEVELS
 
 logger = logging.getLogger("oncall.orchestration.runtime")
@@ -246,12 +247,20 @@ def _initial_entities(alert_data, group_id):
             group_id=group_id,
         )
     )
-    service = (
-        _load_service(alert_data.get("service_id"), group_id=group_id)
-        if alert_data.get("service_id")
-        else (route.service if route and getattr(route, "service_id", None) else None)
-    )
+    # Only an explicit service can bypass the lifecycle's match rules.
+    service = _load_service(alert_data.get("service_id"), group_id=group_id)
     return route, team, service
+
+
+def _service_for_context(route, service, alert_data, event=None):
+    """Preview route matching without pinning a service before global rules finish."""
+    if service is not None or route is None:
+        return service
+    if event is not None:
+        alert_data = {**alert_data, **_event_updates(event)}
+    matched = resolve_alert_service(route, alert_data)
+    # The final intake authorization checks ownership again before writing.
+    return matched if matched and matched.team_id == route.team_id else None
 
 
 def _build_runtime_context(alert_data, *, route=None, team=None, service=None):
@@ -266,7 +275,7 @@ def _build_runtime_context(alert_data, *, route=None, team=None, service=None):
         raw=copy.deepcopy(alert_data.get("raw") or alert_data.get("payload") or {}),
         route=_entity_context(route),
         team=_entity_context(team),
-        service=_entity_context(service),
+        service=_entity_context(_service_for_context(route, service, alert_data)),
         integration={
             "name": alert_data.get("source"),
             "source": alert_data.get("source"),
@@ -511,12 +520,8 @@ def _resolve_selected_entities(
             team = service.team
             if route and route.team_id != team.id:
                 route = None
-    elif fallback_service is not None:
-        service = fallback_service
-    elif route and getattr(route, "service_id", None):
-        service = route.service
     else:
-        service = None
+        service = fallback_service
 
     if route and team and route.team_id != team.id:
         raise RuntimeOrchestrationError("selected route and team do not match")
@@ -644,7 +649,10 @@ def _evaluate_orchestrations(
         )
         context = candidate_context
         route, team, service = route_candidate, team_candidate, service_candidate
-        _refresh_entity_context(context, route=route, team=team, service=service)
+        _refresh_entity_context(
+            context, route=route, team=team,
+            service=_service_for_context(route, service, alert_data, context["event"]),
+        )
         runtime.route = route
         runtime.team = team
         runtime.service = service
@@ -712,6 +720,15 @@ _MUTABLE_EVENT_FIELDS = {
 }
 
 
+def _event_updates(event):
+    updates = {key: event[key] for key in _MUTABLE_EVENT_FIELDS if key in event}
+    if event.get("event_action") == "resolve":
+        updates["status"] = "resolved"
+    elif event.get("event_action") == "trigger":
+        updates["status"] = "firing"
+    return updates
+
+
 def _apply_runtime_to_alert_data(
     runtime: RuntimeResult,
     alert_data: Dict[str, Any],
@@ -720,15 +737,7 @@ def _apply_runtime_to_alert_data(
         return
 
     event = (runtime._context or {}).get("event") or {}
-    for key in _MUTABLE_EVENT_FIELDS:
-        if key in event:
-            alert_data[key] = copy.deepcopy(event[key])
-
-    if event.get("event_action") == "resolve":
-        alert_data["status"] = "resolved"
-    elif event.get("event_action") == "trigger":
-        alert_data["status"] = "firing"
-
+    alert_data.update(copy.deepcopy(_event_updates(event)))
     if runtime.route is not None:
         alert_data["forced_route_id"] = runtime.route.id
         alert_data["forced_team_id"] = runtime.route.team_id

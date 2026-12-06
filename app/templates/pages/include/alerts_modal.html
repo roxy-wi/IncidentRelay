@@ -51,6 +51,7 @@
         id="alert-details-tabs"
         class="page-tabs alert-details-tabs"
         role="tablist"
+        {% if initial_alert_id %}inert aria-busy="true"{% endif %}
         aria-label="{{ _('alert_details.tabs.aria') }}"
       >
         <button

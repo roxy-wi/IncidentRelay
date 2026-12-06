@@ -309,6 +309,7 @@ def serialize_service_match_rule(rule, current_user=None):
             "enabled": matcher_preset.enabled,
         } if matcher_preset else None,
         "matchers": rule.matchers or {},
+        "match_all": not rule.matcher_preset_id and not rule.matchers,
         "enabled": rule.enabled,
 
         "created_at": serialize_utc_datetime(rule.created_at),

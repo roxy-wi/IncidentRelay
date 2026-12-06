@@ -333,7 +333,7 @@ SERVICE_SCHEMA = {
 
 SERVICE_MATCH_RULE_SCHEMA = {
     "type": "object",
-    "required": ["team_id", "service_id", "name", "matchers"],
+    "required": ["team_id", "service_id", "name"],
     "additionalProperties": False,
     "properties": {
         "id": {"type": "integer", "readOnly": True},
@@ -363,6 +363,12 @@ SERVICE_MATCH_RULE_SCHEMA = {
             "type": "string",
             "nullable": True,
             "maxLength": DESCRIPTION_MAX_LENGTH,
+        },
+        "matcher_preset_id": {"type": "integer", "minimum": 1, "nullable": True},
+        "match_all": {
+            "type": "boolean",
+            "default": False,
+            "description": "Match every alert in scope. Requires empty matchers and no matcher preset.",
         },
         "matchers": {
             "type": "object",

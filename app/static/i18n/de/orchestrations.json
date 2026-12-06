@@ -101,6 +101,7 @@
   "orchestrations.executions.applied": "Angewendet",
   "orchestrations.executions.not_applied": "Nicht angewendet",
   "orchestrations.executions.candidate_actual": "Kandidat → tatsächliches Ergebnis",
+  "orchestrations.executions.diff_unavailable": "Für den Vergleich fehlen die Eingabe- oder Ausgabedaten.",
   "orchestrations.webhooks.title": "Webhook-Aktionen",
   "orchestrations.webhooks.help": "Reusable encrypted outbound actions executed asynchronously.",
   "orchestrations.webhooks.name": "Name",

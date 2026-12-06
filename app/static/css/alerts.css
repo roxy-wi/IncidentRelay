@@ -631,3 +631,17 @@ body.md-theme #alert-details-modal .alert-details-action-buttons {
 .alert-event-child-link {
     margin-top: 0.5rem;
 }
+
+#alert-details-tabs[inert] {
+    opacity: 0.55;
+}
+
+.alert-explain-execution {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding-block: 8px;
+    overflow-wrap: anywhere;
+}

@@ -101,6 +101,7 @@
   "orchestrations.executions.applied": "Применено",
   "orchestrations.executions.not_applied": "Не применено",
   "orchestrations.executions.candidate_actual": "Кандидат → фактическая обработка",
+  "orchestrations.executions.diff_unavailable": "Для сравнения не хватает входных или выходных данных.",
   "orchestrations.webhooks.title": "Webhook-действия",
   "orchestrations.webhooks.help": "Переиспользуемые зашифрованные исходящие действия, выполняемые асинхронно.",
   "orchestrations.webhooks.name": "Название",

@@ -31,6 +31,7 @@ from app.services.orchestration.runtime import (
     _build_runtime_context,
     _initial_entities,
     _resolve_selected_entities,
+    _service_for_context,
     execute_catalog_rules,
 )
 from app.services.orchestration.safety import (
@@ -312,7 +313,7 @@ def _selected_summary(
     return {
         "route": _entity_summary(route),
         "team": _entity_summary(team),
-        "service": _entity_summary(service),
+        "service": _entity_summary(_service_for_context(route, service, event, context["event"])),
         "escalation_policy": _entity_summary(escalation),
         "priority_policy": _entity_summary(priority),
         "notification_policy": _entity_summary(notification),

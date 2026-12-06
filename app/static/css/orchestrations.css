@@ -124,6 +124,8 @@ body.md-theme #orchestration-webhook-modal .app-modal-dialog-wide,
 .orchestration-simulation-detail-label { color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .orchestration-simulation-step { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 6px; align-items: start; margin-left: calc(var(--orchestration-condition-depth, 0) * 12px); color: var(--md-text-soft); font-size: 13px; }
 .orchestration-simulation-step-icon { font-weight: 800; text-align: center; }
+.orchestration-simulation-rule-header strong,
+.orchestration-simulation-step > span { overflow-wrap: anywhere; }
 .orchestration-simulation-step.is-success .orchestration-simulation-step-icon { color: var(--md-success); }
 .orchestration-simulation-step.is-failed .orchestration-simulation-step-icon { color: var(--md-warning); }
 .orchestration-simulation-diff-table { table-layout: fixed; }

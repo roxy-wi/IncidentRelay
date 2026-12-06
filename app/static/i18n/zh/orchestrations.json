@@ -101,6 +101,7 @@
   "orchestrations.executions.applied": "已应用",
   "orchestrations.executions.not_applied": "未应用",
   "orchestrations.executions.candidate_actual": "候选结果 → 实际处理结果",
+  "orchestrations.executions.diff_unavailable": "缺少用于比较的输入或输出数据。",
   "orchestrations.webhooks.title": "Webhook 操作",
   "orchestrations.webhooks.help": "可复用的加密出站操作，将以异步方式执行。",
   "orchestrations.webhooks.name": "名称",

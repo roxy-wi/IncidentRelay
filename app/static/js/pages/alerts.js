@@ -1390,6 +1390,7 @@ function setAlertDetailsTab(tabName) {
     currentDetailsActiveTab = tabName;
 
     const modal = alertDetailsModal();
+    modal.find("#alert-details-tabs").removeAttr("inert aria-busy");
 
     modal.find("[data-alert-details-tab]").each(function () {
         const button = $(this);
@@ -1516,6 +1517,65 @@ function renderAlertExplainSummary(trace) {
     }
 }
 
+function renderAlertExplainOrchestration(item, runtime, shownExecutions) {
+    const records = new Map(asArray(runtime.executions).map(run => [run.execution_id, run]));
+    const runs = asArray(runtime.steps).map(step => {
+        const record = records.get(step.execution_id);
+        records.delete(step.execution_id);
+        return {...step, ...record};
+    });
+    if (Array.isArray(runtime.steps) && !runs.length && !records.size) {
+        item.append($("<div>").addClass("help-text").text(i18n.t("orchestrations.simulator.no_rules")));
+        return;
+    }
+    // Older traces may contain just the summaries. Service-phase snapshots
+    // may repeat executions already included in the global phase.
+    for (const run of [...runs, ...records.values()]) {
+        const trace = run.trace;
+        const rules = trace?.result?.rules;
+        const evaluated = orchestrationSimulationFlattenRules(rules);
+        const hasRules = evaluated.length > 0;
+        if (run.execution_id != null) {
+            if (shownExecutions.has(run.execution_id) && (!hasRules || shownExecutions.get(run.execution_id))) continue;
+            shownExecutions.set(run.execution_id, hasRules);
+        }
+
+        const title = i18n.t("alert_details.explain.orchestration_run") +
+            (run.orchestration_id == null ? "" : " #" + run.orchestration_id);
+        const card = $("<div>").addClass("alert-explain-execution");
+        const summary = $("<div>").append($("<strong>").text(title));
+        const facts = [];
+        if (run.scope) facts.push(i18n.t("orchestrations.scope." + run.scope, {}, run.scope));
+        const mode = run.mode || trace?.mode;
+        if (mode) facts.push(i18n.t("orchestrations.mode." + mode, {}, mode));
+        const applied = run.applied ?? trace?.applied;
+        if (typeof applied === "boolean") {
+            facts.push(i18n.t(applied ? "orchestrations.executions.applied" : "orchestrations.executions.not_applied"));
+        }
+        summary.append($("<div>").addClass("row-subtitle").text(facts.join(" · ")));
+        const count = run.matched_rule_count ?? trace?.result?.matched_rule_count;
+        if (Number.isInteger(count)) {
+            const names = evaluated.filter(entry => entry.rule.matched === true && entry.rule.name)
+                .slice(0, 3).map(entry => entry.rule.name);
+            const preview = names.length ? " · " + names.join(", ") + (count > names.length ? "…" : "") : "";
+            summary.append($("<div>").text(i18n.t("orchestrations.executions.matches") + ": " + count + preview));
+        }
+        const reason = trace?.rejected_reason || trace?.error || run.error;
+        if (reason) summary.append($("<div>").text(reason));
+        card.append(summary);
+        if (hasRules) {
+            card.append($("<button>").attr({type: "button", "aria-haspopup": "dialog"})
+                .addClass("btn btn-compact").text(i18n.t("alert_details.explain.inspect_rules"))
+                .on("click", function () { openOrchestrationExecutionTrace(run, "rules", this); }));
+        } else {
+            const hint = Array.isArray(rules) && !rules.length
+                ? "orchestrations.simulator.no_rules" : "alert_details.explain.rules_unavailable";
+            summary.append($("<div>").addClass("help-text").text(i18n.t(hint)));
+        }
+        item.append(card);
+    }
+}
+
 function renderAlertExplainSteps(steps) {
     const modal = alertDetailsModal();
     const target = modal.find("#alert-explain-steps");
@@ -1528,6 +1588,7 @@ function renderAlertExplainSteps(steps) {
         return;
     }
 
+    const shownExecutions = new Map();
     steps.forEach(function (step) {
         const item = $("<div>").addClass("event-item");
         const header = $("<div>")
@@ -1581,16 +1642,14 @@ function renderAlertExplainSteps(steps) {
         }
 
         if (step.data && Object.keys(step.data).length) {
-            item.append(
-                $("<details>")
-                    .addClass("alert-explain-step-data")
-                    .append($("<summary>").text(i18n.t("alert_details.explain.data")))
-                    .append(
-                        $("<pre>")
-                            .addClass("details-code")
-                            .text(JSON.stringify(step.data, null, 2))
-                    )
-            );
+            const runtime = step.stage === "orchestration" && step.data.orchestration;
+            if (runtime) renderAlertExplainOrchestration(item, runtime, shownExecutions);
+            const details = $("<details>").addClass("alert-explain-step-data")
+                .append($("<summary>").text(i18n.t(runtime ? "orchestrations.simulator.raw_json" : "alert_details.explain.data")));
+            details.one("toggle", function () {
+                details.append($("<pre>").addClass("details-code").text(JSON.stringify(step.data, null, 2)));
+            });
+            item.append(details);
         }
 
         target.append(item);

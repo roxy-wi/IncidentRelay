@@ -1260,6 +1260,7 @@ function orchestrationSimulationDispositionKind(disposition) {
 function orchestrationSimulationFlattenRules(rules, depth, output) {
     const target = output || [];
     asArray(rules).forEach(function (rule) {
+        if (!rule || typeof rule !== "object") return;
         target.push({rule: rule, depth: depth || 0});
         orchestrationSimulationFlattenRules(rule.children, (depth || 0) + 1, target);
     });
@@ -1493,7 +1494,7 @@ function renderOrchestrationSimulationRules(result, targetSelector) {
             card.append(conditions);
         }
 
-        const actions = asArray(rule.actions);
+        const actions = asArray(rule.actions).filter(action => action && typeof action === "object");
         if (actions.length) {
             const actionList = $("<div>").addClass("orchestration-simulation-rule-details").append(
                 $("<div>").addClass("orchestration-simulation-detail-label").text(i18n.t("orchestrations.simulator.actions"))
@@ -1504,7 +1505,9 @@ function renderOrchestrationSimulationRules(result, targetSelector) {
                         .addClass("orchestration-simulation-step " + (action.success ? "is-success" : "is-failed"))
                         .append(
                             $("<span>").addClass("orchestration-simulation-step-icon").attr("aria-hidden", "true").text(action.success ? "✓" : "×"),
-                            $("<span>").text(orchestrationSimulationActionText(action))
+                            $("<span>").text(action.success === false && action.reason
+                                ? action.type + " · " + action.reason
+                                : orchestrationSimulationActionText(action))
                         )
                 );
             });
@@ -1557,7 +1560,9 @@ function renderOrchestrationSimulationChanges(result, targetSelector, options) {
     target.append(
         $("<section>").addClass("orchestration-simulation-section").append(
             $("<h3>").text(i18n.t("orchestrations.simulator.input_output_changes")),
-            orchestrationSimulationDiffTable(result.input_output_diff || {})
+            result.input_output_diff === null
+                ? $("<div>").addClass("help-text").text(i18n.t("orchestrations.executions.diff_unavailable"))
+                : orchestrationSimulationDiffTable(result.input_output_diff || {})
         )
     );
 
@@ -1613,31 +1618,11 @@ function loadOrchestrationExecutions() {
     });
 }
 
-function orchestrationExecutionTraceNotes(trace) {
-    const result = trace && trace.result && trace.result.context && trace.result.context.result;
-    return Array.isArray(result && result.notes) ? result.notes : [];
-}
-
-function viewOrchestrationExecution(id) {
+function viewOrchestrationExecution(id, opener) {
     const row = orchestrationExecutions.find(function (item) { return Number(item.id) === Number(id); });
-    if (!row) {
-        return;
+    if (row) {
+        openOrchestrationExecutionTrace(row, "summary", opener);
     }
-
-    const trace = row.trace || row.trace_json || row;
-    const notes = orchestrationExecutionTraceNotes(trace);
-    const notesList = $("#orchestration-execution-notes-list").empty();
-
-    notes.forEach(function (note) {
-        notesList.append($("<li>").text(String(note)));
-    });
-    $("#orchestration-execution-notes").toggleClass("is-hidden", notes.length === 0);
-
-    $("#orchestration-execution-modal-subtitle").text("#" + row.id);
-    $("#orchestration-execution-trace").text(orchestrationJson(trace));
-    renderOrchestrationExecutionTraceDetails(row, trace);
-    openAppModal("#orchestration-execution-modal");
-    $("#orchestration-execution-modal-close").trigger("focus");
 }
 
 function loadOrchestrationWebhooks() {
@@ -1822,7 +1807,7 @@ $(document).on("click", "#reload-orchestration-versions", loadOrchestrationVersi
 $(document).on("click", "[data-version-view]", function () { viewOrchestrationVersion($(this).attr("data-version-view")); });
 $(document).on("click", "[data-version-rollback]", function () { rollbackOrchestrationVersion($(this).attr("data-version-rollback")); });
 $(document).on("click", "#reload-orchestration-executions", loadOrchestrationExecutions);
-$(document).on("click", "[data-execution-view]", function () { viewOrchestrationExecution($(this).attr("data-execution-view")); });
+$(document).on("click", "[data-execution-view]", function () { viewOrchestrationExecution($(this).attr("data-execution-view"), this); });
 $(document).on("click", "#orchestration-add-webhook", function () { openOrchestrationWebhookEditor(null); });
 $(document).on("click", "[data-webhook-edit]", function () { openOrchestrationWebhookEditor($(this).attr("data-webhook-edit")); });
 $(document).on("click", "[data-webhook-delete]", function () { deleteOrchestrationWebhook($(this).attr("data-webhook-delete")); });

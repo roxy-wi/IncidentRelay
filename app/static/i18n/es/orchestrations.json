@@ -101,6 +101,7 @@
   "orchestrations.executions.applied": "Aplicado",
   "orchestrations.executions.not_applied": "No aplicado",
   "orchestrations.executions.candidate_actual": "Candidato → resultado real",
+  "orchestrations.executions.diff_unavailable": "Faltan los datos de entrada o de salida para la comparación.",
   "orchestrations.webhooks.title": "Acciones webhook",
   "orchestrations.webhooks.help": "Acciones salientes reutilizables y cifradas ejecutadas de forma asíncrona.",
   "orchestrations.webhooks.name": "Nombre",

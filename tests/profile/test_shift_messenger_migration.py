@@ -27,13 +27,13 @@ def test_shift_preferences_migrate_and_roll_back_without_losing_user_choices(db)
     param = db.param
     with db.atomic() as tx:
         db.execute_sql(f'ALTER TABLE "user" ADD COLUMN {legacy} BOOLEAN NOT NULL DEFAULT TRUE')
-        for user, (methods, enabled, _) in zip(users, cases):
+        for user, (methods, enabled, _) in zip(users, cases, strict=True):
             db.execute_sql(f'UPDATE "user" SET shift_messengers = {param}, {legacy} = {param} WHERE id = {param}',
                            (json.dumps(methods) if methods is not None else None, enabled, user.id))
 
         migration.upgrade()
         assert not column_exists(db, "user", legacy)
-        for user, (_, _, wanted) in zip(users, cases):
+        for user, (_, _, wanted) in zip(users, cases, strict=True):
             assert User.get_by_id(user.id).shift_messengers == wanted
         assert UserGroup.select().where(UserGroup.id.in_(memberships)).count() == len(users)
 
@@ -43,7 +43,7 @@ def test_shift_preferences_migrate_and_roll_back_without_losing_user_choices(db)
         assert User.get_by_id(users[0].id).shift_messengers == ["slack"]
         migration.downgrade()
         migration.downgrade()
-        for user, wanted in zip(users, [["slack"]] + [case[2] for case in cases[1:]]):
+        for user, wanted in zip(users, [["slack"]] + [case[2] for case in cases[1:]], strict=True):
             methods, enabled = db.execute_sql(
                 f'SELECT shift_messengers, {legacy} FROM "user" WHERE id = {param}', (user.id,)
             ).fetchone()

@@ -63,6 +63,10 @@ async function main() {
             } else if (object === "channel") {
                 await page.locator("#channel-type").selectOption("webhook");
                 await page.locator("#cfg-webhook-url").fill("https://hooks.example.com/incidentrelay");
+            } else if (object === "priority-policy") {
+                await page.locator("#priority-policy-source-priority-mode").selectOption("prefer");
+                await page.locator("#priority-policy-fallback-mode").selectOption("fixed_priority");
+                await page.locator("#priority-policy-fallback-priority").selectOption({index: 1});
             } else if (object === "silence") {
                 await page.locator("#silence-starts-at").fill("2098-01-01T09:00");
                 await page.locator("#silence-ends-at").fill("2098-01-01T10:00");
@@ -75,6 +79,15 @@ async function main() {
             assert.equal(response.status(), 201, object + ": " + await response.text());
             assert.equal((await response.json()).team_id, fixture.teamId);
             await modal.waitFor({state: "hidden"});
+
+            if (object === "priority-policy") {
+                const policy = await response.json();
+                await page.goto(`/${route}?team=${fixture.teamId}`);
+                const row = page.locator("#priority-policies-table tr").filter({hasText: policy.name});
+                await row.getByRole("cell", {name: "Prefer source priority", exact: true}).waitFor();
+                const priority = policy.fallback_priority;
+                await row.getByRole("cell", {name: `${priority.name} (${priority.slug})`, exact: true}).waitFor();
+            }
 
             const forbidden = await context.request.post(`/api/${route}`, {
                 data: {...response.request().postDataJSON(), team_id: fixture.readOnlyTeamId},
