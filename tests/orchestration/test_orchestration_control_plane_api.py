@@ -164,6 +164,28 @@ def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers
     assert missing.status_code == 404
 
 
+@pytest.mark.parametrize("group_state", ["inactive", "missing"])
+def test_admin_cannot_create_orchestration_for_unavailable_group(client, admin_headers, group_state):
+    group = create_group(slug="stale-group")
+    group_id = group.id
+    if group_state == "inactive":
+        group.active = False
+        group.save()
+    else:
+        group.delete_instance()
+
+    response = client.post(
+        "/api/event-orchestrations",
+        headers=admin_headers,
+        json={"group_id": group_id, "name": "Production routing"},
+    )
+
+    assert response.status_code == 404
+    assert response.json["error"] == "group_unavailable"
+    assert not EventOrchestration.select().exists()
+    assert not EventOrchestrationVersion.select().exists()
+
+
 def test_editor_can_update_orchestration_scope_and_service(client, db):
     group = create_group(slug="editable-orchestration")
     team = create_team(group)

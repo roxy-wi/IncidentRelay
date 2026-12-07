@@ -22,14 +22,11 @@ const groupRole = extractFunction(
     "app/static/js/core/rbac_roles.js", "getCurrentUserGroupRole", "canEditGroup"
 );
 
-function scope(user, selectedGroupId = "") {
+function scope(user, explicitGroupId = null) {
     const context = {
         currentUser: user,
+        orchestrationExplicitGroupId: explicitGroupId,
         asArray: value => Array.isArray(value) ? value : [],
-        $: selector => {
-            assert.equal(selector, "#orchestration-group");
-            return {val: () => selectedGroupId};
-        },
     };
     vm.createContext(context);
     vm.runInContext(groupSelection + "\n" + groupRole, context);
@@ -49,10 +46,22 @@ const multi = {...user, is_admin: true, groups: [
 ]};
 assert.equal(scope(multi).orchestrationGroupId(), null);
 assert.equal(scope({...multi, groups: [...multi.groups].reverse()}).orchestrationGroupId(), null);
-assert.equal(scope({...multi, active_group_id: 1}, "2").orchestrationGroupId(), 2);
+assert.equal(scope({...multi, active_group_id: 1}, 2).orchestrationGroupId(), 2);
 assert.equal(scope({...multi, active_group_id: 1}).orchestrationGroupId(), 1);
-assert.equal(scope(multi, "99").orchestrationGroupId(), null);
+assert.equal(scope(multi, 99).orchestrationGroupId(), null);
 assert.equal(scope({...user, groups: []}).orchestrationGroupId(), null);
+
+// Returning to the page follows a changed profile default until the operator chooses a group.
+const returning = scope({...multi, active_group_id: 1});
+assert.equal(returning.orchestrationGroupId(), 1);
+returning.currentUser.active_group_id = 2;
+assert.equal(returning.orchestrationGroupId(), 2);
+returning.orchestrationExplicitGroupId = 1;
+assert.equal(returning.orchestrationGroupId(), 1);
+returning.currentUser.groups = [membership];
+assert.equal(returning.orchestrationGroupId(), 2);
+returning.currentUser.groups = multi.groups;
+assert.equal(returning.orchestrationGroupId(), 2);
 
 // Prevent false-positive permissions if a membership id equals another group id.
 const second = {id: 7, group_id: 6, role: "viewer", active: true};
@@ -68,5 +77,28 @@ assert.equal(
     ]}).orchestrationGroupId(),
     9
 );
+
+const loadWebhooks = extractFunction(
+    "app/static/js/pages/orchestrations.js", "loadOrchestrationWebhooks", "openOrchestrationWebhookEditor"
+);
+const original = {id: 10, group_id: 2};
+for (const current of [{id: 11, group_id: 3}, {id: 11, group_id: 2}, {id: 10, group_id: 3}, null]) {
+    let respond;
+    const currentActions = [{id: 42}];
+    const context = {
+        orchestrationCurrent: original,
+        orchestrationCatalogCache: {webhook_actions: currentActions},
+        apiGet: (url, callback) => {
+            assert.equal(url, "/api/orchestration-webhook-actions?group_id=2");
+            respond = callback;
+        },
+        asArray: value => value,
+        $: () => assert.fail("A stale webhook response must not touch the table"),
+    };
+    vm.runInNewContext(loadWebhooks + "\nloadOrchestrationWebhooks();", context);
+    context.orchestrationCurrent = current;
+    respond({items: [{id: 99}]});
+    assert.equal(context.orchestrationCatalogCache.webhook_actions, currentActions);
+}
 
 console.log("Orchestration group ID and group role identity regression passed");

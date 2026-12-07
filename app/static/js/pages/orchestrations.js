@@ -1,5 +1,6 @@
 let orchestrationItems = [];
 let orchestrationCurrent = null;
+let orchestrationExplicitGroupId = null;
 let orchestrationCatalogCache = null;
 let orchestrationDefinition = {schema_version: 1, rules: []};
 let orchestrationRuleBuffer = null;
@@ -31,13 +32,17 @@ const ORCHESTRATION_ACTION_TYPES = [
 
 function orchestrationGroupId() {
     const groups = asArray(currentUser && currentUser.groups);
+    const isAvailable = id => Number.isSafeInteger(id) && id > 0 &&
+        groups.some(group => Number(group.group_id) === id);
+    if (isAvailable(orchestrationExplicitGroupId)) {
+        return orchestrationExplicitGroupId;
+    }
+    orchestrationExplicitGroupId = null;
     const candidates = [
-        $("#orchestration-group").val(),
         currentUser && currentUser.active_group_id,
         groups.length === 1 && groups[0].group_id
     ];
-    return candidates.map(Number).find(id => Number.isSafeInteger(id) && id > 0 &&
-        groups.some(group => Number(group.group_id) === id)) || null;
+    return candidates.map(Number).find(isAvailable) || null;
 }
 
 function orchestrationClone(value) {
@@ -1648,8 +1653,13 @@ function viewOrchestrationExecution(id) {
 
 function loadOrchestrationWebhooks() {
     if (!orchestrationCurrent) { return; }
+    const orchestrationId = orchestrationCurrent.id;
     const groupId = orchestrationCurrent.group_id;
     apiGet("/api/orchestration-webhook-actions?group_id=" + groupId, function (response) {
+        if (!orchestrationCurrent || orchestrationCurrent.id !== orchestrationId ||
+            orchestrationCurrent.group_id !== groupId) {
+            return;
+        }
         if (orchestrationCatalogCache) { orchestrationCatalogCache.webhook_actions = asArray(response.items); }
         const tbody = $("#orchestration-webhook-table").empty();
         asArray(response.items).forEach(function (action) {
@@ -1736,7 +1746,10 @@ function deleteCurrentOrchestration() {
 }
 
 $(document).on("click", "#reload-orchestrations", loadOrchestrations);
-$(document).on("change", "#orchestration-group", loadOrchestrations);
+$(document).on("change", "#orchestration-group", function () {
+    orchestrationExplicitGroupId = Number(this.value);
+    loadOrchestrations();
+});
 $(document).on("input change", "#orchestration-search, #orchestration-mode-filter, #orchestration-scope-filter", renderOrchestrationTable);
 $(document).on("click", "#create-orchestration", openOrchestrationCreateModal);
 $(document).on("change", "#orchestration-create-scope", setOrchestrationEditorScopeVisibility);
