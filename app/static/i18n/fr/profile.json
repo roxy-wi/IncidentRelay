@@ -233,5 +233,10 @@
   "profile.oncall.no_next_backup": "Aucun relais d’escalade à venir dans la fenêtre sélectionnée.",
   "profile.push.device_placeholder": "Mon ordinateur portable, mon téléphone professionnel...",
   "profile.fields.color": "Couleur du profil",
-  "profile.fields.color_help": "Utilisée pour votre avatar et vos périodes d’astreinte dans IncidentRelay."
+  "profile.fields.color_help": "Utilisée pour votre avatar et vos périodes d’astreinte dans IncidentRelay.",
+  "profile.max.verified": "Compte vérifié",
+  "profile.max.unverified": "Notifications uniquement. Associez votre compte pour activer ChatOps.",
+  "profile.max.link": "Lier MAX",
+  "profile.max.unlink": "Délier MAX",
+  "profile.max.help": "Générez un code et envoyez la commande en privé au bot MAX sous 10 minutes. Actualisez ensuite cette page."
 }

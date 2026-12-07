@@ -1,4 +1,8 @@
 {
+  "users.max.check": "Actualiser le statut de liaison",
+  "users.max.help": "Pour un utilisateur enregistré, générez une commande et demandez-lui de l'envoyer en privé au bot MAX sous 10 minutes. Vérifiez ensuite l'ID enregistré.",
+  "users.max.linked": "ID utilisateur MAX enregistré : {id}",
+  "users.max.not_linked": "Aucun ID utilisateur MAX enregistré.",
   "users.summary.users": "Utilisateurs",
   "users.summary.users_hint": "Utilisateurs enregistrés",
   "users.summary.active": "Actifs",

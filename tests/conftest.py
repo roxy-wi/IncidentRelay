@@ -59,6 +59,9 @@ from app.modules.db.models import (  # noqa: E402
     Group,
     NotificationChannel,
     NotificationTemplate,
+    MaxBotCursor,
+    MaxBotUpdate,
+    MaxCommentDelivery,
     Role,
     Rotation,
     RotationMember,
@@ -140,6 +143,9 @@ from app.modules.db.models import (  # noqa: E402
 
 CLEANUP_MODELS = [
     IncidentMerge,
+    MaxCommentDelivery,
+    MaxBotUpdate,
+    MaxBotCursor,
     DirectorySyncCurrent,
     DirectorySyncShift,
     DirectorySyncBinding,

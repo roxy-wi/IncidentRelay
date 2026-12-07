@@ -110,7 +110,6 @@ GROUP_USER_CREATE_SCHEMA = {
         "telegram_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "example": "123456789"},
         "slack_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "example": "U012ABCDEF"},
         "mattermost_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "example": "9x8y7z6abc"},
-        "max_user_id": MAX_USER_ID_SCHEMA,
         "password": {"type": "string", "minLength": 8, "maxLength": 256, "writeOnly": True, "example": "strong-password"},
         "group_role": {
             "type": "string",

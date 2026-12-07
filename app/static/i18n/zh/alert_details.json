@@ -410,5 +410,6 @@
   "alert_details.explain.reopen_disabled": "已禁用",
   "alert_details.explain.reopen_not_eligible": "此事件不符合重新打开条件",
   "alert_details.explain.reopen_not_found": "时间窗口内没有匹配的已恢复告警组",
-  "alert_details.recovery.technical_resolved_pending": "告警已在技术上恢复；恢复通知将在 {time} 前保持待发送状态"
+  "alert_details.recovery.technical_resolved_pending": "告警已在技术上恢复；恢复通知将在 {time} 前保持待发送状态",
+  "alert_details.comments.max_unknown_author": "MAX — 未公开作者；显示的账户为系统作者"
 }

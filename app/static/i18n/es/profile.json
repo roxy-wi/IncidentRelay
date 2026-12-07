@@ -233,5 +233,10 @@
   "profile.oncall.no_next_backup": "No hay próximos turnos de respaldo de escalado en la ventana seleccionada.",
   "profile.push.device_placeholder": "Mi portátil, teléfono de trabajo...",
   "profile.fields.color": "Color de usuario",
-  "profile.fields.color_help": "Se usa en tu avatar y tus turnos de guardia en IncidentRelay."
+  "profile.fields.color_help": "Se usa en tu avatar y tus turnos de guardia en IncidentRelay.",
+  "profile.max.verified": "Cuenta verificada",
+  "profile.max.unverified": "Solo notificaciones. Vincula tu cuenta para activar ChatOps.",
+  "profile.max.link": "Vincular MAX",
+  "profile.max.unlink": "Desvincular MAX",
+  "profile.max.help": "Genere un código y envíe el comando en privado al bot de MAX en 10 minutos. Después actualice esta página."
 }

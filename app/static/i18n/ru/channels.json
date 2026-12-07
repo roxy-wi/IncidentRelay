@@ -194,5 +194,10 @@
   "channels.email.test_help": "Кнопка Test отправляет письмо на email вашего профиля, а не на резервный или фиксированный адрес.",
   "channels.email.template_custom": "Свой HTML-шаблон",
   "channels.email.template_default": "Стандартный HTML-шаблон",
-  "channels.validation.recipient_email_required": "Укажите email-адрес для резервного или фиксированного получателя."
+  "channels.validation.recipient_email_required": "Укажите email-адрес для резервного или фиксированного получателя.",
+  "channels.max.comments": "Синхронизировать комментарии канала",
+  "channels.max.comments_help": "Только каналы MAX. Новые комментарии алерта отправляются под постом; ответы привязанных пользователей с правом реагирования загружаются в алерт. Включите комментарии в MAX и подпишитесь на comment_created.",
+  "channels.max.mode": "Режим подключения MAX",
+  "channels.max.webhook_secret": "Секрет webhook (32–256 символов, только для webhook)",
+  "channels.max.actions": "Включить действия ChatOps"
 }

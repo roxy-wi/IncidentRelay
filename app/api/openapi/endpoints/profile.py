@@ -112,6 +112,8 @@ PROFILE_SCHEMA = {
         },
         "shift_messengers": {"type": "array", "items": {"type": "string", "enum": list(PERSONAL_MESSENGERS)}},
         "shift_reminder_minutes": {"type": "integer", "enum": [0, 15, 30, 60, 1440]},
+        "max_user_id": {**MAX_USER_ID_SCHEMA, "readOnly": True},
+        "max_user_verified": {"type": "boolean", "readOnly": True},
         "telegram_user_id": {
             "type": "string",
             "nullable": True,
@@ -136,7 +138,6 @@ PROFILE_SCHEMA = {
             ),
             "example": "9x8y7z6abc",
         },
-        "max_user_id": MAX_USER_ID_SCHEMA,
         "active": {
             "type": "boolean",
             "readOnly": True,
@@ -256,7 +257,6 @@ PROFILE_UPDATE_SCHEMA = {
             "nullable": True,
             "example": "9x8y7z6abc",
         },
-        "max_user_id": MAX_USER_ID_SCHEMA,
     },
 }
 
@@ -524,6 +524,42 @@ def paths():
                     "200": response("Updated current user profile.", PROFILE_SCHEMA),
                     "400": response("Validation error.", ERROR_SCHEMA),
                     "401": response("Valid JWT token is required.", ERROR_SCHEMA),
+                },
+            },
+        },
+        "/api/profile/max-link": {
+            "post": {
+                "tags": ["profile"],
+                "summary": "Create a single-use MAX account linking command",
+                "description": (
+                    "Requires profile:write for API tokens. Send the returned "
+                    "command privately to the MAX bot within ten minutes."
+                ),
+                "operationId": "createMaxLinkCode",
+                "security": [{"bearerAuth": []}],
+                "responses": {
+                    "200": response(
+                        "Linking command. Do not log or share it.",
+                        {
+                            "type": "object",
+                            "properties": {
+                                "command": {"type": "string"},
+                                "expires_in": {"type": "integer", "example": 600},
+                            },
+                        },
+                    ),
+                    "401": response("Authentication required.", ERROR_SCHEMA),
+                    "403": response("Insufficient scope.", ERROR_SCHEMA),
+                },
+            },
+            "delete": {
+                "tags": ["profile"],
+                "summary": "Unlink the current MAX account and revoke pending link codes",
+                "operationId": "unlinkMaxAccount",
+                "security": [{"bearerAuth": []}],
+                "responses": {
+                    "200": response("Account unlinked."),
+                    "401": response("Authentication required.", ERROR_SCHEMA),
                 },
             },
         },
