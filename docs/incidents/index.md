@@ -43,6 +43,97 @@ fields, status or assignee. On `409`, reload the current record and reconcile yo
 edit before retrying. Collaboration actions have their own conflict rules.
 Workspace and collaboration timestamps use explicit UTC; the UI formats local time.
 
+## AlertGroup link types
+
+In **Linked AlertGroups**, a responder can choose the link type when adding a group
+or change it using the selector next to an existing group. Use `primary` for the
+main signal, `related` for additional context, `symptom` for an observed effect
+and `duplicate` for a group that reports the same problem. Only one active link
+per Incident can be primary. An AlertGroup can belong to at most one open Incident.
+
+Choosing **Link** or **Unlink** opens a preview with the Incident, the AlertGroup and the link type.
+Confirm to apply the change. Unlinking keeps the group's technical history and records the removal
+in the Incident activity. If another operator changes the link while the preview is open, reload
+the Incident and review the current association.
+
+API clients can send the observed Incident `row_version` in the link POST body. For DELETE, pass
+`link_id` and `row_version` as query parameters to guard against removing a replacement link.
+
+To edit an active link, send `PATCH /api/incidents/{incident_id}/alert-groups/{group_id}`
+with the link's `id` as `link_id`, its `incident_row_version` as `row_version`, and
+the new `relation_type`. A successful edit keeps the link ID and original creator
+and records both types in the Incident activity and audit log. The response
+contains the updated link and Incident version. On `409`, reload the Incident and
+links before retrying. Closed and cancelled Incidents cannot be edited this way.
+
+### Merging linked alert groups
+
+When you merge groups from **Alerts**, their open Incident link follows the target group.
+If several groups belong to the same Incident, the target keeps a single link. A `primary`
+link takes precedence. Otherwise the target keeps its own type, or inherits the oldest
+source link’s type if it had no link. Former links stay in the history.
+
+Groups linked to different open Incidents return a conflict (HTTP 409). Review their
+links and unlink the incorrect association before retrying. A resolved Incident counts
+as open until it is closed. Links to closed or cancelled Incidents remain on the original
+groups. Before reopening a closed Incident, unlink any groups that have since been merged.
+
+### Merge two Incidents
+
+Open the Incident you want to close. Under **Operations**, expand **Merge incidents**,
+find the Incident to keep by title or ID, and preview the merge. Both must be open
+and owned by the same team. Review the AlertGroups, affected services and pending
+help requests. If both have a primary AlertGroup, confirm that the target keeps its
+primary and the source group becomes related. If the preview expires, refresh it.
+
+Confirmation transfers the links and expires pending requests on the source.
+The source remains available at its original URL with its comments, participants,
+history and a link to the current canonical Incident. Both timelines record the merge.
+
+## Classifying an AlertGroup
+
+Open the AlertGroup and choose **Classify**. Select an outcome and optionally add a note.
+For **Duplicate**, select the canonical AlertGroup or Incident. For **Incident**,
+link an existing open Incident in the same team or explicitly choose to create one.
+Clearing the assessment keeps the Incident and its operational link. The technical status,
+acknowledgement and escalation continue independently.
+
+If the selected group is already a duplicate, open its classification and select the original
+group or Incident it references. If someone changes the assessment while you edit, your draft
+stays in the form until you choose **Reload current assessment**. Compare the saved assessment
+with your intended change before submitting again.
+
+Read `GET /api/alert-groups/{id}/classification` for the current assessment and its
+`version` (initially 0). Send that version with `PUT`, for example
+`{"version":0,"classification":"false_positive","note":"Threshold corrected"}`.
+Use `DELETE /api/alert-groups/{id}/classification?version=N` to clear it. A conflicting edit
+returns 409 with `reason: version_changed`. The technical timeline and audit record each change.
+
+Personal API tokens need `alerts:write` to change a classification. Creating an Incident
+from an AlertGroup or linking it to an existing Incident during classification also requires `incidents:write` and
+responder access to the owning team. Selecting an existing target requires read access
+to its team and the corresponding scope (`alerts:read` or `incidents:read`).
+To fetch the active Incident via `GET /api/alert-groups/{id}/incident`, grant both read scopes.
+
+The Alerts list shows the outcome next to the group title. Use the **Classification** filter
+to select one or more outcomes. **Unclassified** includes groups whose assessment was cleared.
+The API applies the same filter before pagination, for example
+`GET /api/alert-groups?classification=false_positive&classification=none`.
+
+In **Teams**, edit the owning team and set **Alert classification**. **Optional** is the
+default. **Off** makes existing assessments read-only. **Required before manual resolution**
+requires an assessment when resolving a group in the UI, via the API or from a notification.
+A manual resolve without an assessment returns HTTP 409 with code `classification_required`.
+Classify the group and retry the action.
+
+Recovery from the alert source still resolves the group. In **Alerts → Classification → Needs review**,
+you can find resolved groups without an assessment whose team currently requires classification.
+This includes older groups when a team first enables the policy. Saving an assessment removes
+the group from this view. The corresponding API filter is `classification=review_required`.
+
+The 2.6 migration creates the `alert_group_review` table. Existing groups start unclassified.
+Downgrade of this migration is supported while the table is empty.
+
 ## Reading
 
 1. [2.5 release notes and release gates](release-notes-2.5.md)

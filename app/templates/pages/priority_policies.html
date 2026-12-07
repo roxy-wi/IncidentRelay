@@ -37,7 +37,7 @@
     </div>
   </div>
 
-  <div class="page-layout-grid">
+  <div class="page-layout-grid is-full-width">
     <section class="card page-layout-main">
       <div class="card-header">
         <div>
@@ -78,7 +78,9 @@
             <tr>
               <th>{{ _('priority_policies.table.policy') }}</th>
               <th>{{ _('priority_policies.table.team') }}</th>
-              <th>{{ _('priority_policies.table.mode') }}</th>
+              <th>{{ _('priority_policies.form.update_mode') }}</th>
+              <th>{{ _('priority_policies.form.source_priority') }}</th>
+              <th>{{ _('priority_policies.form.fallback') }}</th>
               <th>{{ _('priority_policies.table.rules') }}</th>
               <th>{{ _('priority_policies.table.services') }}</th>
               <th>{{ _('priority_policies.table.status') }}</th>
@@ -87,25 +89,12 @@
           </thead>
           <tbody id="priority-policies-table">
             <tr>
-              <td colspan="7" class="empty-cell">{{ _('priority_policies.empty.loaded') }}</td>
+              <td colspan="9" class="empty-cell">{{ _('priority_policies.empty.loaded') }}</td>
             </tr>
           </tbody>
         </table>
       </div>
     </section>
-
-    <aside class="card page-details-card">
-      <div class="card-header">
-        <div>
-          <h2>{{ _('priority_policies.details.title') }}</h2>
-          <div id="priority-policy-details-subtitle" class="card-subtitle">{{ _('priority_policies.details.select') }}</div>
-        </div>
-      </div>
-
-      <div id="priority-policy-details-body" class="details-body">
-        <div class="details-empty">{{ _('priority_policies.details.select_help') }}</div>
-      </div>
-    </aside>
   </div>
 
   <div id="priority-policy-form-modal" class="app-modal" style="display: none;">

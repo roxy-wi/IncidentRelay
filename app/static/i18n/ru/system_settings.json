@@ -1,4 +1,7 @@
 {
+  "system_settings.title": "Системные настройки",
+  "system_settings.personal_channels": "Боты для личных сообщений",
+  "system_settings.no_personal_channel": "Канал не выбран",
   "pages.system-settings.title": "Системные настройки",
   "system_settings.change_title": "Настройки Change Intelligence",
   "system_settings.change_intake_enabled": "Приём Change Events",

@@ -3,6 +3,7 @@ import uuid
 
 from app.modules.common import utc_now
 from app.modules.db import alerts_repo
+from app.settings import Config
 
 logger = logging.getLogger("oncall.alerts.explain")
 
@@ -33,8 +34,6 @@ def resolve_alert_explain_trace_level(override=None):
             "invalid orchestration explain trace level; using global default",
             extra={"extra": {"explain_trace_level": level}},
         )
-
-    from app import Config
 
     configured = str(
         getattr(Config, "ALERT_EXPLAIN_TRACE_LEVEL", TRACE_LEVEL_FULL)

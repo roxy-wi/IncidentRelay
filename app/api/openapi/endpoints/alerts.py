@@ -1,5 +1,76 @@
+from typing import get_args
+
 from app.api.openapi.common import response, path_param, json_body, query_param
+from app.api.schemas.alerts import AlertClassification
+from app.api.schemas.teams import ClassificationPolicy
 from app.api.openapi.endpoints.business_services import BUSINESS_SERVICE_IMPACT_SCHEMA
+from app.api.openapi.endpoints.incidents import INCIDENT_RELATION_TYPE_SCHEMA
+
+
+def review_schema(*, writable=False):
+    """Describe the assessment returned by the API or accepted in a replacement."""
+    classification = {"type": "string", "enum": list(get_args(AlertClassification))}
+    fields = {
+        "version": {"type": "integer", "minimum": 0},
+        "classification": classification,
+        "note": {"type": "string", "nullable": True, "maxLength": 5000},
+        "canonical_group_id": {"type": "integer", "minimum": 1, "nullable": True},
+        "incident_id": {"type": "integer", "minimum": 1, "nullable": True},
+    }
+    if writable:
+        fields["create_incident"] = {"type": "boolean", "default": False}
+    else:
+        classification.update(nullable=True)
+        classification["enum"].append(None)
+        fields.update({
+            "classified_by_id": {"type": "integer", "nullable": True},
+            "classified_by": {"type": "string", "nullable": True},
+            "classified_by_color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "nullable": True},
+            "classified_at": {"type": "string", "format": "date-time", "nullable": True},
+            "can_classify": {"type": "boolean"},
+            "classification_policy": {"type": "string", "enum": list(get_args(ClassificationPolicy))},
+            "review_required": {"type": "boolean"},
+        })
+    return {"type": "object", "properties": fields, "additionalProperties": False,
+            "required": ["version", "classification"] if writable else list(fields)}
+
+
+def classification_operations():
+    """Document the versioned classification resource."""
+    operations = {}
+    for method, summary in (("get", "Read AlertGroup classification"), ("put", "Set AlertGroup classification"),
+                            ("delete", "Clear AlertGroup classification")):
+        operation = {
+            "tags": ["alerts"], "summary": summary, "security": bearer_security(),
+            "operationId": {"get": "getAlertGroupClassification", "put": "setAlertGroupClassification",
+                            "delete": "clearAlertGroupClassification"}[method],
+            "parameters": [path_param("alert_id", "AlertGroup ID.")],
+            "responses": {
+                "200": response("Current assessment.", review_schema()),
+                "403": response("Access denied."), "404": response("Group or target unavailable."),
+            },
+        }
+        if method != "get":
+            operation["responses"].update({
+                "400": response("Invalid assessment. Target errors include a reason: self_target, "
+                                "target_is_duplicate or incident_team."),
+                "409": response("Classification conflict. The reason is version_changed, disabled, canonical_in_use, "
+                                "already_linked or conflict. Reload the assessment after a version change."),
+            })
+        if method == "put":
+            operation["requestBody"] = json_body(
+                "Supply the last review version (initially 0). For duplicate, specify exactly one canonical_group_id "
+                "or incident_id. For incident, supply incident_id or set create_incident. "
+                "Creating an Incident or adding an operational link requires incidents:write in addition to "
+                "alerts:write. Selecting an existing target requires read access to that target and its API "
+                "domain. Other outcomes accept a note only.", review_schema(writable=True),
+            )
+        if method == "delete":
+            operation["parameters"].append(query_param(
+                "version", "Last review version.", {"type": "integer", "minimum": 0}, required=True,
+            ))
+        operations[method] = operation
+    return operations
 
 
 def string_path_param(name, description):
@@ -75,7 +146,7 @@ def alert_group_incident_link_schema():
         "nullable": True,
         "properties": {
             "id": {"type": "integer"},
-            "relation_type": {"type": "string", "enum": ["primary", "related"]},
+            "relation_type": INCIDENT_RELATION_TYPE_SCHEMA,
             "linked_by_id": {"type": "integer", "nullable": True},
             "linked_at": date_time_property("Time when the AlertGroup was linked to the Incident."),
             "incident": {
@@ -649,6 +720,7 @@ def alert_group_schema(include_details=False):
             "type": "array",
             "items": alert_event_schema(),
         }
+        properties["review"] = review_schema()
         properties["events_pagination"] = {
             "type": "object",
             "additionalProperties": True,
@@ -672,12 +744,15 @@ def alert_group_schema(include_details=False):
 def alert_list_schema():
     """Build list alert groups response schema."""
 
+    item = alert_group_schema()
+    item["properties"]["classification"] = review_schema()["properties"]["classification"]
+    item["properties"]["review_required"] = {"type": "boolean"}
     return {
         "type": "object",
         "properties": {
             "items": {
                 "type": "array",
-                "items": alert_group_schema(),
+                "items": item,
             },
             "pagination": {
                 "type": "object",
@@ -1127,6 +1202,11 @@ def paths():
                         status_schema,
                     ),
                     query_array_param(
+                        "classification",
+                        "Match any selected outcome, none for unclassified, or review_required for resolved groups awaiting mandatory review.",
+                        {"type": "string", "enum": [*get_args(AlertClassification), "none", "review_required"]},
+                    ),
+                    query_array_param(
                         "severity",
                         "Filter by one or more severities.",
                         severity_schema,
@@ -1256,6 +1336,8 @@ def paths():
                 "summary": "Merge alert groups",
                 "description": (
                     "Moves child alerts from source groups into the target group. "
+                    "Transfers open Incident links to the target, preserving a primary relation. "
+                    "Moving links requires incidents:write for API tokens. "
                     "Source groups are marked as merged. The response is the recalculated target group."
                 ),
                 "operationId": "mergeAlertGroups",
@@ -1273,6 +1355,7 @@ def paths():
                     "401": response("Authentication required."),
                     "403": response("Access denied."),
                     "404": response("Alert group not found."),
+                    "409": response("Merge conflict, including links to different open Incidents."),
                 },
             }
         },
@@ -1702,6 +1785,7 @@ def paths():
                 ),
                 "responses": {
                     "200": response("Alert group resolved.", alert_group_schema()),
+                    "409": response("Team policy requires classification before manual resolution."),
                     "401": response("Authentication required."),
                     "403": response("Access denied."),
                     "404": response("Alert group not found."),
@@ -1876,6 +1960,7 @@ def paths():
                 "responses": {"200": response("Priority definitions.", {"type": "array", "items": {"type": "object"}})},
             }
         },
+        "/api/alert-groups/{alert_id}/classification": classification_operations(),
         "/api/alert-groups/{alert_id}/assignee": {
             "put": {
                 "tags": ["alerts"],
@@ -1910,8 +1995,8 @@ def paths():
                 "tags": ["alerts"],
                 "summary": "Get the active Incident linked to an AlertGroup",
                 "description": (
-                    "Returns the currently active operational Incident link for this AlertGroup, "
-                    "or null when there is no active Incident."
+                    "Returns the active operational link when both objects are readable, otherwise null for a "
+                    "readable AlertGroup without a visible link. API tokens require alerts:read and incidents:read."
                 ),
                 "security": bearer_security(),
                 "parameters": [path_param("alert_id", "AlertGroup id.")],
@@ -1926,7 +2011,10 @@ def paths():
             "post": {
                 "tags": ["alerts"],
                 "summary": "Create first-class Incident from AlertGroup",
-                "description": "Creates an operational Incident and a primary non-destructive link. The AlertGroup technical lifecycle is unchanged.",
+                "description": (
+                    "Creates an operational Incident and a primary link, preserving the AlertGroup technical "
+                    "lifecycle. API tokens require alerts:write and incidents:write."
+                ),
                 "security": bearer_security(),
                 "parameters": [path_param("alert_id", "AlertGroup id.")],
                 "requestBody": json_body("Optional Incident overrides.", {"type": "object", "properties": {

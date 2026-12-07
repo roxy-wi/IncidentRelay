@@ -30,17 +30,22 @@ def incident_transaction(incident_id):
         yield incident
 
 
-def _select_for_update_if_supported(query):
+def _select_for_update_if_supported(query, *, skip_locked=False):
     database = getattr(db, "obj", None)
     if database is not None and not isinstance(database, SqliteDatabase):
-        return query.for_update()
+        return query.for_update("FOR UPDATE SKIP LOCKED" if skip_locked else True)
     return query
 
 
-def lock_incident(incident_id: int) -> Incident | None:
+def lock_incident(incident_id: int, *, skip_locked=False) -> Incident | None:
     return _select_for_update_if_supported(
-        Incident.select().where(Incident.id == int(incident_id))
+        Incident.select().where(Incident.id == int(incident_id)), skip_locked=skip_locked,
     ).first()
+
+
+def lock_available_rows(query):
+    """Lock currently available rows inside a write transaction, without waiting."""
+    return _select_for_update_if_supported(query, skip_locked=True)
 
 
 def lock_alert_group(alert_group_id: int) -> AlertGroup | None:
@@ -88,18 +93,22 @@ def compare_and_swap(incident_id: int, expected_version: int, **changes) -> Inci
     return Incident.get_by_id(int(incident_id))
 
 
-def active_link_for_group(alert_group_id: int):
+def open_links_for_groups(alert_group_ids):
+    """Return unremoved links to nonterminal Incidents, newest first."""
     return (
         IncidentAlertGroupLink.select(IncidentAlertGroupLink, Incident)
         .join(Incident)
         .where(
-            IncidentAlertGroupLink.alert_group == int(alert_group_id),
+            IncidentAlertGroupLink.alert_group.in_(alert_group_ids),
             IncidentAlertGroupLink.removed_at.is_null(True),
             ~Incident.workflow_status.in_(("closed", "cancelled")),
         )
         .order_by(IncidentAlertGroupLink.id.desc())
-        .first()
     )
+
+
+def active_link_for_group(alert_group_id: int):
+    return open_links_for_groups([int(alert_group_id)]).first()
 
 
 def active_primary_link(incident_id: int):
@@ -157,8 +166,9 @@ def create_event(incident_id: int, event_type: str, *, user_id=None, message=Non
 
 def list_active_links(incident_id: int):
     return list(
-        IncidentAlertGroupLink.select(IncidentAlertGroupLink, AlertGroup)
+        IncidentAlertGroupLink.select(IncidentAlertGroupLink, AlertGroup, Incident)
         .join(AlertGroup)
+        .join_from(IncidentAlertGroupLink, Incident)
         .where(
             IncidentAlertGroupLink.incident == int(incident_id),
             IncidentAlertGroupLink.removed_at.is_null(True),

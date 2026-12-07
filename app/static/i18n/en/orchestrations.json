@@ -1,4 +1,8 @@
 {
+  "orchestrations.rule_editor.reference_mode": "Target selection",
+  "orchestrations.rule_editor.from_catalog": "Choose from catalog",
+  "orchestrations.rule_editor.from_label": "From alert label",
+  "orchestrations.rule_editor.label_key": "Label name without the labels. prefix",
   "nav.event_orchestration": "Event Orchestration",
   "pages.orchestrations.title": "Event Orchestration",
   "pages.orchestrations.subtitle": "Route, enrich, suppress and automate incoming events",
@@ -97,6 +101,7 @@
   "orchestrations.executions.applied": "Applied",
   "orchestrations.executions.not_applied": "Not applied",
   "orchestrations.executions.candidate_actual": "Candidate → actual lifecycle result",
+  "orchestrations.executions.diff_unavailable": "The input and output needed for comparison were not both recorded.",
   "orchestrations.webhooks.title": "Webhook actions",
   "orchestrations.webhooks.help": "Reusable encrypted outbound actions executed asynchronously.",
   "orchestrations.webhooks.name": "Name",

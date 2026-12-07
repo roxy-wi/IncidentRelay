@@ -201,6 +201,7 @@ def user_has_deliverable_contact(user) -> bool:
         or getattr(user, "telegram_user_id", None)
         or getattr(user, "slack_user_id", None)
         or getattr(user, "mattermost_user_id", None)
+        or getattr(user, "max_user_id", None)
     )
 
 

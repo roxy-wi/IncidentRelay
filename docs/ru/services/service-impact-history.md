@@ -26,7 +26,7 @@ Services → Impact → History
 - автоматически планировщиком;
 - вручную с помощью **Capture snapshot** на вкладке History.
 
-Ручные снимки полезны до или после окна обслуживания, во время инцидента или после изменения зависимостей, чтобы позже можно было сравнить модель влияния.
+Для одного источника, набора доступных команд и параметров расчёта полный снимок сохраняется при первом наблюдении и при изменении результата. Например, переход из аварии в рабочее состояние и обратно даёт три снимка. При повторной проверке того же состояния сохраняется только время наблюдения. Графики учитывают каждую выполненную проверку и показывают пропуски в работе планировщика. Повторный ручной запрос возвращает тот же ID и HTTP 200, новый снимок — HTTP 201.
 
 ## Какие данные используются для построения снимка
 
@@ -80,7 +80,7 @@ firing or acknowledged
 - первопричины;
 - пояснение;
 - радиус поражения;
-- исходный payload строки Impact.
+- дополнительные поля исходного результата. При чтении API восстанавливает полный объект строки.
 
 Имена хранятся вместе с идентификаторами, поэтому старые снимки остаются читаемыми, даже если сервис или команда позже переименованы.
 
@@ -135,7 +135,104 @@ impact_snapshot_interval_seconds = 300
 impact_snapshot_retention_days = 365
 ```
 
-С этими настройками IncidentRelay сохраняет снимок каждые пять минут и хранит год истории.
+С этими настройками планировщик проверяет состояние каждые пять минут и хранит год наблюдений. Снимок доступен, пока на него ссылается хотя бы одно наблюдение за этот период.
+
+## Как освободить место в SQLite
+
+После обновления и миграции оцените объём повторяющегося JSON в первых 100 старых снимках. Команда использует конфигурацию приложения.
+
+```bash
+cd /var/www/incidentrelay
+venv/bin/python manage.py compact-impact-snapshots --limit 100
+```
+
+`json_bytes_saved` показывает объём удаляемого JSON для проверенных снимков. Без `--limit` команда проверяет всю историю. С `--apply` она уплотняет по одному снимку за транзакцию и сохраняет старые ID, время проверок и детализацию сервисов. Для пакетной обработки передайте `--limit` и значение `last_id` предыдущего пакета через `--after-id`. После прерывания можно повторить запуск.
+
+Чтобы вернуть место файловой системе при небольшом запасе на рабочем разделе, подготовьте отдельный локальный том для резервной и компактной копий. Для базы 10,55 ГиБ выделите около 25 ГиБ свободного места на этом томе. В окно обслуживания остановите процессы, открывающие базу, включая web, планировщик и установленные воркеры. Оставьте их остановленными до проверки и возврата файла. Выполняйте следующие блоки подряд в одном Bash-сеансе администратора с конфигурацией установленного приложения.
+
+1. Создайте резервную копию. Подставьте точку монтирования своего тома вместо `/mnt/ir-maint`. Рабочий каталог будет доступен только администратору.
+
+```bash
+set -eu
+umask 077
+cd /var/www/incidentrelay
+export IR_DB=/var/lib/incidentrelay/incidentrelay.db
+test -s "$IR_DB"
+mountpoint -q /mnt/ir-maint
+test "$(stat -c %d "$IR_DB")" != "$(stat -c %d /mnt/ir-maint)"
+df -h "$IR_DB" /mnt/ir-maint
+IR_WORK=$(mktemp -d /mnt/ir-maint/impact.XXXXXXXX)
+export IR_WORK
+export SQLITE_TMPDIR="$IR_WORK"
+echo "$IR_WORK"
+python3 - <<'PY'
+import os
+import sqlite3
+from pathlib import Path
+from contextlib import closing
+
+db = Path(os.environ["IR_DB"])
+backup = Path(os.environ["IR_WORK"]) / "original.db"
+with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True)) as src:
+    with closing(sqlite3.connect(backup)) as dst:
+        src.backup(dst)
+        if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise SystemExit("Backup failed quick_check")
+        if dst.execute("PRAGMA foreign_key_check").fetchone():
+            raise SystemExit("Backup has foreign key violations")
+PY
+```
+
+2. Уплотните историю и создайте отдельный файл SQLite. Для сборки файла нужен SQLite версии 3.27 или новее. Команды проверяют целостность копии, внешние ключи и число записей Service Impact.
+
+```bash
+INCIDENTRELAY__DATABASE__TYPE=sqlite INCIDENTRELAY__DATABASE__NAME="$IR_DB" \
+  venv/bin/python manage.py compact-impact-snapshots --apply
+python3 - <<'PY'
+import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+db = Path(os.environ["IR_DB"])
+work = Path(os.environ["IR_WORK"])
+compact = work / "compact.db"
+if compact.exists():
+    raise SystemExit("Destination already exists")
+
+def counts(conn):
+    return [conn.execute("SELECT COUNT(*) FROM " + table).fetchone()[0] for table in
+            ("service_impact_snapshot", "service_impact_snapshot_item", "service_impact_observation")]
+
+with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True)) as src:
+    if src.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+        raise SystemExit("Database is busy")
+    expected = counts(src)
+    src.execute("VACUUM INTO ?", (str(compact),))
+with closing(sqlite3.connect((work / "original.db").as_uri() + "?mode=ro", uri=True)) as backup:
+    if counts(backup) != expected:
+        raise SystemExit("Service Impact counts differ from the maintenance backup")
+with closing(sqlite3.connect(compact.as_uri() + "?mode=ro", uri=True)) as dst:
+    if dst.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise SystemExit("Compact database failed integrity_check")
+    if dst.execute("PRAGMA foreign_key_check").fetchone() or counts(dst) != expected:
+        raise SystemExit("Foreign key or row count mismatch")
+print("Verified bytes:", compact.stat().st_size, "   Service Impact rows:", expected)
+PY
+```
+
+3. После успешной проверки убедитесь, что все соединения закрыты. Если остались файлы WAL, SHM или журнала, выясните, какой процесс держит базу, и завершите checkpoint. Сохраните их до выяснения причины. При малом запасе места две проверенные копии на отдельном томе позволяют перезаписать рабочий файл с сохранением владельца и режима доступа.
+
+```bash
+test ! -e "$IR_DB-wal" && test ! -e "$IR_DB-shm" && test ! -e "$IR_DB-journal" || exit 1
+cp -- "$IR_WORK/compact.db" "$IR_DB"
+sync -f "$IR_DB"
+cmp -- "$IR_WORK/compact.db" "$IR_DB"
+du -h "$IR_DB"
+df -h "$IR_DB"
+```
+
+После успешного сравнения запустите остановленные службы, откройте историю и проверьте ближайшее наблюдение планировщика. До этого сохраните обе копии. Если копирование прервалось, держите службы остановленными и повторите копирование из проверенного файла. Для возврата к состоянию начала обслуживания используйте `original.db`. [Команда VACUUM в SQLite](https://www.sqlite.org/lang_vacuum.html)
 
 ## Типичные сценарии использования
 

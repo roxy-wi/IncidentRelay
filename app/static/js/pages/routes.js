@@ -724,11 +724,11 @@ function renderRouteServiceRuleRow(rule) {
         );
     }
 
-    matchersCell.append(
-        $("<code>")
-            .addClass("inline-code")
-            .text(JSON.stringify(rule.matchers || {}))
-    );
+    if (rule.match_all) {
+        matchersCell.text(i18n.t("routes.rules.match_all"));
+    } else {
+        matchersCell.append($("<code>").addClass("inline-code").text(JSON.stringify(rule.matchers || {})));
+    }
 
     row.append(matchersCell);
 
@@ -774,12 +774,18 @@ function renderRouteServiceRuleRow(rule) {
     return row;
 }
 
+function updateServiceRuleConditions() {
+    $("#service-rule-conditions").toggleClass("is-hidden", $("#service-rule-match-all").is(":checked"));
+}
+
 function resetServiceRuleForm() {
     $("#service-rule-form-title").text(i18n.t("routes.rules.create"));
     $("#service-rule-id").val("");
     $("#service-rule-name").val("");
     $("#service-rule-service").val("");
     $("#service-rule-position").val("0");
+    $("#service-rule-match-all").prop("checked", false);
+    updateServiceRuleConditions();
     $("#service-rule-enabled").prop("checked", true);
 
     fillMatcherPresetSelect("#service-rule-matcher-preset", routeServiceRuleMatcherPresetsCache, null);
@@ -794,6 +800,8 @@ function editRouteServiceRule(rule) {
     $("#service-rule-name").val(rule.name || "");
     $("#service-rule-service").val(rule.service_id || "");
     $("#service-rule-position").val(rule.position || 0);
+    $("#service-rule-match-all").prop("checked", rule.match_all);
+    updateServiceRuleConditions();
     $("#service-rule-enabled").prop("checked", rule.enabled !== false);
 
     const matcherPresetId = rule.matcher_preset_id || (rule.matcher_preset ? rule.matcher_preset.id : null);
@@ -805,6 +813,8 @@ function editRouteServiceRule(rule) {
 }
 
 function collectRouteServiceRulePayload() {
+    const matchAll = $("#service-rule-match-all").is(":checked");
+    const presetId = Number($("#service-rule-matcher-preset").val()) || null;
     return {
         team_id: Number($("#service-rule-team").val()),
         route_id: $("#service-rule-route").val() ? Number($("#service-rule-route").val()) : null,
@@ -812,8 +822,9 @@ function collectRouteServiceRulePayload() {
         position: Number($("#service-rule-position").val() || 0),
         name: $("#service-rule-name").val(),
         description: null,
-        matcher_preset_id: $("#service-rule-matcher-preset").val() ? Number($("#service-rule-matcher-preset").val()) : null,
-        matchers: getMatcherEditorValue("#service-rule-matchers", {}),
+        match_all: matchAll,
+        matcher_preset_id: matchAll ? null : presetId,
+        matchers: matchAll ? {} : getMatcherEditorValue("#service-rule-matchers", {}),
         enabled: $("#service-rule-enabled").is(":checked"),
     };
 }
@@ -827,7 +838,7 @@ function saveRouteServiceRule() {
         return;
     }
 
-    if (!payload.matcher_preset_id && !Object.keys(payload.matchers || {}).length) {
+    if (!payload.match_all && !payload.matcher_preset_id && !Object.keys(payload.matchers || {}).length) {
         showAppError(i18n.t("routes.rules.matcher_required"));
         return;
     }
@@ -2076,3 +2087,4 @@ $(document).on("click", "#copy-route-intake-curl", copyRouteIntakeCurl);
 $(document).on("change", "#route-notification-channel-mode", updateRouteNotificationChannelModeUi);
 $(document).on("change", "#route-matcher-preset", updateRouteMatcherPresetHint);
 $(document).on("change", "#service-rule-matcher-preset", updateServiceRuleMatcherPresetHint);
+$(document).on("change", "#service-rule-match-all", updateServiceRuleConditions);

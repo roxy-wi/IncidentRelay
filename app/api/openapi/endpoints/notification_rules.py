@@ -1,8 +1,9 @@
 from app.api.openapi.common import ERROR_SCHEMA, json_body, path_param, response
 
 
-NOTIFICATION_RULE_METHOD_VALUES = ["browser_push", "email", "voice_call"]
+NOTIFICATION_RULE_METHOD_VALUES = ["browser_push", "email", "voice_call", "telegram", "mattermost", "slack", "max"]
 NOTIFICATION_RULE_EVENT_TYPE_VALUES = [
+    "responder_requested",
     "notification",
     "reminder",
     "escalation",
@@ -67,7 +68,7 @@ NOTIFICATION_RULE_SCHEMA = {
             "description": (
                 "User-level notification method. browser_push uses active PWA/browser "
                 "subscriptions from the profile, email uses the profile email address, "
-                "and voice_call uses the profile phone number and global voice provider."
+                "voice_call uses the profile phone number, and each messenger uses its profile user ID."
             ),
             "example": "browser_push",
         },
@@ -82,6 +83,7 @@ NOTIFICATION_RULE_SCHEMA = {
             "description": "Whether this notification rule is active.",
             "example": True,
         },
+        "priorities": {"type": "array", "items": {"type": "string"}},
         "severities": NOTIFICATION_RULE_SEVERITIES_SCHEMA,
         "event_types": NOTIFICATION_RULE_EVENT_TYPES_SCHEMA,
         "created_at": {
@@ -120,6 +122,7 @@ NOTIFICATION_RULE_CREATE_SCHEMA = {
             "default": True,
             "example": True,
         },
+        "priorities": {"type": "array", "items": {"type": "string"}},
         "severities": NOTIFICATION_RULE_SEVERITIES_SCHEMA,
         "event_types": NOTIFICATION_RULE_EVENT_TYPES_SCHEMA,
     },
@@ -143,6 +146,7 @@ NOTIFICATION_RULE_UPDATE_SCHEMA = {
             "type": "boolean",
             "example": True,
         },
+        "priorities": {"type": "array", "items": {"type": "string"}},
         "severities": NOTIFICATION_RULE_SEVERITIES_SCHEMA,
         "event_types": NOTIFICATION_RULE_EVENT_TYPES_SCHEMA,
     },

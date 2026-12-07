@@ -259,6 +259,9 @@ def admin_update_user(user_id):
         return error
 
     data = payload.model_dump()
+    # Older clients do not send the MAX contact in their full user updates.
+    if "max_user_id" not in payload.model_fields_set:
+        data.pop("max_user_id")
     group_update_requested = "group_id" in payload.model_fields_set
     group_id = data.pop("group_id", None)
     group_role = data.pop("group_role", GROUP_VIEWER_ROLE)

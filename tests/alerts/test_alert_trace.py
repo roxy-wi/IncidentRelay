@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from types import SimpleNamespace
 
-from app import Config
+from app.settings import Config
 from app.services.alerts.explain import AlertExplainTrace
 from app.services.incidents.priority_policies.resolver import (
     PriorityResolution,

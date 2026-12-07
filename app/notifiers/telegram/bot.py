@@ -6,7 +6,18 @@ from requests import exceptions as requests_exceptions
 from telebot.apihelper import ApiTelegramException
 
 from app.settings import Config
-from app.notifiers.telegram.actions import build_telegram_action_data
+from app.modules.db import notifications_repo
+from app.notifiers.telegram.actions import (
+    build_telegram_action_data,
+    configured_shelve_durations,
+)
+from app.notifiers.telegram.direct import (
+    DIRECT_PAYLOAD_KEY,
+    channel_post_url,
+    refresh_direct,
+)
+from app.notifiers.telegram.direct_policy import telegram_chat_id
+from app.services.alerts.assignment import get_alert_for_assignee_notification
 from app.services.links import build_alert_web_url
 from app.services.alerts.shelving import is_alert_group_shelved
 
@@ -82,6 +93,27 @@ def get_telegram_bot(bot_token):
     return bot
 
 
+def _shelve_buttons(alert, channel):
+    """Inline buttons for the configured shelve durations."""
+
+    return [
+        types.InlineKeyboardButton(
+            spec["button"],
+            callback_data=build_telegram_action_data(
+                spec["code"], alert.id, channel.id
+            ),
+        )
+        for spec in configured_shelve_durations()
+    ]
+
+
+def _resolve_button(alert, channel):
+    return types.InlineKeyboardButton(
+        "Resolve",
+        callback_data=build_telegram_action_data("resolve", alert.id, channel.id),
+    )
+
+
 def build_alert_keyboard(channel, alert):
     """
     Build Telegram inline keyboard for alert actions.
@@ -112,20 +144,14 @@ def build_alert_keyboard(channel, alert):
             )
             has_buttons = True
         elif alert.status == "acknowledged":
-            keyboard.add(
-                types.InlineKeyboardButton(
-                    "Shelve 1h",
-                    callback_data=build_telegram_action_data(
-                        "s1h", alert.id, channel.id
-                    ),
-                ),
-                types.InlineKeyboardButton(
-                    "Resolve",
-                    callback_data=build_telegram_action_data(
-                        "resolve", alert.id, channel.id
-                    ),
-                ),
-            )
+            shelve_buttons = _shelve_buttons(alert, channel)
+
+            if len(shelve_buttons) == 1:
+                keyboard.row(shelve_buttons[0], _resolve_button(alert, channel))
+            else:
+                keyboard.row(_resolve_button(alert, channel))
+                keyboard.row(*shelve_buttons)
+
             has_buttons = True
         else:
             keyboard.add(
@@ -135,21 +161,9 @@ def build_alert_keyboard(channel, alert):
                         "ack", alert.id, channel.id
                     ),
                 ),
-                types.InlineKeyboardButton(
-                    "Resolve",
-                    callback_data=build_telegram_action_data(
-                        "resolve", alert.id, channel.id
-                    ),
-                ),
+                _resolve_button(alert, channel),
             )
-            keyboard.add(
-                types.InlineKeyboardButton(
-                    "Shelve 1h",
-                    callback_data=build_telegram_action_data(
-                        "s1h", alert.id, channel.id
-                    ),
-                )
-            )
+            keyboard.row(*_shelve_buttons(alert, channel))
             has_buttons = True
 
     if alert_url:
@@ -189,16 +203,46 @@ def send_telegram_alert(channel, alert, text, event_type="notification"):
         parse_mode="HTML",
     )
 
+    provider_payload = {
+        "configured_chat_id": str(chat_id),
+        "chat_id": message.chat.id,
+        "message_id": message.message_id,
+        "event_type": event_type,
+    }
+
+    if alert.id:
+        provider_payload["post_url"] = channel_post_url(message)
+    direct = _stored_direct(channel, alert) if alert.id else None
+
+    if direct:
+        provider_payload[DIRECT_PAYLOAD_KEY] = direct
+
     return {
         "provider": "telegram",
         "external_message_id": str(message.message_id),
         "external_channel_id": str(message.chat.id),
-        "provider_payload": {
-            "chat_id": message.chat.id,
-            "message_id": message.message_id,
-            "event_type": event_type,
-        },
+        "provider_payload": provider_payload,
     }
+
+
+def _stored_direct(channel, alert):
+    """The direct message recorded by an earlier delivery to this channel.
+
+    A new channel post for an ``update`` sends no direct message, and its
+    payload replaces the stored one, so the reference is carried forward here.
+    The recipient is checked again whenever the reference is used.
+    """
+
+    delivery = notifications_repo.get_notification(
+        group_id=alert.id,
+        channel_id=channel.id,
+    )
+    payload = getattr(delivery, "provider_payload", None) or {}
+
+    if not isinstance(payload, dict):
+        return None
+
+    return payload.get(DIRECT_PAYLOAD_KEY) or None
 
 
 def update_telegram_alert(channel, alert, text, delivery, event_type="resolved"):
@@ -214,12 +258,12 @@ def update_telegram_alert(channel, alert, text, delivery, event_type="resolved")
     if not bot_token or not chat_id or not message_id:
         raise RuntimeError("telegram bot_token, chat_id or message_id is missing")
 
-    reply_markup = build_alert_keyboard(channel, alert)
-
-    if alert.status == "resolved":
-        reply_markup = None
+    previous = dict(getattr(delivery, "provider_payload", None) or {})
+    keyboard = build_alert_keyboard(channel, alert)
+    reply_markup = None if alert.status == "resolved" else keyboard
 
     bot = get_telegram_bot(bot_token)
+    post_changed = True
 
     try:
         bot.edit_message_text(
@@ -231,22 +275,62 @@ def update_telegram_alert(channel, alert, text, delivery, event_type="resolved")
             disable_web_page_preview=True,
         )
     except ApiTelegramException as exc:
-        if "message is not modified" in str(exc).lower():
-            return False
+        if "message is not modified" not in str(exc).lower():
+            raise
 
-        raise
+        post_changed = False
+
+    refresh_assignee_message(bot, channel, alert, previous.get(DIRECT_PAYLOAD_KEY))
+
+    if not post_changed:
+        return False
+
+    new_payload = {
+        "configured_chat_id": previous.get("configured_chat_id"),
+        "chat_id": chat_id,
+        "message_id": message_id,
+        "event_type": event_type,
+        "updated": True,
+        "post_url": previous.get("post_url"),
+    }
+
+    if DIRECT_PAYLOAD_KEY in previous:
+        new_payload[DIRECT_PAYLOAD_KEY] = previous[DIRECT_PAYLOAD_KEY]
 
     return {
         "provider": "telegram",
         "external_message_id": str(message_id),
         "external_channel_id": str(chat_id),
-        "provider_payload": {
-            "chat_id": chat_id,
-            "message_id": message_id,
-            "event_type": event_type,
-            "updated": True,
-        },
+        "provider_payload": new_payload,
     }
+
+
+def refresh_assignee_message(bot, channel, alert, stored):
+    """Edit a private message only while its recipient still owns and can read the alert."""
+    if not isinstance(stored, dict):
+        return
+    if not all(stored.get(key) for key in ("user_id", "chat_id", "message_id")):
+        return
+
+    try:
+        current = get_alert_for_assignee_notification(alert.id, alert.team_id)
+        if current is None or str(current.assignee_id) != str(stored["user_id"]):
+            return
+        if telegram_chat_id(current.assignee) != str(stored["chat_id"]):
+            return
+        refresh_direct(bot, current, stored, build_alert_keyboard(channel, current))
+    except Exception as exc:
+        logger.warning(
+            "telegram direct message was not refreshed",
+            extra={
+                "extra": {
+                    "event_type": "telegram_direct_refresh_failed",
+                    "alert_group_id": getattr(alert, "id", None),
+                    "telegram_error": getattr(exc, "description", None)
+                    or exc.__class__.__name__,
+                }
+            },
+        )
 
 
 def answer_telegram_callback(channel, callback_query_id, text, show_alert=False):

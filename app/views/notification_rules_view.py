@@ -45,6 +45,7 @@ def create_profile_notification_rule():
             method=data.method,
             delay_seconds=data.delay_seconds,
             severities=data.severities,
+            priorities=data.priorities,
             event_types=data.event_types,
             enabled=data.enabled,
         )

@@ -1,3 +1,7 @@
+.alerts-table-card .table-toolbar {
+    flex-wrap: wrap;
+}
+
 .alerts-table .alert-title-cell {
     min-width: 360px;
 }
@@ -294,8 +298,47 @@
 .alert-primary-links {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.5rem 0.75rem;
 }
+
+body.md-theme .alert-primary-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--md-primary) 40%, var(--md-border));
+    border-radius: var(--md-radius-sm);
+    color: var(--md-primary);
+    background: var(--md-surface);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: none;
+}
+
+.alert-primary-links a span {
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    overflow-wrap: anywhere;
+}
+
+.alert-primary-links a i { font-size: 0.8em; }
+
+body.md-theme .alert-primary-links a:hover,
+body.md-theme .alert-primary-links a:focus-visible {
+    border-color: var(--md-primary);
+    color: var(--md-primary-hover);
+    background: var(--md-primary-soft);
+}
+
+.alert-primary-links a:focus-visible {
+    outline: 2px solid var(--md-primary);
+    outline-offset: 2px;
+}
+
 .alerts-bulk-actions {
     display: flex;
     flex-wrap: wrap;
@@ -587,4 +630,18 @@ body.md-theme #alert-details-modal .alert-details-action-buttons {
 
 .alert-event-child-link {
     margin-top: 0.5rem;
+}
+
+#alert-details-tabs[inert] {
+    opacity: 0.55;
+}
+
+.alert-explain-execution {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding-block: 8px;
+    overflow-wrap: anywhere;
 }

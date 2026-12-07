@@ -1,6 +1,7 @@
 from app.api.openapi.common import ERROR_SCHEMA, json_body, path_param, query_param, response
 from app.api.schemas.limits import (
     CONTACT_ID_MAX_LENGTH,
+    MAX_USER_ID_PATTERN,
     DISPLAY_NAME_MAX_LENGTH,
     PHONE_MAX_LENGTH,
     ROLE_MAX_LENGTH,
@@ -8,6 +9,14 @@ from app.api.schemas.limits import (
     USERNAME_MIN_LENGTH,
 )
 from app.api.schemas.roles import GROUP_ROLE_VALUES, GROUP_VIEWER_ROLE, TEAM_ROLE_VALUES
+
+MAX_USER_ID_SCHEMA = {
+    "type": "string",
+    "nullable": True,
+    "pattern": MAX_USER_ID_PATTERN,
+    "description": "MAX user ID for personal notifications.",
+    "example": "123456789",
+}
 
 USER_TEAM_MEMBERSHIP_SCHEMA = {
     "type": "object",
@@ -39,6 +48,7 @@ USER_RESPONSE_SCHEMA = {
             "description": "Mattermost user id used to map interactive button clicks to an IncidentRelay user.",
             "example": "9x8y7z6abc",
         },
+        "max_user_id": MAX_USER_ID_SCHEMA,
         "active": {"type": "boolean", "description": "Whether the user account is active.", "example": True},
         "is_admin": {"type": "boolean", "description": "Whether the user has global admin permissions.", "example": False},
         "active_group_id": {"type": "integer", "nullable": True, "description": "Currently selected group scope.", "example": 1},
@@ -85,6 +95,7 @@ USER_BASE_PROPERTIES = {
         "description": "Mattermost user id used to map interactive button clicks to an IncidentRelay user.",
         "example": "9x8y7z6abc",
     },
+    "max_user_id": MAX_USER_ID_SCHEMA,
     "active": {"type": "boolean", "description": "Whether the user account is active.", "default": True},
     "is_admin": {"type": "boolean", "description": "Whether the user has global admin permissions.", "default": False},
     "password": {

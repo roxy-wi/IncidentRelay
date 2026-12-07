@@ -30,6 +30,73 @@ def jwt_headers(user):
     return {"Authorization": f"Bearer {token}"}
 
 
+@pytest.mark.parametrize("new_url", [
+    "https://other.example.test/team", "https://mm.example.test/other", "http://mm.example.test/team",
+])
+def test_mattermost_token_is_bound_to_its_api_base(client, new_url):
+    from app.services.channel_config import CHANNEL_SECRET_PLACEHOLDER
+
+    group = create_group()
+    team = create_team(group)
+    manager = create_user(group=group, group_role="viewer")
+    add_user_to_team(team, manager, role="manager")
+    headers = jwt_headers(manager)
+    config = {"api_url": "https://mm.example.test/team", "bot_token": "fixture-token", "channel_id": "ops"}
+    channel = create_channel(group, team, channel_type="mattermost", config=config)
+    path = f"/api/channels/{channel.id}"
+    masked = client.get(path, headers=headers).json["config"]
+    assert masked["bot_token"] == CHANNEL_SECRET_PLACEHOLDER
+    update = {"name": channel.name, "channel_type": "mattermost", "config": masked}
+    masked.update(api_url=config["api_url"] + "/", channel_id="oncall")
+    assert client.put(path, headers=headers, json=update).status_code == 200
+    stored = NotificationChannel.get_by_id(channel.id).config
+    assert stored["bot_token"] == config["bot_token"] and stored["channel_id"] == "oncall"
+    masked["api_url"] = new_url
+    rejected = client.put(path, headers=headers, json=update)
+    assert rejected.status_code == 400
+    assert "new Mattermost bot token" in rejected.json["message"]
+    assert NotificationChannel.get_by_id(channel.id).config == stored
+    masked["bot_token"] = "replacement-fixture-token"
+    saved = client.put(path, headers=headers, json=update)
+    assert saved.status_code == 200
+    assert saved.json["config"]["bot_token"] == CHANNEL_SECRET_PLACEHOLDER
+    assert NotificationChannel.get_by_id(channel.id).config["bot_token"] == masked["bot_token"]
+
+
+def test_mattermost_bot_requests_stop_at_redirects(outbound_transport):
+    from app.notifiers.mattermost.notifier import MattermostNotifier
+    from app.services.outbound_http import OutboundHttpError
+
+    outbound_transport.responses = [(307, {"Location": "https://other.example.test"}, b"")]
+    with pytest.raises(OutboundHttpError, match="redirect"):
+        MattermostNotifier()._request(
+            {"api_url": "https://mm.example.test", "bot_token": "fixture-token"}, "GET", "/api/v4/users/me",
+        )
+    assert len(outbound_transport.calls) == 1
+
+
+def test_masked_mattermost_edit_cannot_undo_a_concurrent_rotation(client, admin_headers, monkeypatch):
+    from app.services.channel_config import CHANNEL_SECRET_PLACEHOLDER
+    from app.views import channels_view
+
+    group = create_group()
+    config = {"api_url": "https://mm.example.test", "bot_token": "initial-fixture-token", "channel_id": "ops"}
+    channel = create_channel(group, create_team(group), channel_type="mattermost", config=config)
+    assignment = channels_view.channel_assignment
+    rotated = {**config, "bot_token": "rotated-fixture-token"}
+
+    def rotate_then_lock(*args):
+        NotificationChannel.update(config=rotated).where(NotificationChannel.id == channel.id).execute()
+        return assignment(*args)
+
+    monkeypatch.setattr(channels_view, "channel_assignment", rotate_then_lock)
+    edited = client.put(f"/api/channels/{channel.id}", headers=admin_headers, json={
+        "name": "On call", "channel_type": "mattermost", "config": {**config, "bot_token": CHANNEL_SECRET_PLACEHOLDER},
+    })
+    assert edited.status_code == 409
+    assert NotificationChannel.get_by_id(channel.id).config == rotated
+
+
 def bounded_token_headers(user, *, group=None, team=None):
     """Authenticate an administrator constrained by a persisted token."""
     raw = unique("channel-token")

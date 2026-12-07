@@ -1,9 +1,12 @@
 from urllib.parse import urljoin
 
-from app import Config
+from app.settings import Config
+from app.notifiers.label_fields import alert_annotation, present_label_fields
 from app.notifiers.plugins import IncomingWebhookNotifier, alert_service_label
-from app.notifiers.mattermost.actions import build_mattermost_action_signature
-from app.services.outbound_http import safe_request
+from app.notifiers.mattermost.actions import build_mattermost_action_signature, mattermost_callback_secret
+from app.services.channel_config import mattermost_bot_api_ready, uses_mattermost_bot_api
+from app.services.outbound_http import OutboundHttpError, safe_request
+from app.services.notifications.templates import channel_content, markdown_message
 from app.services.links import build_alert_web_url, build_source_event_url
 from app.services.routing.service_context import (
     format_service_links_markdown,
@@ -26,14 +29,14 @@ class MattermostNotifier(IncomingWebhookNotifier):
     def send(self, channel, alert, text, event_type="notification"):
         """Send a Mattermost notification."""
         config = channel.config or {}
-        if self._should_use_bot_api(config):
+        if uses_mattermost_bot_api(config):
             return self._send_bot_post(channel, alert, text, event_type)
         return super().send(channel, alert, text, event_type=event_type)
 
     def update(self, channel, alert, text, delivery, event_type="resolved"):
         """Update a previously sent Mattermost post."""
         config = channel.config or {}
-        if not self._bot_api_ready(config):
+        if not mattermost_bot_api_ready(config):
             raise RuntimeError("Mattermost Bot API config is required to update posts")
 
         post_id = delivery.external_message_id
@@ -76,7 +79,7 @@ class MattermostNotifier(IncomingWebhookNotifier):
         """Send a post through the Mattermost Bot API."""
         config = channel.config or {}
 
-        if not self._bot_api_ready(config):
+        if not mattermost_bot_api_ready(config):
             raise RuntimeError("Mattermost Bot API requires api_url, bot_token and channel_id")
 
         requested_channel_id = config.get("channel_id")
@@ -96,48 +99,29 @@ class MattermostNotifier(IncomingWebhookNotifier):
             },
         }
 
-    def send_direct_shift_notification(self, user, event, event_type, rotation):
-        """Send a personal on-call shift notification to a Mattermost user."""
-        config = self._global_bot_config()
+    def send_personal(self, channel, contact, text, *, alert=None, verify=None):
+        """Open a direct conversation and post after verifying the recipient."""
+        config = channel.config
+        if channel.id:
+            config = {key: config[key] for key in ("api_url", "bot_token")}
+        chat_id = self._direct_channel_id(config, contact)
+        if verify:
+            verify()
+        payload = self._personal_payload(channel, text, alert)
+        payload["channel_id"] = chat_id
+        return chat_id, self._request(config, "POST", "/api/v4/posts", payload)["id"]
 
-        if not self._direct_bot_ready(config):
-            raise RuntimeError(
-                "Mattermost personal shift notifications require "
-                "[mattermost] api_url and bot_token"
-            )
+    def update_personal(self, channel, message_id, text, *, alert=None):
+        """Refresh a previously verified private message."""
+        payload = self._personal_payload(channel, text, alert)
+        payload["id"] = message_id
+        self._request(channel.config, "PUT", f"/api/v4/posts/{message_id}", payload)
 
-        mattermost_user_id = str(getattr(user, "mattermost_user_id", "") or "").strip()
-        if not mattermost_user_id:
-            raise RuntimeError("Mattermost user id is missing in user profile")
-
-        channel_id = self._direct_channel_id(config, mattermost_user_id)
-        payload = self._build_shift_direct_post_payload(
-            user=user,
-            event=event,
-            event_type=event_type,
-            rotation=rotation,
-            channel_id=channel_id,
-        )
-
-        result = self._request(config, "POST", "/api/v4/posts", payload)
-
-        return {
-            "provider": self.name,
-            "external_message_id": result.get("id"),
-            "external_channel_id": result.get("channel_id") or channel_id,
-        }
-
-    def _global_bot_config(self):
-        """Return global Mattermost Bot API config used for personal messages."""
-        return {
-            "api_url": getattr(Config, "MATTERMOST_API_URL", ""),
-            "bot_token": getattr(Config, "MATTERMOST_BOT_TOKEN", ""),
-            "bot_user_id": getattr(Config, "MATTERMOST_BOT_USER_ID", ""),
-        }
-
-    def _direct_bot_ready(self, config):
-        """Check that Mattermost Bot API config can create direct messages."""
-        return bool(config.get("api_url") and config.get("bot_token"))
+    def _personal_payload(self, channel, text, alert):
+        props = {}
+        if alert and self._can_show_actions(alert):
+            props["attachments"] = [{"actions": self._actions(channel, alert)}]
+        return {"message": text[:16000], "props": props}
 
     def _direct_channel_id(self, config, mattermost_user_id):
         """Return or create a direct channel between bot and target Mattermost user."""
@@ -163,62 +147,6 @@ class MattermostNotifier(IncomingWebhookNotifier):
 
         return channel_id
 
-    def _build_shift_direct_post_payload(self, user, event, event_type, rotation, channel_id):
-        """Build Mattermost post payload for personal on-call shift notifications."""
-        user_name = getattr(user, "display_name", None) or getattr(user, "username", None) or f"user #{user.id}"
-        rotation_name = event.get("rotation_name") or getattr(rotation, "name", None) or f"Rotation #{rotation.id}"
-
-        team = getattr(rotation, "team", None)
-        team_name = (
-            event.get("team_name")
-            or event.get("team_slug")
-            or (team.name if team else None)
-            or (team.slug if team else None)
-            or "-"
-        )
-
-        layer_name = event.get("layer_name") or ("Override" if event.get("type") == "override" else "-")
-        starts_at = str(event.get("start") or "-")
-        ends_at = str(event.get("end") or "-")
-
-        if event_type == "shift_start":
-            title = f"On-call shift started: {rotation_name}"
-            message = "Your on-call shift has started."
-            color = "#2e7d32"
-        else:
-            title = f"On-call shift update: {rotation_name}"
-            message = "Your on-call shift status changed."
-            color = "#4a90e2"
-
-        attachment = {
-            "fallback": title,
-            "color": color,
-            "title": title,
-            "text": message,
-            "fields": [
-                {"short": True, "title": "User", "value": user_name},
-                {"short": True, "title": "Team", "value": team_name},
-                {"short": True, "title": "Rotation", "value": rotation_name},
-                {"short": True, "title": "Layer", "value": layer_name},
-                {"short": False, "title": "Starts at", "value": starts_at},
-                {"short": False, "title": "Ends at", "value": ends_at},
-            ],
-        }
-
-        return {
-            "channel_id": channel_id,
-            "message": "",
-            "props": {"attachments": [attachment]},
-        }
-
-    def _should_use_bot_api(self, config):
-        """Decide whether this channel should use Bot API mode."""
-        return config.get("mode") == "bot_api" or self._bot_api_ready(config)
-
-    def _bot_api_ready(self, config):
-        """Check that Mattermost Bot API config is complete."""
-        return bool(config.get("api_url") and config.get("bot_token") and config.get("channel_id"))
-
     def _request(self, config, method, path, payload=None):
         """Send a Mattermost REST API request."""
         api_url = config.get("api_url", "").rstrip("/")
@@ -229,20 +157,31 @@ class MattermostNotifier(IncomingWebhookNotifier):
             json=payload,
             headers={"Authorization": f"Bearer {config['bot_token']}"},
             timeout=10,
+            allow_redirects=False,
         )
+        if 300 <= response.status_code < 400:
+            raise OutboundHttpError("Mattermost Bot API returned a redirect. Configure the final API URL.")
         response.raise_for_status()
         return response.json()
 
     def _build_post_payload(self, channel, alert, text, event_type, include_actions=True):
         """Build a Mattermost post payload."""
         alert_url = build_alert_web_url(alert)
-        attachment = {
-            "fallback": alert.title,
-            "color": self._color_for_alert(alert, event_type),
-            "title": self._title_for_alert(alert, event_type),
-            "text": self._text_for_alert(alert, text, event_type),
-            "fields": self._fields(alert),
-        }
+        custom = channel_content(channel, alert, event_type)
+        if custom:
+            attachment = {
+                "fallback": custom.text,
+                "color": self._color_for_alert(alert, event_type),
+                "text": markdown_message(custom.text),
+            }
+        else:
+            attachment = {
+                "fallback": alert.title,
+                "color": self._color_for_alert(alert, event_type),
+                "title": self._title_for_alert(alert, event_type),
+                "text": self._text_for_alert(alert, text, event_type),
+                "fields": self._fields(alert),
+            }
 
         if alert_url:
             attachment["title_link"] = alert_url
@@ -324,6 +263,15 @@ class MattermostNotifier(IncomingWebhookNotifier):
             {"short": True, "title": "Source", "value": alert.source},
             {"short": True, "title": "Alert ID", "value": str(alert.id)},
         ]
+        for title, value in present_label_fields(alert):
+            fields.append({"short": True, "title": title, "value": value})
+
+        dashboard_url = alert_annotation(alert, "dashboard", "dashboard_url")
+
+        if dashboard_url:
+            fields.append(
+                {"short": False, "title": "Dashboard", "value": dashboard_url}
+            )
         service_links = format_service_links_markdown(alert)
         if service_links:
             fields.append(
@@ -369,9 +317,8 @@ class MattermostNotifier(IncomingWebhookNotifier):
     def _actions(self, channel, alert):
         """Return Mattermost action buttons signed without exposing the secret."""
         action_url = f"{Config.PUBLIC_BASE_URL.rstrip('/')}/api/integrations/mattermost/actions"
-        secret = self._callback_secret(channel)
-
-        if not secret:
+        secret = mattermost_callback_secret(channel.config or {})
+        if not channel.id or not secret:
             return []
 
         if is_alert_group_shelved(alert):
@@ -421,11 +368,6 @@ class MattermostNotifier(IncomingWebhookNotifier):
                 },
             },
         }
-
-    def _callback_secret(self, channel):
-        """Return the callback secret for Mattermost buttons."""
-        config = channel.config or {}
-        return config.get("callback_secret") or Config.MATTERMOST_ACTION_SECRET
 
     def _color_for_alert(self, alert, event_type):
         """Return the attachment border color."""

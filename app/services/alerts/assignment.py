@@ -11,10 +11,26 @@ from app.db import database_proxy as db
 from app.modules.common import utc_now
 from app.modules.db import alerts_repo, audit_repo
 from app.modules.db.models import AlertGroup, Team, TeamUser, User
+from app.services.rbac import user_can_read_team
 
 
 class AlertGroupAssignmentError(ValueError):
     """Raised when a requested AlertGroup assignee is invalid."""
+
+
+def get_alert_for_assignee_notification(group_id, team_id) -> AlertGroup | None:
+    """Reload the alert and its eligible recipient together for this team's delivery."""
+    if team_id is None:
+        return None
+    group = (
+        AlertGroup.select(AlertGroup, User)
+        .join(User, on=(AlertGroup.assignee == User.id))
+        .where(AlertGroup.id == group_id, AlertGroup.team == team_id, User.active, ~User.deleted)
+        .get_or_none()
+    )
+    if group is None or not user_can_read_team(group.assignee, team_id):
+        return None
+    return group
 
 
 def _resolve_group(group_or_id) -> AlertGroup:

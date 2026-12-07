@@ -44,13 +44,17 @@ is a no-op and generates neither record. Similarly, `resolve` maps to
 | Resolve AlertGroup | `alert_group.resolve` | `resolved` |
 | Reopen AlertGroup | `alert_group.reopen` | `reopened` |
 | Change AlertGroup assignee | `alert_group.assignee_change` | `assignee_changed` |
+| Set, change or clear AlertGroup classification | `alert_group.classification.set`, `alert_group.classification.changed`, `alert_group.classification.cleared` | `alert_classification_set`, `alert_classification_changed`, `alert_classification_cleared` |
 | Set/reset manual AlertGroup priority | `alert_group.priority.set` / `alert_group.priority.reset` | `priority_changed` / `priority_auto_restored` |
 | Declare Incident | `incident.declare` | `incident_declared` |
 | Update Incident | `incident.update` | `incident_updated` |
 | Change Incident assignee | `incident.assignee_change` | `incident_assignee_changed` |
 | Change Incident status | `incident.status_change` | `incident_status_changed` |
 | Link/unlink AlertGroup | `incident.group_link` / `incident.group_unlink` | `incident_group_linked` / `incident_group_unlinked` |
+| Change AlertGroup link type | `incident.group_relation_change` | `incident_group_relation_changed` (link ID, AlertGroup ID, previous and new type) |
+| Move or consolidate Incident links during an AlertGroup merge | `incident.group_links_merge` | `incident_group_links_merged` (target group, source groups and resulting relation type) |
 | Reopen Incident via AlertGroup | `incident.reopen_by_alert_group` | `incident_reopened_by_alert_group` |
+| Merge operational Incidents | `incident.merge` for each Incident | `incident_merged_into` on the source and `incident_merged_from` on the target, with both Incident IDs |
 
 Internal integrations that call ACK/Resolve without an explicit source are
 recorded as `system`; upstream event handlers should identify their source.
@@ -156,6 +160,12 @@ of redaction, AuditLog insertion and structured logging. HTTP controllers use
 `write_audit()` to resolve the authenticated request actor/token before calling
 that helper. Domain services (including Maintenance) pass authenticated IDs
 explicitly to `record_audit()` and must never import a Flask request proxy.
+
+Change Intelligence review and incident-link commands take an explicit
+authenticated actor. The same user is recorded on the decision or link, the
+incident timeline event when present, and the audit entry. HTTP calls retain
+the personal API token ID. Internal calls made on behalf of a user record
+`system` transport and check that user's access inside the write transaction.
 
 Maintenance mutations clear the previous `reconciled_at` marker inside the
 command transaction. A successful immediate reconciliation or scheduler retry

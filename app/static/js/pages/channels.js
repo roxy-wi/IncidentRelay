@@ -1,6 +1,5 @@
 let channelsCache = [];
 let channelTeamsCache = [];
-let selectedChannelDetailsId = null;
 let emailDefaultTemplateCache = null;
 
 function loadChannels() {
@@ -107,6 +106,10 @@ function showChannelFields() {
 
     if (type === "telegram") {
         $('[data-channel-config="telegram"]').show();
+        return;
+    }
+    if (type === "max") {
+        $('[data-channel-config="max"]').show();
         return;
     }
     if (type === "mattermost") {
@@ -276,6 +279,11 @@ function buildChannelConfig() {
         config.chat_id = $("#cfg-telegram-chat-id").val();
         return config;
     }
+    if (type === "max") {
+        config.bot_token = $("#cfg-max-bot-token").val();
+        config.chat_id = $("#cfg-max-chat-id").val();
+        return config;
+    }
     if (type === "mattermost") {
         return buildMattermostConfig(config);
     }
@@ -374,6 +382,7 @@ function collectChannelPayload() {
         name: $("#channel-name").val(),
         channel_type: $("#channel-type").val(),
         config: buildChannelConfig(),
+        template_id: Number($("#channel-template").val()) || null,
         enabled: $("#channel-enabled").is(":checked"),
     };
 }
@@ -383,13 +392,6 @@ function refreshChannels() {
         channelsCache = asArray(channels);
         renderChannelsSummary(channelsCache);
         renderChannels();
-        if (selectedChannelDetailsId) {
-            restoreChannelDetails();
-        } else if (channelsCache.length) {
-            renderChannelDetails(channelsCache[0]);
-        } else {
-            renderChannelDetailsEmpty();
-        }
     });
 }
 
@@ -417,19 +419,11 @@ function renderChannelRow(channel) {
     const row = $("<tr>");
     const mode = getChannelModeLabel(channel);
 
-    row.append(
-        $("<td>")
-            .append(
-                $("<button>")
-                    .attr("type", "button")
-                    .addClass("name-button")
-                    .text(channel.name || "-")
-                    .on("click", function () {
-                        renderChannelDetails(channel);
-                    })
-            )
-            .append($("<div>").addClass("row-subtitle").text(i18n.t("channels.row.id", {id: channel.id})))
-    );
+    const name = canWriteObject(channel)
+        ? $("<button>").attr("type", "button").addClass("name-button").on("click", () => editChannel(channel.id))
+        : $("<span>");
+    row.append($("<td>").append(name.text(channel.name || "-"))
+        .append($("<div>").addClass("row-subtitle").text(i18n.t("channels.row.id", {id: channel.id}))));
     row.append($("<td>").text(channel.group_name || channel.group_slug || "-"));
     row.append($("<td>").text(channel.team_name|| channel.team_slug || "-"));
     row.append($("<td>").append($("<span>").addClass("channel-type-pill").text(getChannelTypeLabel(channel.channel_type))));
@@ -543,6 +537,7 @@ function editChannel(id) {
 
     $("#channel-form-title").text(i18n.t("channels.form.edit", {id: id}));
     $("#channel-id").val(channel.id);
+    $("#save-channel, #channel-form-templates").prop("disabled", true);
 
     const team = channelTeamsCache.find(function (item) {
         return Number(item.id) === Number(channel.team_id);
@@ -550,10 +545,13 @@ function editChannel(id) {
     if (team && team.group_id) {
         $("#channel-group").val(String(team.group_id));
         loadChannelTeams(function () {
+            if (Number($("#channel-id").val()) !== channel.id) return;
             $("#channel-team").val(String(channel.team_id || ""));
+            loadChannelTemplates(channel.template_id);
         });
     } else {
         $("#channel-team").val(String(channel.team_id || ""));
+        loadChannelTemplates(channel.template_id);
     }
 
     $("#channel-name").val(channel.name);
@@ -568,6 +566,10 @@ function editChannel(id) {
 function stripVisibleChannelConfig(type, config) {
     config = Object.assign({}, config || {});
     if (type === "telegram") {
+        delete config.bot_token;
+        delete config.chat_id;
+    }
+    if (type === "max") {
         delete config.bot_token;
         delete config.chat_id;
     }
@@ -610,6 +612,10 @@ function fillChannelFields(type, config) {
     if (type === "telegram") {
         $("#cfg-telegram-bot-token").val(config.bot_token || "");
         $("#cfg-telegram-chat-id").val(config.chat_id || "");
+    }
+    if (type === "max") {
+        $("#cfg-max-bot-token").val(config.bot_token || "");
+        $("#cfg-max-chat-id").val(config.chat_id || "");
     }
     if (type === "mattermost") {
         $("#cfg-mm-mode").val(config.mode || (config.api_url ? "bot_api" : "webhook"));
@@ -676,6 +682,7 @@ function fillChannelFields(type, config) {
 function clearChannelFields() {
     $("#cfg-telegram-bot-token").val("");
     $("#cfg-telegram-chat-id").val("");
+    $("#cfg-max-bot-token, #cfg-max-chat-id").val("");
     $("#cfg-webhook-url").val("");
     $("#cfg-mm-mode").val("bot_api");
     $("#cfg-mm-api-url").val("");
@@ -749,10 +756,6 @@ function deleteChannel(channel) {
         confirmClass: "btn-danger",
     }, function () {
         apiDelete("/api/channels/" + channel.id, function () {
-            if (Number(selectedChannelDetailsId) === Number(channel.id)) {
-                selectedChannelDetailsId = null;
-                renderChannelDetailsEmpty();
-            }
             refreshChannels();
         });
     });
@@ -779,13 +782,17 @@ function resetChannelForm() {
     $("#channel-config-json").val("{}");
     $("#channel-enabled").prop("checked", true);
     clearChannelFields();
-    loadChannelTeams();
+    $("#save-channel, #channel-form-templates").prop("disabled", true);
+    loadChannelTeams(function () {
+        if (!$("#channel-id").val()) loadChannelTemplates();
+    });
     showChannelFields();
 }
 
 function getChannelTypeLabel(type) {
     const labels = {
         telegram: "channels.type.telegram",
+        max: "channels.type.max",
         mattermost: "channels.type.mattermost",
         slack: "channels.type.slack",
         lark: "channels.type.lark",
@@ -924,138 +931,6 @@ function fillChannelTypeFilter(types) {
     }
 }
 
-function channelDetailsItem(label, value) {
-    return $("<div>")
-        .addClass("details-item")
-        .append($("<div>").addClass("details-label").text(label))
-        .append($("<div>").addClass("details-value").text(value || "-"));
-}
-
-function getSafeChannelConfigSummary(channel) {
-    const config = channel.config || {};
-    if (channel.channel_type === "mattermost") {
-        return getChannelModeLabel(channel);
-    }
-    if (channel.channel_type === "email") {
-        return getChannelModeLabel(channel) + " · " + i18n.t(
-            config.html_template ? "channels.email.template_custom" : "channels.email.template_default"
-        );
-    }
-    if (channel.channel_type === "slack") {
-        const mode = getChannelModeLabel(channel);
-
-        if (mode === "bot_api") {
-            if (!config.bot_token || !config.channel_id) {
-                return i18n.t("channels.config.bot_incomplete");
-            }
-            const connectionMode = config.connection_mode || "http";
-            const actionsReady = connectionMode === "socket_mode"
-                ? Boolean(config.app_token)
-                : Boolean(config.signing_secret);
-            if (!actionsReady) {
-                return i18n.t("channels.config.bot_incomplete");
-            }
-            return connectionMode === "socket_mode"
-                ? i18n.t("channels.config.bot_socket_ready")
-                : i18n.t("channels.config.bot_http_ready");
-        }
-
-        return (
-            config.webhook_url
-                ? i18n.t("channels.config.webhook_ready")
-                : i18n.t("channels.config.webhook_missing")
-        );
-    }
-    if (["lark", "webhook", "discord", "teams"].includes(channel.channel_type)) {
-        return config.webhook_url ? i18n.t("channels.config.webhook_ready") : i18n.t("channels.config.webhook_missing");
-    }
-    if (channel.channel_type === "telegram") {
-        return config.chat_id ? i18n.t("channels.config.chat_ready") : i18n.t("channels.config.chat_missing");
-    }
-    return "-";
-}
-
-function renderChannelDetails(channel) {
-    selectedChannelDetailsId = channel.id;
-    $("#channel-details-subtitle").text((channel.team_name || channel.team_slug || "-") + " / " + (channel.enabled ? i18n.t("channels.status.enabled") : i18n.t("channels.status.disabled")));
-
-    const body = $("#channel-details-body");
-    body.empty();
-    body.append(
-        $("<div>")
-            .addClass("details-list")
-            .append(channelDetailsItem(i18n.t("channels.details.name"), channel.name))
-            .append(channelDetailsItem(i18n.t("channels.details.group"), channel.group_slug))
-            .append(channelDetailsItem(i18n.t("channels.details.team"), channel.team_name || channel.team_slug || "-"))
-            .append(channelDetailsItem(i18n.t("channels.details.type"), getChannelTypeLabel(channel.channel_type)))
-            .append(channelDetailsItem(i18n.t("channels.details.mode"), getChannelModeLabel(channel)))
-            .append(channelDetailsItem(i18n.t("channels.details.severity"), getChannelSeverityLabel(channel)))
-            .append(channelDetailsItem(i18n.t("channels.details.status"), channel.enabled ? i18n.t("channels.status.enabled") : i18n.t("channels.status.disabled")))
-            .append(channelDetailsItem(i18n.t("channels.details.config"), getSafeChannelConfigSummary(channel)))
-    );
-
-    const actions = $("<div>").addClass("details-actions");
-    appendIconActionIfAllowed(actions, channel, {
-        required: "write",
-        icon: "fas fa-edit",
-        label: i18n.t("channels.actions.edit_channel"),
-        onClick: function () {
-            editChannel(channel.id);
-        },
-    });
-    appendIconActionIfAllowed(actions, channel, {
-        required: "write",
-        icon: "fas fa-paper-plane",
-        label: i18n.t("channels.actions.test_channel"),
-        onClick: function () {
-            testChannel(channel.id);
-        },
-    });
-    appendIconActionIfAllowed(actions, channel, {
-        required: "write",
-        icon: channel.enabled ? "fas fa-pause" : "fas fa-play",
-        label: channel.enabled ? i18n.t("channels.actions.disable_channel") : i18n.t("channels.actions.enable_channel"),
-        className: channel.enabled ? "btn-warning" : "btn-success",
-        onClick: function () {
-            if (channel.enabled) {
-                disableChannel(channel);
-            } else {
-                enableChannel(channel);
-            }
-        },
-    });
-    appendIconActionIfAllowed(actions, channel, {
-        required: "delete",
-        icon: "fas fa-trash-alt",
-        label: i18n.t("channels.actions.delete_channel"),
-        className: "btn-danger",
-        onClick: function () {
-            deleteChannel(channel);
-        },
-    });
-
-    if (actions.children().length) {
-        body.append(actions);
-    }
-}
-
-function restoreChannelDetails() {
-    const selected = channelsCache.find(function (channel) {
-        return Number(channel.id) === Number(selectedChannelDetailsId);
-    });
-    if (selected) {
-        renderChannelDetails(selected);
-        return;
-    }
-    renderChannelDetailsEmpty();
-}
-
-function renderChannelDetailsEmpty() {
-    selectedChannelDetailsId = null;
-    $("#channel-details-subtitle").text(i18n.t("channels.details.select"));
-    $("#channel-details-body").empty().append($("<p>").addClass("muted").text(i18n.t("channels.details.select_help")));
-}
-
 function openCreateChannelModal() {
     resetChannelForm();
     $("#channel-form-title").text(i18n.t("channels.form.create"));
@@ -1090,7 +965,8 @@ function setChannelNotifySeverities(severities) {
 }
 
 $(document).on("change", "#channel-group", function () {
-    loadChannelTeams();
+    $("#save-channel, #channel-form-templates").prop("disabled", true);
+    loadChannelTeams(() => loadChannelTemplates());
 });
 $(document).on("change", "#channel-type", showChannelFields);
 $(document).on("change", "#cfg-mm-mode", showMattermostModeFields);
@@ -1108,16 +984,6 @@ $(document).on("change", "#channels-type-filter, #channels-status-filter", rende
 $(document).on("click", "#open-channel-create-modal", openCreateChannelModal);
 $(document).on("click", "#close-channel-form-modal", function () {
     closeAppModal("#channel-form-modal");
-});
-$(document).on("click", "#channel-form-modal", function (event) {
-    if (event.target === this) {
-        closeAppModal("#channel-form-modal");
-    }
-});
-$(document).on("keydown", function (event) {
-    if (event.key === "Escape" && $("#channel-form-modal").hasClass("is-open")) {
-        closeAppModal("#channel-form-modal");
-    }
 });
 $(document).on("click", "#format-channel-config-json", function () {
     formatJsonTextarea("#channel-config-json", {}, "Advanced JSON config");

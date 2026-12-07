@@ -13,8 +13,7 @@ from app.services.alerts.reminders import send_unacked_reminders
 from app.services.db_lock import acquire_db_lock, release_db_lock
 from app.services.metrics import record_worker_heartbeat
 from app.services.notifications.shift_notifications import (
-    send_due_oncall_shift_email_notifications,
-    send_due_oncall_shift_mattermost_notifications,
+    send_due_oncall_shift_notifications,
 )
 from app.services.notifications.rules import process_due_user_notifications
 from app.services.notifications.incidents import process_due_incident_notifications
@@ -82,53 +81,9 @@ def reminder_job():
             db.close()
 
 
-def oncall_shift_email_job():
+def oncall_shift_notification_job():
     """
-    Send on-call shift start/end email notifications under a database lock.
-    """
-    if db.is_closed():
-        db.connect(reuse_if_open=True)
-
-    owner = None
-
-    try:
-        owner = acquire_db_lock("oncall_shift_email_job")
-
-        if not owner:
-            logger.debug("on-call shift email job skipped because lock is busy")
-            return 0
-
-        logger.info("on-call shift email job started")
-
-        count = send_due_oncall_shift_email_notifications()
-
-        logger.info(
-            "on-call shift email job finished",
-            extra={
-                "extra": {
-                    "event_type": "scheduler",
-                    "oncall_shift_emails_sent": count,
-                }
-            },
-        )
-
-        return count
-
-    except Exception:
-        logger.exception("on-call shift email job failed")
-        return 0
-
-    finally:
-        if owner:
-            release_db_lock("oncall_shift_email_job", owner)
-
-        if not db.is_closed():
-            db.close()
-
-
-def oncall_shift_mattermost_job():
-    """
-    Send personal Mattermost on-call shift start notifications under a database lock.
+    Send on-call notifications and advance reminders under a database lock.
     """
     if db.is_closed():
         db.connect(reuse_if_open=True)
@@ -136,22 +91,22 @@ def oncall_shift_mattermost_job():
     owner = None
 
     try:
-        owner = acquire_db_lock("oncall_shift_mattermost_job")
+        owner = acquire_db_lock("oncall_shift_notification_job")
 
         if not owner:
-            logger.debug("on-call shift Mattermost job skipped because lock is busy")
+            logger.debug("on-call shift notification job skipped because lock is busy")
             return 0
 
-        logger.info("on-call shift Mattermost job started")
+        logger.info("on-call shift notification job started")
 
-        count = send_due_oncall_shift_mattermost_notifications()
+        count = send_due_oncall_shift_notifications()
 
         logger.info(
-            "on-call shift Mattermost job finished",
+            "on-call shift notification job finished",
             extra={
                 "extra": {
                     "event_type": "scheduler",
-                    "oncall_shift_mattermost_sent": count,
+                    "oncall_shift_notifications_sent": count,
                 }
             },
         )
@@ -159,12 +114,12 @@ def oncall_shift_mattermost_job():
         return count
 
     except Exception:
-        logger.exception("on-call shift Mattermost job failed")
+        logger.exception("on-call shift notification job failed")
         return 0
 
     finally:
         if owner:
-            release_db_lock("oncall_shift_mattermost_job", owner)
+            release_db_lock("oncall_shift_notification_job", owner)
 
         if not db.is_closed():
             db.close()
@@ -787,39 +742,16 @@ def start_scheduler():
     )
 
     _scheduler.add_job(
-        oncall_shift_email_job,
+        oncall_shift_notification_job,
         "interval",
-        seconds=int(
-            getattr(
-                Config,
-                "ONCALL_SHIFT_EMAIL_CHECK_INTERVAL_SECONDS",
-                Config.REMINDER_INTERVAL_SECONDS,
-            )
-        ),
+        seconds=min(Config.ONCALL_SHIFT_EMAIL_CHECK_INTERVAL_SECONDS, Config.ONCALL_SHIFT_MATTERMOST_CHECK_INTERVAL_SECONDS)
+        if Config.ONCALL_SHIFT_MATTERMOST_ENABLED else Config.ONCALL_SHIFT_EMAIL_CHECK_INTERVAL_SECONDS,
         max_instances=1,
         coalesce=True,
         next_run_time=utc_now(),
-        id="oncall_shift_email_job",
+        id="oncall_shift_notification_job",
         replace_existing=True,
     )
-
-    if bool(getattr(Config, "ONCALL_SHIFT_MATTERMOST_ENABLED", True)):
-        _scheduler.add_job(
-            oncall_shift_mattermost_job,
-            "interval",
-            seconds=int(
-                getattr(
-                    Config,
-                    "ONCALL_SHIFT_MATTERMOST_CHECK_INTERVAL_SECONDS",
-                    Config.REMINDER_INTERVAL_SECONDS,
-                )
-            ),
-            max_instances=1,
-            coalesce=True,
-            next_run_time=utc_now(),
-            id="oncall_shift_mattermost_job",
-            replace_existing=True,
-        )
 
     _scheduler.add_job(
         user_notification_rules_job,

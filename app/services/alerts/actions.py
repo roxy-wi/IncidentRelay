@@ -6,6 +6,7 @@ from app.services.authorization import (
     refresh_authority, require_intake_route, require_intake_target,
 )
 from app.services.alerts.correlation import refresh_alert_group_correlations_safely
+from app.services.alerts.review_policy import require_classification_for_resolution
 from app.services.alerts.shelving import clear_shelve_on_resolve
 from app.services.notifications.delivery import update_alert_messages
 from app.services.notifications.rules import cancel_pending_group_deliveries
@@ -117,6 +118,7 @@ def resolve_alert(
     *,
     update_messages: bool = True,
     defer_stakeholder_notification: bool = False,
+    source_driven: bool = False,
     source: str = "system",
     api_token_id: int | None = None,
     intake_route=None,
@@ -149,6 +151,8 @@ def resolve_alert(
         if old_status in {"resolved", "merged"} or group_before.merged_into_id:
             return group_before
 
+        if not source_driven:
+            require_classification_for_resolution(group_before)
         event = alerts_repo.create_alert_event(
             group_id=group_before.id,
             event_type="resolved",

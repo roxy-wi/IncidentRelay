@@ -667,6 +667,7 @@ def _resolve_heartbeat_alert(
     recovery_delay = recovery_notification_delay_seconds()
     resolved = resolve_alert(
         group.id,
+        source_driven=True,
         user_id=None,
         update_messages=False,
         defer_stakeholder_notification=bool(recovery_delay),

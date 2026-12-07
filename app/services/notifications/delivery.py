@@ -5,7 +5,7 @@ from app.notifiers.registry import get_notifier
 from app.services.links import build_alert_web_url, build_source_event_url
 from app.services.severity import normalize_severity, normalize_severity_list
 from app.services.routing.service_context import format_service_context_plain, service_display_name
-from app.services.notifications import rules
+from app.services.notifications import personal, rules
 from app.services.alerts.priority import alert_priority_label, format_alert_title_with_priority
 from app.services.alerts.maintenance_state import is_notification_lifecycle_suppressed
 from app.services.alerts.shelving import is_alert_group_shelved
@@ -415,6 +415,9 @@ def notify_alert(
             )
             channel_outcomes[channel.id] = {"status": "failed", "error": str(exc)}
 
+    if event_type in EDITABLE_EVENTS:
+        personal.refresh_alert_cards(group, event_type)
+
     if enqueue_rules:
         try:
             rule_options = {}
@@ -551,4 +554,5 @@ def update_alert_messages(group, event_type):
                 ),
             )
 
+    personal.refresh_alert_cards(group, event_type)
     return updated_count

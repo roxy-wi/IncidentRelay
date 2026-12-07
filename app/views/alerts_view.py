@@ -3,6 +3,8 @@ from flask import Blueprint, jsonify, request
 
 from app.api.schemas.alerts import (
     AlertActivityQuerySchema,
+    AlertClassificationUpdate,
+    AlertReviewVersion,
     AlertAnalyticsQuerySchema,
     AlertAnalyticsSelectionQuerySchema,
     AlertDetailQuerySchema,
@@ -13,12 +15,15 @@ from app.api.schemas.alerts import (
 )
 from app.modules.db import alerts_repo, incident_core_repo, incidents_repo, notifications_repo
 from app.services.alerts.actions import acknowledge_alert, resolve_alert
+from app.services.alerts.review_policy import ClassificationRequired
 from app.services.alerts.analytics import build_alert_analytics_v1, select_analytics_groups
 from app.services.alerts.assignment import set_alert_group_assignee
+from app.services.alerts.classification import can_classify, review_data, update_review
 from app.services.alerts.shelving import shelve_alert_group, unshelve_alert_group
 from app.services.audit import current_api_token_id, write_audit
 from app.services.rbac import (
     can_access_team_or_group_resource,
+    can_read_team_object,
     can_respond_team,
     get_allowed_team_ids,
     is_admin_user,
@@ -74,6 +79,9 @@ ALERT_GROUP_ACTIVITY_EVENT_TYPES = frozenset({
     "alert_group_unshelved",
     "alert_group_shelve_expired",
     "assignee_changed",
+    "alert_classification_set",
+    "alert_classification_changed",
+    "alert_classification_cleared",
     "priority_changed",
     "priority_auto_updated",
     "priority_auto_recalculated",
@@ -187,6 +195,7 @@ def list_alerts():
         source=payload.source,
         severity=payload.severity,
         priority=payload.priority,
+        classification=payload.classification,
         service_id=payload.service_id,
         service_slug=payload.service_slug,
         service_status=payload.service_status,
@@ -203,14 +212,15 @@ def list_alerts():
         include_merged=payload.include_merged,
     )
 
+    items = []
+    for group in page["items"]:
+        item = serialize_alert_group(group, current_user=current_user)
+        review = getattr(group, "list_review", None)
+        item["classification"] = review.classification if review else None
+        item["review_required"] = bool(group.review_required)
+        items.append(item)
     return jsonify({
-        "items": [
-            serialize_alert_group(
-                group,
-                current_user=current_user,
-            )
-            for group in page["items"]
-        ],
+        "items": items,
         "pagination": page["pagination"],
         "summary": page["summary"],
         "sort": page["sort"],
@@ -392,10 +402,12 @@ def resolve_alert_view(alert_id):
         return error
 
     user_id = getattr(_request_user(), "id", None)
-    group = resolve_alert(
-        alert_id, user_id=user_id, source="api",
-        api_token_id=current_api_token_id(),
-    )
+    try:
+        group = resolve_alert(
+            alert_id, user_id=user_id, source="api", api_token_id=current_api_token_id(),
+        )
+    except ClassificationRequired:
+        return make_error_response("classification_required", ClassificationRequired.user_message, 409)
 
     return jsonify(
         serialize_alert_group(
@@ -403,6 +415,42 @@ def resolve_alert_view(alert_id):
             current_user=_request_user(),
         )
     )
+
+
+@alerts_bp.route("/<int:alert_id>/classification", methods=["GET", "PUT", "DELETE"])
+def alert_group_classification(alert_id):
+    """Read, replace or clear the operator's assessment of an AlertGroup."""
+    if request.method in ("GET", "HEAD"):
+        group, error = _get_alert_group_or_404(alert_id)
+        if error:
+            return error
+        user = _request_user()
+        if not can_classify(user, group.team_id):
+            if not group.team_id:
+                return make_error_response("forbidden", "AlertGroup has no team scope", 403)
+            error = require_team_read(group.team_id)
+            if error:
+                return error
+        return jsonify(review_data(group, user))
+
+    if request.method == "DELETE":
+        payload, error = validate_query(AlertReviewVersion)
+        update = None
+    else:
+        payload, error = validate_body(AlertClassificationUpdate)
+        update = payload
+    if error:
+        return error
+    try:
+        return jsonify(update_review(alert_id, expected_version=payload.version, update=update))
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
+    except LookupError as exc:
+        return _not_found(str(exc))
+    except IncidentConflictError as exc:
+        return make_error_response("conflict", str(exc), 409, reason=getattr(exc, "reason", "conflict"))
+    except ValueError as exc:
+        return make_error_response("validation_error", str(exc), 400, reason=getattr(exc, "reason", "invalid"))
 
 
 @alerts_bp.route("/<int:alert_id>/assignee", methods=["PUT"])
@@ -451,11 +499,16 @@ def get_alert_group_active_incident(alert_id):
     if error:
         return error
 
+    user = _request_user()
+    if group.team_id is None and not is_admin_user(user):
+        return make_error_response("forbidden", "AlertGroup has no team scope", 403)
     link = incident_core_repo.active_link_for_group(group.id)
+    if link and not can_read_team_object(user, link.incident):
+        link = None
     return jsonify(
         serialize_alert_group_incident_link(
             link,
-            current_user=_request_user(),
+            current_user=user,
         )
     )
 
@@ -471,6 +524,7 @@ def create_incident_from_alert_group_view(alert_id):
     try:
         incident = create_incident_from_alert_group(
             group.id,
+            user=_request_user(),
             user_id=_request_user_id(),
             api_token_id=current_api_token_id(),
             source="api",
@@ -479,6 +533,8 @@ def create_incident_from_alert_group_view(alert_id):
             priority_slug=payload.priority,
             assignee_id=payload.assignee_id,
         )
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
     except IncidentConflictError as exc:
         return make_error_response("conflict", str(exc), 409)
     except IncidentValidationError as exc:
@@ -598,29 +654,13 @@ def merge_alert_groups_view(target_group_id):
     user = _request_user()
     user_id = getattr(user, "id", None)
 
-    # Merge mutation, timeline and audit must commit or roll back together.
     try:
-        with incident_core_repo.write_transaction():
-            group = group_state.merge_alert_groups(
-                target_group_id=target_group_id,
-                source_group_ids=source_group_ids,
-                user_id=user_id,
-                reason=reason,
-            )
-
-            write_audit(
-                "alert_group.merge",
-                object_type="alert_group",
-                object_id=group.id,
-                team_id=group.team.id if group.team else None,
-                user_id=user_id,
-                data={
-                    "target_group_id": target_group_id,
-                    "source_group_ids": source_group_ids,
-                    "reason": reason,
-                },
-            )
-    except alerts_repo.AlertGroupMergeConflict as exc:
+        group = group_state.merge_alert_groups(
+            target_group_id=target_group_id, source_group_ids=source_group_ids, user_id=user_id, reason=reason,
+        )
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
+    except (alerts_repo.AlertGroupMergeConflict, IncidentConflictError) as exc:
         return make_error_response(
             error="conflict",
             message=str(exc),

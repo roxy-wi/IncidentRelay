@@ -3,9 +3,11 @@ import hmac
 import json
 import time
 from types import SimpleNamespace
+from unittest.mock import Mock
 from urllib.parse import urlencode
 
 from app.notifiers.slack import actions as slack_actions
+from app.services.alerts.review_policy import ClassificationRequired
 
 
 SIGNING_SECRET = "test-signing-secret"
@@ -245,6 +247,21 @@ def test_slack_action_resolves_alert(
             "user_id": user.id,
         }
     ]
+
+
+def test_resolve_action_returns_classification_prompt(client, monkeypatch, classification_prompt):
+    install_action_mocks(monkeypatch)
+    monkeypatch.setattr(slack_actions, "resolve_alert", Mock(side_effect=ClassificationRequired()))
+    timestamp = str(int(time.time()))
+    body = make_action_body(action="resolve")
+    response = client.post(
+        "/api/integrations/slack/actions",
+        data=body,
+        content_type="application/x-www-form-urlencoded",
+        headers={"X-Slack-Request-Timestamp": timestamp, "X-Slack-Signature": sign_body(body, timestamp)},
+    )
+    assert response.status_code == 409
+    assert response.get_json() == {"error": "classification_required", "message": classification_prompt}
 
 
 def test_slack_action_rejects_invalid_signature(

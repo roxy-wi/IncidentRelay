@@ -1,5 +1,7 @@
 
-from app.modules.db.models import Group, SsoGroupMapping, SsoIdentity, SsoProvider, Team
+from app.modules.db.models import Group, SamlLoginReceipt, SsoGroupMapping, SsoIdentity, SsoProvider, Team
+from app.modules.db.transactions import write_transaction
+from app.modules.token_hashing import hash_token
 from app.modules.sso.crypto import encrypt_secret
 from app.modules.sso.saml_security import normalize_sso_extra_config
 from app.modules.common import utc_now
@@ -43,6 +45,17 @@ PROVIDER_FIELDS = [
     "saml_name_id_format",
     "extra_config",
 ]
+
+
+def record_saml_login(provider_id, request_id, response_id, assertion_id, expires_at):
+    """Claim all three IDs atomically. Concurrent callbacks can only win once."""
+    with write_transaction():
+        SamlLoginReceipt.delete().where(SamlLoginReceipt.expires_at <= utc_now()).execute()
+        return SamlLoginReceipt.insert(
+            provider=provider_id, request_hash=hash_token(request_id),
+            response_hash=hash_token(response_id), assertion_hash=hash_token(assertion_id),
+            expires_at=expires_at,
+        ).on_conflict_ignore().as_rowcount().execute() == 1
 
 
 def list_providers(include_disabled=True, include_deleted=False):

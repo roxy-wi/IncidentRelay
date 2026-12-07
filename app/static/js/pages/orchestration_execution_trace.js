@@ -138,9 +138,10 @@ function orchestrationExecutionTracePresentation(row, trace) {
         version_id: row.version_id,
         duration_ms: row.duration_ms == null ? undefined : row.duration_ms,
         selected_normalizer: row.integration_name || row.source,
-        input_output_diff: execution
-            ? orchestrationExecutionTraceDiff(trace.initial_context || {}, context)
-            : {changed: false, total_changes: 0, changes: []},
+        input_output_diff: trace.initial_context && typeof trace.initial_context === "object" &&
+            execution?.context && typeof execution.context === "object"
+            ? orchestrationExecutionTraceDiff(trace.initial_context, execution.context)
+            : null,
         errors: errors,
     };
 
@@ -179,8 +180,8 @@ function switchOrchestrationExecutionTraceTab(tab) {
 
 function renderOrchestrationExecutionTraceDetails(row, trace) {
     const data = orchestrationExecutionTracePresentation(row, trace);
-    const applied = trace.applied === true;
-    const mode = trace.mode || row.mode || "disabled";
+    const applied = row.applied ?? trace.applied;
+    const mode = trace.mode || row.mode;
 
     renderOrchestrationSimulationOverview(data, "#orchestration-execution-overview");
     renderOrchestrationSimulationSummary(data, "#orchestration-execution-summary", {recorded: true});
@@ -192,18 +193,52 @@ function renderOrchestrationExecutionTraceDetails(row, trace) {
     $("#orchestration-execution-metadata").empty().append(
         orchestrationSimulationMetric(
             i18n.t("orchestrations.executions.mode"),
-            i18n.t("orchestrations.mode." + mode, {}, mode),
+            mode ? i18n.t("orchestrations.mode." + mode, {}, mode) : "—",
             {badge: true, badgeKind: mode === "active" ? "status-active" : "status-muted"}
         ),
         orchestrationSimulationMetric(
             i18n.t("orchestrations.executions.application"),
-            i18n.t(applied ? "orchestrations.executions.applied" : "orchestrations.executions.not_applied"),
+            typeof applied === "boolean" ? i18n.t(applied ? "orchestrations.executions.applied" : "orchestrations.executions.not_applied") : "—",
             {badge: true, badgeKind: applied ? "status-active" : "status-warning"}
         )
     );
-
-    switchOrchestrationExecutionTraceTab("summary");
 }
+
+function openOrchestrationExecutionTrace(row, tab, opener) {
+    const trace = row.trace || row.trace_json || row;
+    const notes = asArray(trace.result?.context?.result?.notes);
+    const list = $("#orchestration-execution-notes-list").empty();
+    notes.forEach(note => list.append($("<li>").text(note)));
+    $("#orchestration-execution-notes").toggleClass("is-hidden", !notes.length);
+    const id = row.execution_id ?? row.id;
+    $("#orchestration-execution-modal-subtitle").text(id == null ? "" : "#" + id);
+    $("#orchestration-execution-trace").text(orchestrationJson(trace));
+    renderOrchestrationExecutionTraceDetails(row, trace);
+    switchOrchestrationExecutionTraceTab(tab);
+
+    const parent = $(opener).closest(".app-modal").prop("inert", true);
+    const modal = openAppModal("#orchestration-execution-modal");
+    modal.one("appmodal:closed", function () {
+        parent.prop("inert", false);
+        $(opener).trigger("focus");
+    });
+    modal.find(".app-modal-body").scrollTop(0);
+    modal.find("[aria-selected=true]").trigger("focus");
+}
+
+$(document).on("keydown", "#orchestration-execution-modal", function (event) {
+    if (event.key === "Escape") {
+        event.stopImmediatePropagation();
+        closeAppModal(this);
+    } else if (event.key === "Tab") {
+        const controls = $(this).find("button:enabled:visible, [tabindex='0']:visible");
+        const edge = event.shiftKey ? controls.first() : controls.last();
+        if (document.activeElement === edge[0]) {
+            event.preventDefault();
+            (event.shiftKey ? controls.last() : controls.first()).trigger("focus");
+        }
+    }
+});
 
 $(document).on("click", "[data-execution-trace-tab]", function () {
     switchOrchestrationExecutionTraceTab($(this).attr("data-execution-trace-tab"));

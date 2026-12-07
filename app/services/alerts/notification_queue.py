@@ -6,9 +6,9 @@ from datetime import timedelta
 
 from flask import current_app, has_app_context
 
-from app import Config
+from app.settings import Config
 from app.db import database_proxy as db
-from app.modules.db.models import AlertGroup, RecoveryNotificationDelivery
+from app.modules.db.models import AlertGroup, RecoveryNotificationDelivery, UserNotificationDelivery
 from app.services.alerts.reopen import lock_grouping_identity
 from app.modules.db import alerts_repo, notifications_repo
 from app.modules.db.transactions import write_transaction
@@ -409,9 +409,14 @@ def _process_due_firing_group(selected_group, *, now):
             )
             return "sent"
 
+        has_messenger = UserNotificationDelivery.select().where(
+            UserNotificationDelivery.id.in_(deferred_voice_deliveries),
+            UserNotificationDelivery.method != "voice_call",
+        ).exists()
+        queued_kind = "personal" if has_messenger else "voice"
         alerts_repo.create_alert_event(
-            group_id=group.id, event_type=f"{event_type}_voice_queued",
-            message=f"Voice notifications queued: {len(deferred_voice_deliveries)}",
+            group_id=group.id, event_type=f"{event_type}_{queued_kind}_queued",
+            message=f"Personal notifications queued: {len(deferred_voice_deliveries)}",
         )
 
     # No group/delivery row lock may span a voice provider call. In particular,

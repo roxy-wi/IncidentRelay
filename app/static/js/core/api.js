@@ -93,6 +93,17 @@ function translateKnownApiMessage(message) {
 
     const text = String(message);
     const messageKeys = {
+        "Selected alert groups belong to different open incidents": "incidents.links.merge_conflict",
+        "Incident links are being modified. Retry the merge": "incidents.links.merge_busy",
+        "Unlink the merged alert group before reopening this incident": "incidents.links.unlink_merged_before_reopen",
+        "Classify the alert group in IncidentRelay before resolving it.": "alert_details.review.before_resolve",
+        "Classification is disabled for this team": "alert_details.review.disabled",
+        "incident was modified after preview": "incidents.links.preview_stale",
+        "incident or alert group link was modified after preview": "incidents.links.preview_stale",
+        "the selected alert group has been merged": "incidents.links.group_merged",
+        "alert group is already linked with a different relation type": "incidents.links.different_type",
+        "alert group is already linked to another open incident": "incidents.links.other_incident",
+        "incident already has an active primary alert group": "incidents.links.primary_exists",
         "Authentication is required": "final.api.authentication_required",
         "Valid JWT token is required": "final.api.valid_jwt_required",
         "JWT or API token authentication is required": "final.api.jwt_or_api_required",

@@ -168,3 +168,13 @@ before trying again.
 API-token scope enforcement is fail closed. A protected `/api/...` endpoint
 must be mapped to a scope before an API token can access it. This prevents new
 API endpoints from silently becoming available to existing tokens.
+
+## Personal messages and on-call shifts
+
+In System settings, an administrator selects an existing bot channel per messenger. The legacy `[mattermost]` bot settings are deprecated and used until a channel is selected. Reselect the channel after changing the bot or server address. Its token stays in the channel settings.
+
+Enter your messenger user ID in your profile. Create a Telegram, Mattermost, Slack or MAX rule and select priorities, events and a delay. Select the responder request event for incident help requests. Private messages use your profile timezone. Shared messages use the installation timezone. After upgrading, move the Telegram priorities you need into profile rules. Start the bot first in Telegram and MAX. Slack bots need `im:write` and `chat:write`.
+
+Under On-call, choose any combination of Telegram, Mattermost, Slack and MAX for shift starts. The same messengers receive advance reminders when you set a lead time. Add the corresponding user IDs to your profile. Reminders default to off. Shift-end email is independently configurable.
+
+The 2.6 migration transfers each user's existing Mattermost choice into `shift_messengers`. New users start with an empty selection. Clients that used `notify_oncall_shift_start_mattermost` should read and update `shift_messengers` through `/api/profile`.

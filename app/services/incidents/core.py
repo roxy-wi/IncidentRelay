@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from typing import get_args
+
+from app.api.schemas.incidents import IncidentRelationType
 from app.db import database_proxy as db
 from app.modules.common import utc_now
 from app.modules.db import audit_repo, incident_core_repo, incidents_repo
-from app.modules.db.models import AlertGroup, Incident, IncidentStakeholder, Service, ServiceOwner, Team, User, UserGroup
+from app.modules.db.models import (
+    AlertGroup, Incident, IncidentAlertGroupLink, IncidentMerge, IncidentStakeholder,
+    Service, ServiceOwner, Team, User, UserGroup,
+)
 from app.modules.redaction import redact_secrets
+from app.services.authorization import AccessDenied, refresh_authority, token_allows_operation
 from app.services.notifications.incidents import enqueue_stakeholders
+from app.services.rbac import can_respond_team, is_admin_user
 
 
 VALID_STATUSES = {
@@ -29,7 +38,7 @@ STATUS_TRANSITIONS = {
     "closed": {"investigating"},
     "cancelled": set(),
 }
-CORE_RELATION_TYPES = {"primary", "related"}
+CORE_RELATION_TYPES = get_args(IncidentRelationType)
 
 
 class IncidentValidationError(ValueError):
@@ -38,6 +47,19 @@ class IncidentValidationError(ValueError):
 
 class IncidentConflictError(incident_core_repo.IncidentConflictError):
     pass
+
+
+def require_unmerged(incident):
+    """Check under the Incident write lock before modifying its historical record."""
+    if incident.workflow_status == "closed" and IncidentMerge.select().where(IncidentMerge.source == incident.id).exists():
+        raise IncidentConflictError("This incident has been merged. Open the canonical incident.")
+
+
+@contextmanager
+def mutable_incident(incident_id):
+    with incident_core_repo.incident_transaction(incident_id) as incident:
+        require_unmerged(incident)
+        yield incident
 
 
 def _require_team(team_id) -> Team:
@@ -195,7 +217,7 @@ def update_incident(
     if not changes:
         return incident
     try:
-        with db.atomic():
+        with mutable_incident(incident.id):
             updated = incident_core_repo.compare_and_swap(incident.id, expected_version, **changes)
             event = incident_core_repo.create_event(updated.id, "incident_updated", user_id=user_id, data={"fields": sorted(changes)})
             _audit(
@@ -224,7 +246,7 @@ def assign_incident(
     assignee = _require_user_in_team_group(assignee_id, team)
     old_assignee_id = incident.assignee_id
     try:
-        with db.atomic():
+        with mutable_incident(incident.id):
             updated = incident_core_repo.compare_and_swap(incident.id, expected_version, assignee=assignee)
             data = {"from_user_id": old_assignee_id, "to_user_id": getattr(assignee, "id", None)}
             incident_core_repo.create_event(updated.id, "incident_assignee_changed", user_id=user_id, data=data)
@@ -268,7 +290,16 @@ def transition_incident(
     elif incident.workflow_status == "closed" and new_status == "investigating":
         changes.update(closed_at=None, closed_by=None, resolved_at=None)
     try:
-        with db.atomic():
+        with mutable_incident(incident.id) as locked:
+            if locked.workflow_status == "closed" and new_status == "investigating":
+                # A group may have acquired a different open Incident while this one was closed.
+                links = incident_core_repo.list_active_links(incident.id)
+                for group_id in sorted(link.alert_group_id for link in links):
+                    group = incident_core_repo.lock_alert_group(group_id)
+                    if group is not None and group.merged_into_id:
+                        raise IncidentConflictError("Unlink the merged alert group before reopening this incident")
+                    if incident_core_repo.active_link_for_group(group_id):
+                        raise IncidentConflictError("alert group is already linked to another open incident")
             updated = incident_core_repo.compare_and_swap(incident.id, expected_version, **changes)
             data = {"from": incident.workflow_status, "to": new_status}
             event = incident_core_repo.create_event(updated.id, "incident_status_changed", user_id=user_id, data=data)
@@ -286,41 +317,67 @@ def transition_incident(
         raise IncidentConflictError(str(exc)) from exc
 
 
+def _validate_relation_type(relation_type):
+    if relation_type not in CORE_RELATION_TYPES:
+        raise IncidentValidationError(f"relation_type must be one of {', '.join(CORE_RELATION_TYPES)}")
+
+
+def _require_available_primary(incident_id, relation_type):
+    if relation_type == "primary" and incident_core_repo.active_primary_link(incident_id):
+        raise IncidentConflictError("incident already has an active primary alert group")
+
+
+def _require_link_responder(user, team_id):
+    authority = refresh_authority(lock=True)
+    actor = authority.user if authority.token else User.get_or_none(
+        User.id == getattr(user, "id", None), User.active == True, User.deleted == False,  # noqa: E712
+    )
+    if not actor or not (is_admin_user(actor) or (team_id and can_respond_team(actor, team_id))):
+        raise PermissionError("Team responder role is required for this incident")
+    return actor
+
+
 def link_alert_group(
     incident_id, alert_group_id, *, relation_type="related", user_id=None,
-    api_token_id=None, source="system",
+    api_token_id=None, source="system", user=None, expected_version=None,
 ):
     incident = incident_core_repo.get_incident(incident_id)
     if not incident:
         raise IncidentValidationError("incident not found")
-    if incident.workflow_status in TERMINAL_STATUSES:
-        raise IncidentValidationError("cannot link alert groups to a terminal incident")
     relation_type = str(relation_type or "related").strip().lower()
-    if relation_type not in CORE_RELATION_TYPES:
-        raise IncidentValidationError("relation_type must be primary or related in IncidentRelay 2.3")
+    _validate_relation_type(relation_type)
     alert_group = AlertGroup.get_or_none(AlertGroup.id == int(alert_group_id))
     if not alert_group:
         raise IncidentValidationError("alert group not found")
     if alert_group.team_id != incident.team_id:
         raise IncidentValidationError("alert group belongs to another team")
     with incident_core_repo.incident_transaction(incident.id) as locked_incident:
+        if user is not None:
+            _require_link_responder(user, locked_incident.team_id)
         # The AlertGroup lock also serializes links from different Incidents.
         locked_group = incident_core_repo.lock_alert_group(alert_group.id)
-        if locked_incident.workflow_status in TERMINAL_STATUSES:
-            raise IncidentValidationError("cannot link alert groups to a terminal incident")
         if not locked_group:
             raise IncidentValidationError("incident or alert group disappeared during linking")
+        if locked_group.team_id != locked_incident.team_id:
+            raise IncidentValidationError("alert group belongs to another team")
+        if expected_version is not None and locked_incident.row_version != expected_version:
+            raise IncidentConflictError("incident was modified after preview")
+        if locked_incident.workflow_status in TERMINAL_STATUSES:
+            raise IncidentValidationError("cannot link alert groups to a terminal incident")
+        if locked_group.merged_into_id or locked_group.status == "merged":
+            raise IncidentConflictError("the selected alert group has been merged")
         existing = incident_core_repo.active_link(incident.id, alert_group.id)
         if existing:
+            if expected_version is not None and existing.relation_type != relation_type:
+                raise IncidentConflictError("alert group is already linked with a different relation type")
             return existing
         conflicting = incident_core_repo.active_link_for_group(alert_group.id)
         if conflicting and conflicting.incident_id != incident.id:
             raise IncidentConflictError("alert group is already linked to another open incident")
-        if relation_type == "primary" and incident_core_repo.active_primary_link(incident.id):
-            raise IncidentConflictError("incident already has an active primary alert group")
+        _require_available_primary(incident.id, relation_type)
         link = incident_core_repo.create_link(
-            incident=incident,
-            alert_group=alert_group,
+            incident=locked_incident,
+            alert_group=locked_group,
             relation_type=relation_type,
             linked_by=user_id,
         )
@@ -333,17 +390,122 @@ def link_alert_group(
     return link
 
 
+def reconcile_merged_group_links(target, source_ids, *, user_id, authority, now):
+    """Move open Incident links while the merge transaction holds all group locks."""
+    groups = [target.id, *source_ids]
+    links = list(incident_core_repo.open_links_for_groups(groups))
+    if not any(link.alert_group_id != target.id for link in links):
+        return
+    if authority.token and not token_allows_operation(authority.token, ["incidents:write"]):
+        raise AccessDenied("Incident write permission is required to move alert group links")
+    if any(link.incident.team_id != target.team_id for link in links):
+        raise AccessDenied("Linked incident is outside the alert group team")
+    if len({link.incident_id for link in links}) > 1:
+        raise IncidentConflictError("Selected alert groups belong to different open incidents")
+
+    # Link editors lock Incident before AlertGroup. Never wait for that Incident
+    # while holding group locks. Re-read links after acquiring it (unlink/close).
+    incident = incident_core_repo.lock_incident(links[0].incident_id, skip_locked=True)
+    if incident is None:
+        raise IncidentConflictError("Incident links are being modified. Retry the merge")
+    if incident.team_id != target.team_id:
+        raise AccessDenied("Linked incident is outside the alert group team")
+    if authority.kind != "internal":
+        _require_link_responder(authority.user, incident.team_id)
+    links = list(incident_core_repo.open_links_for_groups(groups).order_by(
+        IncidentAlertGroupLink.linked_at, IncidentAlertGroupLink.id,
+    ))
+    sources = [link for link in links if link.alert_group_id != target.id]
+    if not sources:
+        return
+    existing = next((link for link in links if link.alert_group_id == target.id), None)
+    relation = (existing or sources[0]).relation_type
+    if any(link.relation_type == "primary" for link in sources):
+        relation = "primary"
+    for link in sources:
+        incident_core_repo.remove_link(link.id, user_id=user_id, removed_at=now)
+    if existing is None:
+        incident_core_repo.create_link(
+            incident=incident, alert_group=target, relation_type=relation, linked_by=user_id, linked_at=now,
+        )
+    elif existing.relation_type != relation:
+        existing.relation_type = relation
+        existing.save(only=[IncidentAlertGroupLink.relation_type])
+    incident_core_repo.compare_and_swap(incident.id, incident.row_version)
+    data = {
+        "alert_group_id": target.id, "relation_type": relation,
+        "source_group_ids": [link.alert_group_id for link in sources],
+    }
+    incident_core_repo.create_event(incident.id, "incident_group_links_merged", user_id=user_id, data=data)
+    _audit(
+        "incident.group_links_merge", incident, user_id=user_id, data=data,
+        api_token_id=getattr(authority.token, "id", None),
+        source="system" if authority.kind == "internal" else "api",
+    )
+
+
+def change_alert_group_relation(
+    incident_id, alert_group_id, *, link_id, relation_type, expected_version,
+    user, api_token_id=None, source="system",
+):
+    """Change the active link in place and record the old and new types atomically."""
+    _validate_relation_type(relation_type)
+    with incident_core_repo.incident_transaction(incident_id) as incident:
+        _require_link_responder(user, incident.team_id)
+        link = incident_core_repo.active_link(incident.id, alert_group_id)
+        if not link:
+            raise LookupError("Active Incident/AlertGroup link not found")
+        group = incident_core_repo.lock_alert_group(alert_group_id)
+        if not group:
+            raise LookupError("Alert group not found")
+        if group.team_id != incident.team_id:
+            raise PermissionError("Alert group is outside the incident team")
+        if incident.workflow_status in TERMINAL_STATUSES:
+            raise IncidentConflictError("cannot change alert group relations on a terminal incident")
+        if link.id != link_id or incident.row_version != expected_version:
+            raise IncidentConflictError("incident or alert group link was modified by another request")
+        if link.relation_type == relation_type:
+            link.incident = incident
+            return link
+        _require_available_primary(incident.id, relation_type)
+        data = {
+            "alert_group_id": group.id, "link_id": link.id,
+            "from": link.relation_type, "to": relation_type,
+        }
+        link.relation_type = relation_type
+        link.save(only=[IncidentAlertGroupLink.relation_type])
+        link.incident = incident_core_repo.compare_and_swap(incident.id, expected_version)
+        incident_core_repo.create_event(incident.id, "incident_group_relation_changed", user_id=user.id, data=data)
+        _audit(
+            "incident.group_relation_change", incident, user_id=user.id,
+            api_token_id=api_token_id, source=source, data=data,
+        )
+    return link
+
+
 def unlink_alert_group(
     incident_id, alert_group_id, *, user_id=None, api_token_id=None,
-    source="system",
+    source="system", user=None, link_id=None, expected_version=None,
 ):
     incident = incident_core_repo.get_incident(incident_id)
     if not incident:
         raise IncidentValidationError("incident not found")
-    with incident_core_repo.incident_transaction(incident.id):
+    with incident_core_repo.incident_transaction(incident.id) as locked_incident:
+        if user is not None:
+            actor = _require_link_responder(user, locked_incident.team_id)
+            group = incident_core_repo.lock_alert_group(alert_group_id)
+            if group is None:
+                return None
+            if group.team_id != locked_incident.team_id and not (
+                is_admin_user(actor) or (group.team_id and can_respond_team(actor, group.team_id))
+            ):
+                raise PermissionError("Team responder role is required for this alert group")
         link = incident_core_repo.active_link(incident.id, alert_group_id)
         if not link:
             return None
+        if ((link_id is not None and link.id != link_id)
+                or (expected_version is not None and locked_incident.row_version != expected_version)):
+            raise IncidentConflictError("incident or alert group link was modified after preview")
         removed = incident_core_repo.remove_link(link.id, user_id=user_id)
         data = {"alert_group_id": int(alert_group_id), "relation_type": link.relation_type}
         incident_core_repo.create_event(incident.id, "incident_group_unlinked", user_id=user_id, data=data)
@@ -357,6 +519,7 @@ def unlink_alert_group(
 def create_incident_from_alert_group(
     alert_group_id,
     *,
+    user=None,
     user_id=None,
     api_token_id=None,
     source="system",
@@ -364,6 +527,7 @@ def create_incident_from_alert_group(
     description=None,
     priority_slug=None,
     assignee_id=None,
+    notify=True,
 ):
     """Create a first-class Incident and primary-link one AlertGroup atomically."""
     group = AlertGroup.get_or_none(AlertGroup.id == int(alert_group_id))
@@ -373,6 +537,8 @@ def create_incident_from_alert_group(
         raise IncidentValidationError("alert group has no owning team")
     effective_priority = priority_slug or getattr(group, "priority_slug", None)
     with incident_core_repo.write_transaction():
+        if user is not None:
+            _require_link_responder(user, group.team_id)
         incident = create_incident(
             team_id=group.team_id,
             service_id=group.service_id,
@@ -393,6 +559,7 @@ def create_incident_from_alert_group(
             api_token_id=api_token_id,
             source=source,
         )
-    from app.services.incidents.stakeholders import notify_stakeholders
-    notify_stakeholders(incident, "created", skip_user_id=user_id)
+    if notify:
+        from app.services.incidents.stakeholders import notify_stakeholders
+        notify_stakeholders(incident, "created", skip_user_id=user_id)
     return incident

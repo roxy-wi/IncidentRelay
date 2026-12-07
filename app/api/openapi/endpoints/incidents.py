@@ -1,3 +1,5 @@
+from typing import get_args
+
 from app.api.openapi.common import (
     ERROR_SCHEMA,
     json_body,
@@ -5,6 +7,7 @@ from app.api.openapi.common import (
     query_param,
     response,
 )
+from app.api.schemas.incidents import IncidentRelationType
 
 
 INCIDENT_STATUS_VALUES = [
@@ -123,17 +126,17 @@ INCIDENT_UPDATE_SCHEMA = {
     },
 }
 
+INCIDENT_RELATION_TYPE_SCHEMA = {"type": "string", "enum": list(get_args(IncidentRelationType))}
+
 INCIDENT_LINK_SCHEMA = {
     "type": "object",
     "required": ["alert_group_id"],
     "additionalProperties": False,
     "properties": {
         "alert_group_id": {"type": "integer", "minimum": 1},
-        "relation_type": {
-            "type": "string",
-            "enum": ["primary", "related"],
-            "default": "related",
-        },
+        "relation_type": {**INCIDENT_RELATION_TYPE_SCHEMA, "default": "related"},
+        "row_version": {"type": "integer", "minimum": 1, "nullable": True,
+                        "description": "Incident revision seen when previewing the link."},
     },
 }
 
@@ -480,6 +483,7 @@ INCIDENT_ALERT_GROUP_LINK_SCHEMA = {
         "id",
         "incident_id",
         "alert_group_id",
+        "incident_row_version",
         "relation_type",
         "active",
         "linked_by_id",
@@ -493,7 +497,8 @@ INCIDENT_ALERT_GROUP_LINK_SCHEMA = {
         "id": {"type": "integer"},
         "incident_id": {"type": "integer"},
         "alert_group_id": {"type": "integer"},
-        "relation_type": {"type": "string", "enum": ["primary", "related"]},
+        "incident_row_version": {"type": "integer", "minimum": 1},
+        "relation_type": INCIDENT_RELATION_TYPE_SCHEMA,
         "active": {"type": "boolean"},
         "linked_by_id": {"type": "integer", "nullable": True},
         "linked_at": {"type": "string", "format": "date-time"},
@@ -501,8 +506,11 @@ INCIDENT_ALERT_GROUP_LINK_SCHEMA = {
         "removed_at": {"type": "string", "format": "date-time", "nullable": True},
         "permissions": {
             "type": "object",
-            "required": ["can_unlink"],
-            "properties": {"can_unlink": {"type": "boolean"}},
+            "required": ["can_unlink", "can_change_relation_type"],
+            "properties": {
+                "can_unlink": {"type": "boolean"},
+                "can_change_relation_type": {"type": "boolean"},
+            },
         },
         "alert_group": {
             "type": "object",
@@ -552,10 +560,51 @@ INCIDENT_DETAIL_SCHEMA = {
     **INCIDENT_SCHEMA,
     "properties": {
         **INCIDENT_SCHEMA["properties"],
+        "merged_into_id": {"type": "integer", "nullable": True, "description": "Current canonical Incident, if merged."},
         "alert_groups": {"type": "array", "items": INCIDENT_ALERT_GROUP_LINK_SCHEMA},
         "events": {"type": "array", "items": INCIDENT_EVENT_SCHEMA},
     },
 }
+
+
+def _merge_path(standard_errors, *, preview):
+    identifier = {"type": "integer", "minimum": 1}
+    token = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    summary = {"type": "object", "properties": {"id": identifier, "title": {"type": "string"},
+                                                 "row_version": identifier}}
+    fields = {"target_incident_id": identifier}
+    required = ["target_incident_id"]
+    if preview:
+        group = {"type": "object", "properties": {
+            "id": identifier, "title": {"type": "string"}, "source_link_id": identifier,
+            "target_link_id": {**identifier, "nullable": True},
+            "relation_type": {"type": "string"}, "result_type": {"type": "string"},
+        }}
+        service = {"type": "object", "properties": {
+            "id": identifier, "name": {"type": "string"}, "already_linked": {"type": "boolean"},
+        }}
+        result = {"source": summary, "target": summary, "alert_groups": {"type": "array", "items": group},
+                  "services": {"type": "array", "items": service}, "preview_token": token,
+                  "pending_request_count": {"type": "integer", "minimum": 0},
+                  "primary_conflict": {"type": "object", "nullable": True,
+                                       "properties": {"source_id": identifier, "target_id": identifier}}}
+    else:
+        fields.update(preview_token=token, keep_target_primary={"type": "boolean", "default": False,
+                      "description": "Required to acknowledge competing primary AlertGroups."})
+        required.append("preview_token")
+        result = {"source_incident_id": identifier, "merged_into_id": identifier}
+    return {"post": {
+        "tags": ["incidents"], "security": [{"bearerAuth": []}],
+        "summary": "Preview Incident merge" if preview else "Confirm Incident merge",
+        "description": "Merge two open Incidents owned by the same team. Changes after preview require a new preview.",
+        "parameters": [path_param("incident_id", "Source Incident id.")],
+        "requestBody": json_body("Canonical target and confirmation fields.", {
+            "type": "object", "additionalProperties": False, "required": required, "properties": fields,
+        }),
+        "responses": {"200": response("Merge preview." if preview else "Merge completed.", {
+            "type": "object", "required": list(result), "properties": result,
+        }), **standard_errors},
+    }}
 
 
 def tags():
@@ -666,6 +715,8 @@ def paths():
                 },
             },
         },
+        "/api/incidents/{incident_id}/merge/preview": _merge_path(standard_errors, preview=True),
+        "/api/incidents/{incident_id}/merge": _merge_path(standard_errors, preview=False),
         "/api/incidents/{incident_id}/status": {
             "post": {
                 "tags": ["incidents"],
@@ -778,6 +829,34 @@ def paths():
             },
         },
         "/api/incidents/{incident_id}/alert-groups/{group_id}": {
+            "patch": {
+                "tags": ["incidents"],
+                "summary": "Change the type of an active AlertGroup link",
+                "security": auth,
+                "parameters": [
+                    path_param("incident_id", "Incident id."),
+                    path_param("group_id", "AlertGroup id."),
+                ],
+                "requestBody": json_body(
+                    "Send the observed link id and Incident row version.",
+                    {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["link_id", "row_version", "relation_type"],
+                        "properties": {
+                            "link_id": {"type": "integer", "minimum": 1},
+                            "row_version": {"type": "integer", "minimum": 1},
+                            "relation_type": INCIDENT_RELATION_TYPE_SCHEMA,
+                        },
+                    },
+                ),
+                "responses": {
+                    **standard_errors,
+                    "200": response("Current link and Incident revision.", INCIDENT_ALERT_GROUP_LINK_SCHEMA),
+                    "404": response("Incident or active link not found.", ERROR_SCHEMA),
+                    "409": response("Stale link or revision, terminal Incident or primary conflict.", ERROR_SCHEMA),
+                },
+            },
             "delete": {
                 "tags": ["incidents"],
                 "summary": "Unlink AlertGroup",
@@ -785,6 +864,8 @@ def paths():
                 "parameters": [
                     path_param("incident_id", "Incident id."),
                     path_param("group_id", "AlertGroup id."),
+                    query_param("link_id", "Only remove this specific link.", {"type": "integer", "minimum": 1}),
+                    query_param("row_version", "Expected Incident revision.", {"type": "integer", "minimum": 1}),
                 ],
                 "responses": {
                     "200": response(
@@ -890,11 +971,23 @@ def paths():
                 "tags": ["incidents"],
                 "summary": "List Incident responder requests and assignments",
                 "security": auth,
-                "parameters": [path_param("incident_id", "Incident id.")],
+                "parameters": [
+                    path_param("incident_id", "Incident id."),
+                    query_param("include_team_options", "Use 1 to include eligible sibling teams.",
+                                {"type": "integer", "enum": [1]}),
+                ],
                 "responses": {
                     "200": response(
                         "Responders.",
-                        {"type": "array", "items": INCIDENT_RESPONDER_SCHEMA},
+                        {"oneOf": [
+                            {"type": "array", "items": INCIDENT_RESPONDER_SCHEMA},
+                            {"type": "object", "required": ["items", "teams"], "properties": {
+                                "items": {"type": "array", "items": INCIDENT_RESPONDER_SCHEMA},
+                                "teams": {"type": "array", "items": {"type": "object", "properties": {
+                                    "id": {"type": "integer"}, "name": {"type": "string"},
+                                }}},
+                            }},
+                        ]},
                     ),
                     **standard_errors,
                 },
@@ -902,7 +995,7 @@ def paths():
             "post": {
                 "tags": ["incidents"],
                 "summary": "Request operational responders",
-                "description": "Creates a request, not an accepted participant. Repeated POSTs create separate requests. Delivery is queued durably and retried independently of HTTP success.",
+                "description": "Creates a pending request. An open request for the same target returns 409. Team requests queue browser push and, when SMTP is configured, email to eligible team members.",
                 "security": auth,
                 "parameters": [path_param("incident_id", "Incident id.")],
                 "requestBody": json_body(
@@ -921,6 +1014,7 @@ def paths():
             "put": {
                 "tags": ["incidents"],
                 "summary": "Accept/decline/resolve responder request",
+                "description": "Invited team responders may accept or decline their team's request from the notification center, including when only the owning team can open the Incident.",
                 "security": auth,
                 "parameters": [
                     path_param("incident_id", "Incident id."),

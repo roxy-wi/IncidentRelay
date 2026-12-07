@@ -37,89 +37,73 @@
     </div>
   </div>
 
-  <div class="page-layout-grid">
-    <section class="card page-layout-main">
-      <div class="card-header">
-        <div>
-          <h2>{{ _('channels.list.title') }}</h2>
-          <div class="card-subtitle">
-            {{ _('channels.list.showing') }} <span id="channels-filtered-count">0</span>
-            {{ _('channels.list.of') }} <span id="channels-total-count">0</span> {{ _('channels.list.channels') }}
-          </div>
-        </div>
-
-        <div class="card-header-actions">
-          <button id="open-channel-create-modal" type="button" class="btn btn-primary">
-            {{ _('channels.actions.new') }}
-          </button>
-
-          <button id="reload-channels" type="button" class="btn btn-reload">{{ _('common.reload') }}</button>
+  <section class="card page-layout-main">
+    <div class="card-header">
+      <div>
+        <h2>{{ _('channels.list.title') }}</h2>
+        <div class="card-subtitle">
+          {{ _('channels.list.showing') }} <span id="channels-filtered-count">0</span>
+          {{ _('channels.list.of') }} <span id="channels-total-count">0</span> {{ _('channels.list.channels') }}
         </div>
       </div>
 
-      <div class="page-toolbar is-flush-top">
-        <div class="page-toolbar-search">
-          <span class="page-toolbar-search-icon">⌕</span>
-          <input
-            id="channels-search"
-            class="input"
-            type="search"
-            placeholder="{{ _('channels.search.placeholder') }}"
-            autocomplete="off"
-          >
-        </div>
+      <div class="card-header-actions">
+        <button id="open-channel-templates" type="button" class="btn btn-secondary" aria-haspopup="dialog">
+          {{ _('channels.templates.manage') }}
+        </button>
+        <button id="open-channel-create-modal" type="button" class="btn btn-primary">
+          {{ _('channels.actions.new') }}
+        </button>
 
-        <select id="channels-type-filter" class="input page-toolbar-filter">
-          <option value="">{{ _('channels.filters.all_types') }}</option>
-        </select>
+        <button id="reload-channels" type="button" class="btn btn-reload">{{ _('common.reload') }}</button>
+      </div>
+    </div>
 
-        <select id="channels-status-filter" class="input page-toolbar-filter">
-          <option value="">{{ _('channels.filters.all_statuses') }}</option>
-          <option value="enabled">{{ _('channels.status.enabled') }}</option>
-          <option value="disabled">{{ _('channels.status.disabled') }}</option>
-        </select>
+    <div class="page-toolbar is-flush-top">
+      <div class="page-toolbar-search">
+        <span class="page-toolbar-search-icon">⌕</span>
+        <input
+          id="channels-search"
+          class="input"
+          type="search"
+          placeholder="{{ _('channels.search.placeholder') }}"
+          autocomplete="off"
+        >
       </div>
 
-      <div class="table-wrapper">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>{{ _('channels.table.channel') }}</th>
-              <th>{{ _('channels.table.group') }}</th>
-              <th>{{ _('channels.table.team') }}</th>
-              <th>{{ _('channels.table.type') }}</th>
-              <th>{{ _('channels.table.mode') }}</th>
-              <th>{{ _('channels.table.status') }}</th>
-              <th class="actions-th">{{ _('channels.table.actions') }}</th>
-            </tr>
-          </thead>
+      <select id="channels-type-filter" class="input page-toolbar-filter">
+        <option value="">{{ _('channels.filters.all_types') }}</option>
+      </select>
 
-          <tbody id="channels-table">
-            <tr>
-              <td colspan="7" class="empty-cell">{{ _('channels.empty.loaded') }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+      <select id="channels-status-filter" class="input page-toolbar-filter">
+        <option value="">{{ _('channels.filters.all_statuses') }}</option>
+        <option value="enabled">{{ _('channels.status.enabled') }}</option>
+        <option value="disabled">{{ _('channels.status.disabled') }}</option>
+      </select>
+    </div>
 
-    <aside class="card page-details-card">
-      <div class="card-header">
-        <div>
-          <h2>{{ _('channels.details.title') }}</h2>
-          <div id="channel-details-subtitle" class="card-subtitle">
-            {{ _('channels.details.select') }}
-          </div>
-        </div>
-      </div>
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>{{ _('channels.table.channel') }}</th>
+            <th>{{ _('channels.table.group') }}</th>
+            <th>{{ _('channels.table.team') }}</th>
+            <th>{{ _('channels.table.type') }}</th>
+            <th>{{ _('channels.table.mode') }}</th>
+            <th>{{ _('channels.table.status') }}</th>
+            <th class="actions-th">{{ _('channels.table.actions') }}</th>
+          </tr>
+        </thead>
 
-      <div id="channel-details-body" class="details-body">
-        <div class="details-empty">
-          {{ _('channels.details.select_help') }}
-        </div>
-      </div>
-    </aside>
-  </div>
+        <tbody id="channels-table">
+          <tr>
+            <td colspan="7" class="empty-cell">{{ _('channels.empty.loaded') }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 
   <div id="channel-form-modal" class="app-modal is-hidden">
     <div class="app-modal-dialog app-modal-dialog-wide">
@@ -173,6 +157,14 @@
 
               <label for="channel-type">{{ _('channels.form.type') }}</label>
               <select id="channel-type" class="input"></select>
+
+              <label for="channel-template">{{ _('channels.templates.assignment') }}</label>
+              <select id="channel-template" class="input"></select>
+              <div>
+                <button id="channel-form-templates" type="button" class="btn btn-secondary" aria-haspopup="dialog">
+                  {{ _('channels.templates.manage') }}
+                </button>
+              </div>
 
               <div>
                 <label>{{ _('channels.form.notify_severities') }}</label>
@@ -253,6 +245,28 @@
                 </div>
               </div>
 
+              <div class="channel-config" data-channel-config="max">
+                <div class="form-section">
+                  <label for="cfg-max-bot-token">{{ _('channels.max.bot_token') }}</label>
+                  <input
+                    id="cfg-max-bot-token"
+                    class="input"
+                    type="password"
+                    autocomplete="off"
+                    placeholder="••••••••"
+                  >
+
+                  <label for="cfg-max-chat-id">{{ _('channels.max.chat_id') }}</label>
+                  <input
+                    id="cfg-max-chat-id"
+                    class="input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="-1001234567890"
+                  >
+                </div>
+              </div>
+
               <div class="channel-config" data-channel-config="mattermost">
                 <div class="form-section">
                   <label for="cfg-mm-mode">{{ _('channels.mattermost.mode') }}</label>
@@ -292,6 +306,7 @@
                         id="cfg-mm-callback-secret"
                         class="input"
                         type="password"
+                        placeholder="{{ _('channels.mattermost.callback_secret_placeholder') }}"
                         autocomplete="off"
                       >
                     </div>
@@ -543,4 +558,5 @@
       </div>
     </div>
   </div>
+  {% include 'pages/include/channel_template_modals.html' %}
 </div>

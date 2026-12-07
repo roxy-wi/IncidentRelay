@@ -39,10 +39,14 @@ def manage_system_settings():
             return error
         try:
             row = system_settings.update_settings(payload, actor_id=user.id)
+        except system_settings.InvalidPersonalChannel as error:
+            return make_error_response("invalid_personal_channel", str(error), 400)
         except system_settings.InvalidRetryWindow as error:
             return make_error_response("invalid_retry_window", str(error), 400)
         except system_settings.SystemSettingsAccessDenied:
             return make_error_response("access_denied", "Global administrator required", 403)
     else:
         row = system_settings.get_settings()
-    return jsonify({name: getattr(row, name) for name in SystemSettingsUpdate.model_fields})
+    values = {name: getattr(row, name) for name in SystemSettingsUpdate.model_fields}
+    values["personal_channels"] = row.personal_channels or {}
+    return jsonify(values)

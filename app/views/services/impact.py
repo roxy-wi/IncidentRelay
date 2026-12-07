@@ -108,12 +108,13 @@ def create_service_impact_snapshot():
     )
     scoped_team_id = snapshot.get("team_id") or (team_ids[0] if len(team_ids or []) == 1 else None)
     write_audit(
-        "service_impact.snapshot.create", object_type="service_impact_snapshot",
+        "service_impact.snapshot.create" if snapshot["created"] else "service_impact.snapshot.observe",
+        object_type="service_impact_snapshot",
         object_id=snapshot["id"], group_id=snapshot.get("group_id"),
         team_id=scoped_team_id, data={"team_ids": list(team_ids or [])},
     )
 
-    return jsonify(snapshot), 201
+    return jsonify(snapshot), 201 if snapshot["created"] else 200
 
 
 @services_bp.route("/impact/history", methods=["GET"])

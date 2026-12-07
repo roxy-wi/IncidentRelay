@@ -40,6 +40,60 @@ async function main() {
         await page.locator(".incident-title-button").first().click();
         await ready();
         assert.equal(await page.locator("#close-incident-details").count(), 0);
+        const relationEditor = page.locator("#incident-linked-alert-groups .incident-relation-editor");
+        assert.deepEqual(await relationEditor.locator("option").evaluateAll(options => options.map(o => o.value)),
+            ["related", "primary", "symptom", "duplicate"]);
+        await relationEditor.selectOption("symptom");
+        await waitForText("#incident-events", "Related → Symptom");
+        await page.reload();
+        await ready();
+        assert.equal(await relationEditor.inputValue(), "symptom");
+        const linksUrl = `/api/incidents/${fixture.incidentId}/alert-groups`;
+        const [link] = await (await context.request.get(linksUrl)).json();
+        const unlink = page.locator("#incident-linked-alert-groups").getByRole("button", {name: "Unlink"});
+        const confirm = page.locator("#app-dialog-confirm");
+        await unlink.click();
+        const concurrentEdit = await context.request.patch(linksUrl + "/" + fixture.groupId, {
+            data: {link_id: link.id, row_version: link.incident_row_version, relation_type: "primary"},
+        });
+        assert.equal(concurrentEdit.status(), 200);
+        await confirm.click();
+        await waitForText("#incident-details-error", "The incident or its link has changed since the preview.");
+        assert.ok(await page.locator("#incident-details-reload").isVisible());
+        await relationEditor.selectOption("duplicate");
+        await waitForText("#incident-details-error", "The link type could not be saved.");
+        assert.equal(await relationEditor.inputValue(), "symptom");
+        await page.locator("#incident-details-reload").click();
+        await page.waitForFunction(() => document.querySelector(".incident-relation-editor")?.value === "primary");
+        await relationEditor.selectOption("duplicate");
+        await waitForText("#incident-events", "Primary → Duplicate");
+        const cancel = page.locator("#app-dialog-cancel");
+        const readLinks = async () => (await context.request.get(linksUrl)).json();
+        await unlink.click();
+        const preview = await page.locator("#app-dialog-message").innerText();
+        assert.ok(preview.includes("#" + fixture.groupId + " " + link.alert_group.title));
+        assert.ok(preview.includes("#" + fixture.incidentId + " Workspace browser regression"));
+        assert.ok(preview.includes("Duplicate"));
+        await cancel.click();
+        assert.equal((await readLinks())[0].id, link.id);
+        await unlink.click();
+        await confirm.click();
+        await unlink.waitFor({state: "detached"});
+        assert.equal((await readLinks()).length, 0);
+
+        const picker = page.locator("#incident-link-alert-group-id + .ts-wrapper");
+        await picker.locator(".ts-control input").fill("#" + fixture.groupId);
+        await picker.locator('[data-selectable][data-value="' + fixture.groupId + '"]').click();
+        await page.locator("#incident-link-relation").selectOption("duplicate");
+        const addLink = page.locator("#incident-link-alert-group");
+        await addLink.click();
+        assert.ok((await page.locator("#app-dialog-message").innerText()).includes("Duplicate"));
+        await cancel.click();
+        assert.equal((await readLinks()).length, 0);
+        await addLink.click();
+        await confirm.click();
+        await unlink.waitFor();
+        assert.equal((await readLinks())[0].relation_type, "duplicate");
         assert.equal(await page.locator(".incidents-workspace .incidents-card-description").count(), 0);
         assert.equal(await page.locator(".incidents-operation-card > .card-header .card-subtitle").count(), 1);
         assert.equal(await page.locator(".incidents-links-card > .card-header .card-subtitle").count(), 1);
@@ -97,10 +151,152 @@ async function main() {
         assert.equal(await activity.getByText(`Open AlertGroup #${fixture.groupId}`, {exact: true}).count(), 1);
         await activity.getByText(`Open AlertGroup #${fixture.groupId}`, {exact: true}).click();
         await page.waitForURL(new RegExp(`/alerts/${fixture.groupId}`));
+        const review = page.locator("#alert-review");
+        const outcomePicker = review.locator("#alert-review-outcome + .ts-wrapper");
+        const outcomeMenu = page.locator("#alert-review-outcome-ts-dropdown");
+        async function selectOutcome(value) {
+            await outcomePicker.locator(".ts-control").click();
+            await outcomeMenu.locator('.option[data-value="' + value + '"]').click();
+        }
+        await review.locator("[data-review-edit]").click();
+        await outcomePicker.locator(".ts-control").click();
+        await outcomeMenu.waitFor({state: "visible"});
+        for (const scheme of ["dark", "light"]) {
+            await page.evaluate(value => window.AppTheme.apply(value), scheme);
+            const badgeColors = await outcomeMenu.locator(".option .ui-status-badge").evaluateAll(
+                badges => badges.map(badge => getComputedStyle(badge).backgroundColor)
+            );
+            assert.equal(badgeColors.length, 8);
+            assert.equal(new Set(badgeColors).size, 8);
+        }
+        await outcomeMenu.locator('.option[data-value="duplicate"]').click();
+        await review.locator("[name=mode]").selectOption("incident_target");
+        const targetPicker = review.locator("[data-review-picker]");
+        await targetPicker.locator(".ts-control input").fill("#" + fixture.incidentId);
+        await page.locator("#alert-review-target-ts-dropdown .option").filter({hasText: "Workspace browser regression"}).click();
+        await review.locator("[name=note]").fill("Verified canonical incident");
+        await review.locator("[type=submit]").click();
+        await waitForText("#alert-review [data-review-summary]", "Duplicate");
+        const summary = review.locator("[data-review-summary]");
+        assert.equal(await summary.locator(".ui-status-badge-primary").innerText(), "Duplicate");
+        const author = await (await context.request.get("/api/auth/me")).json();
+        const avatar = summary.locator(".user-avatar");
+        assert.equal(await avatar.getAttribute("data-user-id"), String(author.id));
+        assert.equal(await avatar.evaluate((el, color) => {
+            const probe = document.createElement("span");
+            probe.style.backgroundColor = color;
+            return getComputedStyle(el).backgroundColor === probe.style.backgroundColor;
+        }, author.color), true);
+        assert.equal(await review.locator("[data-review-summary] a").getAttribute("href"), "/incidents/" + fixture.incidentId);
+        assert.equal(await review.locator("[data-review-note]").innerText(), "Verified canonical incident");
+        await context.addCookies([{name: "incidentrelay_locale", value: "ru", url: fixture.baseUrl}]);
+        await page.reload();
+        await waitForText("#alert-review [data-review-summary]", "#" + fixture.incidentId);
+        await review.locator("[data-review-edit]").click();
+        const desktop = page.viewportSize();
+        await review.screenshot({path: "tests/.tmp/classification-desktop.png"});
+        const mobileWidth = 320;
+        await page.setViewportSize({width: mobileWidth, height: 844});
+        const fields = await review.locator(".alert-review-fields .alert-review-field:visible").evaluateAll(
+            nodes => nodes.map(node => node.getBoundingClientRect().toJSON())
+        );
+        assert.equal(fields.length, 3);
+        assert(fields.every((field, i) => field.right <= mobileWidth + 1 && field.left >= 0
+            && (i === 0 || field.top >= fields[i - 1].bottom)));
+        await review.screenshot({path: "tests/.tmp/classification-mobile.png"});
+        const duplicateUrl = "/api/alert-groups/" + fixture.relatedGroupId + "/classification";
+        const duplicate = await context.request.put(duplicateUrl, {
+            data: {classification: "duplicate", incident_id: fixture.incidentId, version: 0},
+        });
+        assert.equal(duplicate.status(), 200);
+        await review.locator("[name=mode]").selectOption("group_target");
+        await review.locator("[type=submit]").click();
+        const reviewError = review.locator("[data-review-error]");
+        await waitForText("#alert-review [data-review-error]", "Выберите группу алертов или инцидент из результатов поиска.");
+        const targetSearch = targetPicker.locator(".ts-control input");
+        await targetSearch.fill("#2147483647");
+        await waitForText("#alert-review [data-review-lookup-error]", "Связанный объект недоступен");
+        await targetSearch.fill("#" + fixture.relatedGroupId);
+        await page.locator('#alert-review-target-ts-dropdown .option[data-value="' + fixture.relatedGroupId + '"]').click();
+        assert.equal(await targetPicker.locator("[data-review-lookup-error]").textContent(), "");
+        await review.locator("[name=note]").fill("Черновик проверки");
+        await review.locator("[type=submit]").click();
+        await waitForText("#alert-review [data-review-error]", "Выбранная группа уже отмечена как дубликат.");
+        assert.equal(await reviewError.locator("button").count(), 0);
+        assert.equal(await review.locator("[name=target]").inputValue(), String(fixture.relatedGroupId));
+        assert.equal(await review.locator("[name=note]").inputValue(), "Черновик проверки");
+        assert.equal(await summary.locator("a").getAttribute("href"), "/incidents/" + fixture.incidentId);
+        assert.equal((await context.request.delete(duplicateUrl + "?version=" + (await duplicate.json()).version)).status(), 200);
+        await selectOutcome("false_positive");
+        await context.addCookies([{name: "incidentrelay_jwt", value: fixture.readerToken, url: fixture.baseUrl}]);
+        await review.locator("[type=submit]").click();
+        await waitForText("#alert-review [data-review-error]", "Недостаточно прав для изменения классификации");
+        assert.equal(await review.locator("[name=note]").inputValue(), "Черновик проверки");
+        await context.addCookies([{name: "incidentrelay_jwt", value: fixture.token, url: fixture.baseUrl}]);
+        assert.equal(await review.locator("[name=classification]").inputValue(), "false_positive");
+        const [classified] = await Promise.all([
+            page.waitForResponse(response => response.request().method() === "PUT"
+                && response.url().endsWith("/classification")),
+            review.locator("[type=submit]").click(),
+        ]);
+        assert.equal(classified.status(), 200, await classified.text());
+        await waitForText("#alert-review [data-review-summary]", "Ложное срабатывание");
+        const inboxRow = page.locator("#alerts-table tr").filter({
+            has: page.getByRole("link", {name: "#" + fixture.groupId, exact: true, includeHidden: true}),
+        });
+        const inboxBadge = inboxRow.locator(".alert-title-cell .ui-status-badge-orange");
+        await inboxBadge.waitFor({state: "attached"});
+        assert.equal(await inboxBadge.textContent(), "Ложное срабатывание");
+        await page.setViewportSize(desktop);
+        await review.locator("[data-review-edit]").click();
+        await review.locator("[data-review-clear]").click();
+        await waitForText("#alert-review [data-review-summary]", "Без классификации");
+        await inboxBadge.waitFor({state: "detached"});
+        await page.locator("#modal-alert-resolve").click();
+        await waitForText("#alert-review [data-review-error]", "Выберите и сохраните классификацию группы алертов");
+        assert.equal(await review.locator("[data-review-edit]").getAttribute("aria-expanded"), "true");
+        const reviewUrl = "/api/alert-groups/" + fixture.groupId + "/classification";
+        const savedReview = await (await context.request.get(reviewUrl)).json();
+        const otherReview = await context.request.put(reviewUrl, {data: {classification: "other", version: savedReview.version}});
+        assert.equal(otherReview.status(), 200);
+        await selectOutcome("test_alert");
+        await review.locator("[name=note]").fill("Unsaved assessment");
+        await review.locator("[type=submit]").click();
+        await waitForText("#alert-review [data-review-error]", "Классификацию изменил другой пользователь.");
+        assert.equal(await review.locator("[name=note]").inputValue(), "Unsaved assessment");
+        assert.equal(await review.locator("[name=classification]").inputValue(), "test_alert");
+        await reviewError.getByRole("button", {name: "Загрузить текущее состояние"}).click();
+        await waitForText("#alert-review [data-review-summary]", "Другое");
+        await context.addCookies([{name: "incidentrelay_locale", value: "en", url: fixture.baseUrl}]);
+        await page.reload();
+        await waitForText("#alert-review [data-review-summary]", "Other");
         await page.goBack();
         await ready();
 
         // The real controls persist data through real endpoints.
+        await page.locator("#incident-team-help summary").click();
+        await page.locator("#incident-help-team").selectOption(String(fixture.helpTeamId));
+        await page.locator("#incident-help-message").fill("Check replication lag");
+        const requestSaved = page.waitForResponse(response => response.url().endsWith("/responders")
+            && response.request().method() === "POST");
+        await page.locator("#incident-help-form button").click();
+        const request = await (await requestSaved).json();
+        await waitForText("#incident-help-requests", "Database response · Requested");
+        const helper = await browser.newContext({baseURL: fixture.baseUrl});
+        await helper.addCookies([{name: "incidentrelay_jwt", value: fixture.helperToken, url: fixture.baseUrl},
+            {name: "incidentrelay_locale", value: "en", url: fixture.baseUrl}]);
+        const inbox = await helper.newPage();
+        await inbox.route("**/*", route => new URL(route.request().url()).origin === fixture.baseUrl
+            ? route.continue() : route.abort());
+        await inbox.goto("/incidents?responder_request=" + request.id);
+        const invitation = inbox.locator(".notification-center-item").filter({hasText: "Check replication lag"});
+        await invitation.getByRole("button", {name: "Accept"}).click();
+        await invitation.waitFor({state: "detached"});
+        await helper.close();
+        await page.reload();
+        await ready();
+        await page.locator("#incident-team-help summary").click();
+        await waitForText("#incident-help-requests", "Database response · Accepted");
         await page.locator("#incident-participant-user").selectOption(String(fixture.userId));
         await page.locator("#incident-participant-role").selectOption("commander");
         await page.locator("#incident-participant-add").click();
@@ -211,7 +407,11 @@ async function main() {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
         assert.deepEqual(errors, []);
 
-        for (const selector of ["#incident-participants-list", "#incident-stakeholders-list", "#incident-services-list"]) {
+        const commander = page.locator("#incident-participants-list .incidents-collection-row").filter({hasText: "Commander"});
+        await commander.getByRole("button", {name: "Remove", exact: true}).click();
+        await waitForText("#incident-participants-list", "Responder");
+        await commander.waitFor({state: "detached"});
+        for (const selector of ["#incident-stakeholders-list", "#incident-services-list"]) {
             await page.locator(selector).getByRole("button", {name: "Remove", exact: true}).click();
             await page.waitForFunction(target => document.querySelectorAll(target + " button").length === 0
                 && !document.querySelector(target).textContent.includes("Loading..."), selector);
@@ -227,12 +427,81 @@ async function main() {
             await zone.close();
         }
 
+        await page.setViewportSize(desktop);
+        async function classifyAsIncident(groupId, mode) {
+            await page.goto("/alerts/" + groupId);
+            await review.locator("[data-review-edit]").click();
+            await selectOutcome("incident");
+            await review.locator("[name=mode]").selectOption(mode);
+        }
+        await classifyAsIncident(fixture.declarationGroupId, "create_incident");
+        await review.locator("[type=submit]").click();
+        const resultLink = review.locator("[data-review-summary] a");
+        await resultLink.waitFor({state: "visible"});
+        const destination = await resultLink.getAttribute("href");
+        assert.match(destination, /^\/incidents\/\d+$/);
+        const declaredId = Number(destination.split("/").pop());
+        assert.notEqual(declaredId, fixture.incidentId);
+
+        await classifyAsIncident(fixture.relatedGroupId, "incident_target");
+        await targetPicker.locator(".ts-control input").fill("#" + declaredId);
+        await page.locator('#alert-review-target-ts-dropdown .option[data-value="' + declaredId + '"]').click();
+        await review.locator("[type=submit]").click();
+        await resultLink.waitFor({state: "visible"});
+        assert.equal(await resultLink.getAttribute("href"), destination);
+        await resultLink.click();
+        await page.waitForURL(fixture.baseUrl + destination);
+        const linkedGroups = page.locator("#incident-linked-alert-groups .incident-relation-editor");
+        await linkedGroups.nth(1).waitFor();
+        assert.deepEqual((await linkedGroups.evaluateAll(selects => selects.map(select => select.value))).sort(),
+            ["primary", "related"]);
+
         await context.addCookies([{name: "incidentrelay_jwt", value: fixture.readerToken, url: fixture.baseUrl}]);
         await page.goto(url);
         await ready();
         assert.equal(await page.locator("#incident-participant-add").isVisible(), false);
+        assert.equal(await page.locator("#incident-merge").isVisible(), false);
+        await page.locator("#incident-team-help summary").click();
+        await waitForText("#incident-help-requests", "Database response · Accepted");
+        assert.equal(await page.locator("#incident-help-form button").isVisible(), false);
         assert.equal(await page.locator("#incident-root-cause").isDisabled(), true);
+        assert.equal(await relationEditor.count(), 0);
         assert.equal((await context.request.post(`/api/incidents/${fixture.incidentId}/comments`, {data: {body: "forbidden"}})).status(), 403);
+        await page.goto("/alerts/" + fixture.relatedGroupId);
+        await resultLink.waitFor({state: "visible"});
+        assert.equal(await resultLink.getAttribute("href"), destination);
+        assert.equal(await review.locator("[data-review-edit]").isVisible(), false);
+        await context.addCookies([{name: "incidentrelay_jwt", value: fixture.token, url: fixture.baseUrl}]);
+        await page.goto("/incidents/" + fixture.mergeSource);
+        const mergePanel = page.locator("#incident-merge");
+        await mergePanel.locator("summary").click();
+        await mergePanel.locator(".ts-control input").fill("Merge browser target");
+        await page.locator('#incident-merge-target-ts-dropdown .option[data-value="' + fixture.mergeTarget + '"]').click();
+        await mergePanel.getByRole("button", {name: "Preview merge"}).click();
+        const mergeConfirm = mergePanel.getByRole("button", {name: "Confirm merge"});
+        await mergeConfirm.waitFor();
+        assert.equal(await mergeConfirm.isDisabled(), true);
+        const canonicalPath = "/api/incidents/" + fixture.mergeTarget;
+        const canonical = await (await context.request.get(canonicalPath)).json();
+        const edit = await context.request.patch(canonicalPath, {
+            data: {title: "Updated canonical incident", row_version: canonical.row_version},
+        });
+        assert.equal(edit.status(), 200);
+        await mergePanel.getByRole("checkbox").check();
+        await mergeConfirm.click();
+        await waitForText("#incident-merge-result", "Preview the merge again");
+        await mergePanel.getByRole("button", {name: "Preview merge"}).click();
+        await waitForText("#incident-merge-result", "Updated canonical incident");
+        await mergePanel.getByRole("checkbox").check();
+        await mergeConfirm.click();
+        await page.waitForURL(url => url.pathname === "/incidents/" + fixture.mergeTarget);
+        await waitForText("#incident-events", "Source incident merged here");
+        await page.locator("#incident-events").getByRole("link", {name: "#" + fixture.mergeSource, exact: true}).click();
+        await page.locator("#incident-details-summary").getByRole("link", {
+            name: "Open canonical incident #" + fixture.mergeTarget,
+        }).waitFor();
+        assert.equal(await mergePanel.isVisible(), false);
+        assert.deepEqual(errors, []);
         console.log("Workspace browser scenarios passed");
     } catch (error) {
         console.error("Browser errors:", errors);

@@ -191,6 +191,8 @@ Open:
 Alerts -> alert row -> Details -> Explain
 ```
 
+An orchestration step shows how many rules matched and whether the result was applied. Select **Explain rules** to inspect the recorded conditions, actual values and actions. **Changes** compares the recorded input and output. **Raw JSON** shows the underlying trace. Compact traces contain only step summaries.
+
 For traces that are not linked to an alert group, for example routing failures, use:
 
 ```text

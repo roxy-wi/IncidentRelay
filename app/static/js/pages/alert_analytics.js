@@ -355,6 +355,7 @@ function openAlertAnalyticsInboxSearch(searchValue) {
         setTableFilterValues("#status-filter", []);
         setTableFilterValues("#severity-filter", []);
         setTableFilterValues("#priority-filter", []);
+        setTableFilterValues("#alerts-classification-filter", []);
         setTableFilterValues("#alerts-service-filter", []);
     }
 

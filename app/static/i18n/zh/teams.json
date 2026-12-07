@@ -1,4 +1,8 @@
 {
+  "teams.form.classification_policy": "告警分类",
+  "teams.form.classification_off": "关闭",
+  "teams.form.classification_optional": "可选",
+  "teams.form.classification_required": "手动解决前必须分类",
   "teams.summary.teams": "团队",
   "teams.summary.teams_hint": "当前范围",
   "teams.summary.active": "已启用",

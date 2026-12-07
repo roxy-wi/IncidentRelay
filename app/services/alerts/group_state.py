@@ -14,6 +14,10 @@ from app.modules.db.models import (
 )
 from app.services.metrics import record_alert_group_action
 from app.services.alerts import episodes
+from app.services.audit import record_audit
+from app.services.authorization import AccessDenied, refresh_authority
+from app.services.incidents import core as incident_core
+from app.services.rbac import can_respond_team, is_admin_user
 
 
 def create_alert_group(**kwargs):
@@ -217,6 +221,7 @@ def merge_alert_groups(target_group_id, source_group_ids, user_id=None, reason=N
     """Merge source groups into target group."""
 
     with incident_core_repo.write_transaction():
+        authority = refresh_authority(lock=True)
         ids = sorted(
             {int(target_group_id), *(int(value) for value in source_group_ids)}
         )
@@ -230,16 +235,25 @@ def merge_alert_groups(target_group_id, source_group_ids, user_id=None, reason=N
             raise alerts_repo.AlertGroupMergeConflict(
                 "Cannot merge into an already merged group."
             )
+        if any(group.team_id != target.team_id for group in locked.values()):
+            raise alerts_repo.AlertGroupMergeConflict("Alert groups from different teams cannot be merged.")
+        if authority.kind != "internal" and not (
+            is_admin_user(authority.user) or (target.team_id and can_respond_team(authority.user, target.team_id))
+        ):
+            raise AccessDenied("Team responder role is required for this team")
+        sources = [group for group in locked.values() if group.id != target.id]
+        if any(group.merged_into_id not in (None, target.id) for group in sources):
+            raise alerts_repo.AlertGroupMergeConflict("the selected alert group has been merged")
         now = utc_now()
+        # A repeated request may still have links left behind by a pre-2.6 merge.
+        incident_core.reconcile_merged_group_links(
+            target, [group.id for group in sources], user_id=user_id, authority=authority, now=now,
+        )
+        sources = [group for group in sources if not group.merged_into_id]
+        if not sources:
+            return target
 
-        for source_id in sorted(set(map(int, source_group_ids))):
-            if int(source_id) == int(target_group_id):
-                continue
-
-            source = locked[source_id]
-            if source.merged_into_id:
-                continue
-
+        for source in sources:
             (
                 Alert.update(group=target.id, group_key=target.group_key)
                 .where(Alert.group == source.id)
@@ -299,5 +313,10 @@ def merge_alert_groups(target_group_id, source_group_ids, user_id=None, reason=N
             message="Alert groups merged into this group",
             user_id=user_id,
         )
-
+        record_audit(
+            "alert_group.merge", "alert_group", target.id, team_id=target.team_id,
+            user_id=user_id, api_token_id=getattr(authority.token, "id", None),
+            transport="system" if authority.kind == "internal" else "api",
+            data={"target_group_id": target.id, "source_group_ids": [g.id for g in sources], "reason": reason},
+        )
         return target

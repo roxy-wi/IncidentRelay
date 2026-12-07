@@ -97,7 +97,7 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.62.1
           npx playwright install --with-deps chromium
 
-      - name: Check Incident, Changes and Silences in Chromium
+      - name: Run workspace browser checks in Chromium
         if: matrix.python-version == '3.12'
         env:
           INCIDENTRELAY_BROWSER_TESTS: "1"
@@ -106,6 +106,8 @@ jobs:
             tests/ux/test_changes_browser.py \
             tests/ux/test_silences_browser.py \
             tests/ux/test_team_create_permissions.py \
+            tests/ux/test_route_service_rules_browser.py \
+            tests/ux/test_alert_explain_orchestration_browser.py \
             --junitxml=pytest-browser-results.xml
 
       - name: Upload test reports

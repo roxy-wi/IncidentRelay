@@ -22,6 +22,7 @@ from app.modules.db.models import (
 )
 from app.services.incidents import core, responders, stakeholders
 from tests.factories import (
+    add_user_to_team,
     create_group,
     create_service,
     create_team,
@@ -107,6 +108,81 @@ def test_concurrent_adds_have_one_record_and_one_audit(
     assert IncidentEvent.select().count() == AuditLog.select().count() == 1
 
 
+def test_competing_link_previews_preserve_one_winner(app, db):
+    incident, actors = _context()
+    group = AlertGroup.create(
+        team=incident.team, source="manual", title="Signal",
+        group_key=unique("key"), group_key_hash=unique("hash"),
+    )
+    headers = [_headers(actor) for actor in actors]
+
+    def add(index, relation_type):
+        with app.test_client() as client:
+            response = client.post(
+                f"/api/incidents/{incident.id}/alert-groups",
+                headers=headers[index],
+                json={
+                    "alert_group_id": group.id,
+                    "row_version": incident.row_version,
+                    "relation_type": relation_type,
+                },
+            )
+            return response.status_code, relation_type
+
+    results = _concurrent(lambda: add(0, "symptom"), lambda: add(1, "duplicate"))
+    assert sorted(status for status, _ in results) == [201, 409]
+    winner = next(relation for status, relation in results if status == 201)
+    assert IncidentAlertGroupLink.select().count() == 1
+    assert incident_core_repo.active_link(incident.id, group.id).relation_type == winner
+    assert IncidentEvent.select().count() == AuditLog.select().count() == 1
+
+
+def test_competing_relation_edits_preserve_one_winner(app, db):
+    incident, actors = _context()
+    group = AlertGroup.create(team=incident.team, source="manual", title="Signal",
+                              group_key=unique("key"), group_key_hash=unique("hash"))
+    link = IncidentAlertGroupLink.create(incident=incident, alert_group=group)
+    headers = _headers(actors[0])
+
+    def edit(relation_type):
+        with app.test_client() as client:
+            response = client.patch(
+                f"/api/incidents/{incident.id}/alert-groups/{group.id}", headers=headers,
+                json={"link_id": link.id, "row_version": incident.row_version, "relation_type": relation_type},
+            )
+            return response.status_code, relation_type
+
+    results = _concurrent(lambda: edit("symptom"), lambda: edit("duplicate"))
+    assert sorted(status for status, _ in results) == [200, 409]
+    winner = next(relation for status, relation in results if status == 200)
+    assert IncidentAlertGroupLink.get_by_id(link.id).relation_type == winner
+    assert Incident.get_by_id(incident.id).row_version == incident.row_version + 1
+    assert IncidentEvent.select().count() == AuditLog.select().count() == 1
+    assert IncidentEvent.get().data["to"] == AuditLog.get().data["to"] == winner
+
+
+def test_reopen_racing_new_link_leaves_only_one_open_incident(app, db):
+    incident, actors = _context()
+    group = AlertGroup.create(team=incident.team, source="manual", title="Signal",
+                              group_key=unique("key"), group_key_hash=unique("hash"))
+    IncidentAlertGroupLink.create(incident=incident, alert_group=group, relation_type="duplicate")
+    Incident.update(workflow_status="closed").where(Incident.id == incident.id).execute()
+    other = Incident.create(team=incident.team, title="Other incident")
+    headers = _headers(actors[0])
+
+    def post(path, payload):
+        with app.test_client() as client:
+            return client.post(path, headers=headers, json=payload).status_code
+
+    reopened, linked = _concurrent(
+        lambda: post(f"/api/incidents/{incident.id}/reopen", {"row_version": incident.row_version}),
+        lambda: post(f"/api/incidents/{other.id}/alert-groups", {"alert_group_id": group.id, "relation_type": "symptom"}),
+    )
+    assert (reopened, linked) in {(200, 409), (409, 201)}
+    owner = incident_core_repo.active_link_for_group(group.id)
+    assert owner.incident_id == (incident.id if reopened == 200 else other.id)
+
+
 def test_competing_responder_decisions_do_not_overwrite_each_other(app, db):
     incident, actors = _context()
     row = IncidentResponder.create(
@@ -134,12 +210,19 @@ def test_competing_responder_decisions_do_not_overwrite_each_other(app, db):
     assert IncidentEvent.get().user_id == AuditLog.get().user_id == winner[2]
 
 
-def test_collective_request_cannot_be_accepted_by_two_people(app, db):
+@pytest.mark.parametrize("cross_team", [False, True])
+def test_collective_request_cannot_be_accepted_by_two_people(app, db, cross_team):
     incident, actors = _context()
+    target = incident.team
+    if cross_team:
+        target = create_team(incident.team.group)
+        actors = [create_user(group=target.group, group_role="viewer") for _ in range(2)]
+        for actor in actors:
+            add_user_to_team(target, actor, "responder")
     row = IncidentResponder.create(
         incident=incident,
         target_type="team",
-        target_team=incident.team,
+        target_team=target,
     )
     headers = [_headers(actor) for actor in actors]
 

@@ -3,8 +3,15 @@
 import hashlib
 import hmac
 
+from app.settings import Config
+
 
 ALLOWED_MATTERMOST_ACTIONS = {"acknowledge", "resolve", "shelve", "unshelve"}
+
+
+def mattermost_callback_secret(config):
+    """Use the channel key or the installation key for legacy bot channels."""
+    return config.get("callback_secret") or Config.MATTERMOST_ACTION_SECRET
 
 
 def _action_payload(action, alert_id, channel_id):

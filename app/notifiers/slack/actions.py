@@ -9,6 +9,7 @@ from peewee import DoesNotExist
 from app.modules.db import alerts_repo, channels_repo, users_repo
 from app.notifiers.types import SLACK_CHANNEL
 from app.services.alerts.actions import acknowledge_alert, resolve_alert
+from app.services.alerts.review_policy import ClassificationRequired
 from app.services.alerts.shelving import shelve_alert_group, unshelve_alert_group
 from app.services.rbac import can_respond_team
 
@@ -111,7 +112,12 @@ def _process_slack_action(
     if action == "acknowledge":
         alert = acknowledge_alert(alert.id, user_id=user_id, source="slack")
     elif action == "resolve":
-        alert = resolve_alert(alert.id, user_id=user_id, source="slack")
+        try:
+            alert = resolve_alert(alert.id, user_id=user_id, source="slack")
+        except ClassificationRequired as exc:
+            raise SlackActionError(
+                "classification_required", ClassificationRequired.user_message, status_code=409,
+            ) from exc
     elif action == "shelve":
         alert, _ = shelve_alert_group(
             alert.id, user_id=user_id, duration_seconds=3600, source="slack"

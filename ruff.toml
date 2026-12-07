@@ -7,6 +7,7 @@ select = [
     "F",
     "B",
     "PLE",
+    "TID251",
 ]
 ignore = [
     # Pydantic schemas intentionally use Field(...) in class definitions.
@@ -20,3 +21,6 @@ ignore = [
 
 [lint.per-file-ignores]
 "__init__.py" = ["F401"]
+
+[lint.flake8-tidy-imports.banned-api]
+"app.Config".msg = "Import Config from app.settings to avoid depending on Flask startup order."
