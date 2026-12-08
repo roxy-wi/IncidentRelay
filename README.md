@@ -138,6 +138,7 @@ Read more: [Event Orchestration](docs/usage/event-orchestration.md) and [Explain
 | Alertmanager | `POST /api/integrations/alertmanager` | [Alertmanager](docs/integrations/alertmanager.md) |
 | AWS SNS / CloudWatch | `POST /api/integrations/aws-sns/<route_id>` | [AWS SNS / CloudWatch](docs/integrations/aws-sns-cloudwatch.md) |
 | Google Cloud Monitoring | `POST /api/integrations/google-cloud-monitoring` | [Google Cloud Monitoring](docs/integrations/google-cloud-monitoring.md) |
+| Yandex Monium (Cloud Functions) | `POST /api/integrations/yandex-monium` | [Yandex Monium](docs/integrations/yandex-monium.md) |
 | Azure Monitor | `POST /api/integrations/azure-monitor` | [Azure Monitor](docs/integrations/azure-monitor.md) |
 | Cloud.ru Cloud Eye / SMN | `POST /api/integrations/cloud-ru/<route_id>` | [Cloud.ru](docs/integrations/cloud-ru.md) |
 | Datadog | `POST /api/integrations/datadog` | [Datadog](docs/integrations/datadog.md) |
@@ -216,11 +217,11 @@ The Helm chart is published as an OCI artifact in GHCR:
 ```bash
 helm install incidentrelay \
   oci://ghcr.io/roxy-wi/incidentrelay-charts/incidentrelay \
-  --version 2.6.0 \
+  --version 2.7.0 \
   --set-string config.main.secret_key="$(openssl rand -hex 32)"
 ```
 
-The chart defaults to the `ghcr.io/roxy-wi/incidentrelay:2.6.0` application image. Configuration can be rendered from `config.*` values or supplied through `existingConfigSecret`.
+The chart defaults to the `ghcr.io/roxy-wi/incidentrelay:2.7.0` application image. Configuration can be rendered from `config.*` values or supplied through `existingConfigSecret`.
 
 Read more: [Kubernetes installation](docs/getting-started/kubernetes.md).
 

@@ -30,6 +30,7 @@ Monitoring system -> Incoming integration -> Route -> Notification channels -> U
 | Datadog             | `POST /api/integrations/datadog`           | [Datadog](datadog.md)                                     |
 | New Relic           | `POST /api/integrations/new-relic`         | [New Relic](new-relic.md)                                 |
 | Google Cloud Monitoring | `POST /api/integrations/google-cloud-monitoring` | [Google Cloud Monitoring](google-cloud-monitoring.md) |
+| Yandex Monium (Cloud Functions) | `POST /api/integrations/yandex-monium` | [Yandex Monium](yandex-monium.md) |
 | Azure Monitor       | `POST /api/integrations/azure-monitor`      | [Azure Monitor](azure-monitor.md)                         |
 | Cloud.ru Cloud Eye / SMN | `POST /api/integrations/cloud-ru/<route_id>` | [Cloud.ru](cloud-ru.md) |
 | Nagios              | `POST /api/integrations/nagios`            | [Nagios](nagios.md)                                       |

@@ -26,7 +26,7 @@ from app.views.health_view import HEALTH_PATHS, health_bp
 from app.views.profile_view import profile_bp
 from app.views.integrations_view import integrations_bp
 from app.views.pages_view import pages_bp
-from app.views.rotations_view import rotations_bp
+from app.views.rotations_view import on_call_roles_bp, rotations_bp
 from app.views.oncall_health_view import oncall_health_bp
 from app.views.routes_view import routes_bp
 from app.views.silences_view import silences_bp
@@ -148,6 +148,7 @@ def register_blueprints(flask_app):
     flask_app.register_blueprint(change_events_bp, url_prefix="/api/change-events")
     flask_app.register_blueprint(changes_bp, url_prefix="/api")
     flask_app.register_blueprint(audit_logs_bp, url_prefix="/api/admin/audit-logs")
+    flask_app.register_blueprint(on_call_roles_bp, url_prefix="/api/on-call-roles")
     flask_app.register_blueprint(rotations_bp, url_prefix="/api/rotations")
     flask_app.register_blueprint(oncall_health_bp, url_prefix="/api/oncall-health")
     flask_app.register_blueprint(calendar_bp, url_prefix="/api/calendar")

@@ -213,6 +213,8 @@
   "routes.intake.nagios_example_comment": "Exemple de payload de notification Nagios Core/XI",
   "routes.intake.nagios_subtitle": "Utilisez ce point de terminaison depuis une commande de notification Nagios pour les hôtes et services.",
   "routes.intake.nagios_help": "PROBLEM ouvre ou met à jour une alerte, RECOVERY la résout et ACKNOWLEDGEMENT acquitte le groupe IncidentRelay correspondant.",
+  "routes.form.yandex_monium_help": "La Cloud Function calcule la clé de déduplication à partir de alertId et des libellés de la sous-alerte. Laissez le regroupement vide pour que chaque sous-alerte ait son propre groupe.",
+  "routes.intake.yandex_monium_subtitle": "Dans la Cloud Function, affectez cette URL à INCIDENTRELAY_WEBHOOK_URL et le jeton de la route à INCIDENTRELAY_ROUTE_TOKEN.",
   "routes.form.uptime_kuma_help": "Uptime Kuma envoie son payload JSON Webhook standard vers cette route. Ajoutez le jeton de réception comme en-tête Authorization: Bearer. DOWN ouvre une alerte ; UP ou maintenance la résout.",
   "routes.intake.datadog_example_comment": "Exemple de payload personnalisé Datadog Webhooks",
   "routes.intake.datadog_subtitle": "Utilisez ce point de terminaison dans l’intégration Datadog Webhooks et ajoutez le jeton de la route comme en-tête personnalisé Authorization: Bearer.",

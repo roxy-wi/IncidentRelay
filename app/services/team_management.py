@@ -5,7 +5,7 @@ import it. HTTP, worker and import callers use these entry points.
 """
 
 from app.modules.common import utc_now
-from app.modules.db import teams_repo
+from app.modules.db import rotations_repo, teams_repo
 from app.modules.db.models import (
     AlertRoute,
     Team,
@@ -41,9 +41,10 @@ def create_team(
             existing.deleted = False
             existing.deleted_at = None
             existing.save()
+            rotations_repo.seed_on_call_roles(existing.id)
             return existing
 
-        return Team.create(
+        team = Team.create(
             group=group_id,
             slug=slug,
             name=name,
@@ -53,6 +54,8 @@ def create_team(
             escalation_after_reminders=escalation_after_reminders,
             active=active,
         )
+        rotations_repo.seed_on_call_roles(team.id)
+        return team
 
 
 def create_team_if_missing(

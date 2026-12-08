@@ -28,6 +28,7 @@ def test_registry_contains_all_supported_integration_normalizers():
         "sentry",
         "uptime_kuma",
         "webhook",
+        "yandex_monium",
         "zabbix",
     }
 
