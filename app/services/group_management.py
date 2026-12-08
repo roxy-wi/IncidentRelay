@@ -15,6 +15,7 @@ from app.modules.db.models import (
     UserGroup,
 )
 from app.services import team_management
+from app.services.incidents.coordinator import set_coordinator
 
 
 def create_group(slug, name, description=None, active=True):
@@ -51,6 +52,8 @@ def update_group(group_id, data):
         for field in ["slug", "name", "description", "active"]:
             if field in data:
                 setattr(group, field, data[field])
+        if "coordinator_role_id" in data:
+            set_coordinator(group, data["coordinator_role_id"])
         group.save()
         return group
 

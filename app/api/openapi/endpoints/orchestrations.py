@@ -136,6 +136,8 @@ ACTION_SCHEMA = {
         "route_id": {"type": "integer", "minimum": 1},
         "team_id": {"type": "integer", "minimum": 1},
         "service_id": {"type": "integer", "minimum": 1},
+        "coordinator_role_id": {"type": "integer", "minimum": 1,
+                                "description": "Team duty selected by set_coordinator."},
         "label_key": {
             "type": "string", "minLength": 1, "maxLength": 128,
             "description": (

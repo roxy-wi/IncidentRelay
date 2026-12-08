@@ -26,6 +26,7 @@ from app.services.integrations.normalizers.registry import (
     normalize_for_source,
 )
 from app.services.orchestration.actions import EventActionState
+from app.services.incidents.coordinator import resolve_coordinator
 from app.services.orchestration.runtime import (
     RuntimeOrchestrationError,
     _build_runtime_context,
@@ -310,10 +311,14 @@ def _selected_summary(
             "grouping": copy.deepcopy(result.get("grouping") or {}),
         }, errors
 
+    selected_service = _service_for_context(route, service, event, context["event"])
     return {
+        "coordinator": resolve_coordinator(
+            orchestration.group_id, selected_service, context["result"].get("coordinator_role_id"),
+        ),
         "route": _entity_summary(route),
         "team": _entity_summary(team),
-        "service": _entity_summary(_service_for_context(route, service, event, context["event"])),
+        "service": _entity_summary(selected_service),
         "escalation_policy": _entity_summary(escalation),
         "priority_policy": _entity_summary(priority),
         "notification_policy": _entity_summary(notification),

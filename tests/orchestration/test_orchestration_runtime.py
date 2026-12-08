@@ -12,6 +12,7 @@ from app.modules.db.models import (
     EventOrchestrationVersion,
     AlertExplainStep,
     AlertExplainTrace,
+    OnCallRole,
     OrchestrationExecution,
     OrchestrationIntakeToken,
     PendingOrchestratedEvent,
@@ -25,6 +26,8 @@ from app.modules.db.orchestrations_repo import (
     replace_draft_rules,
     set_runtime_state,
 )
+from app.services.incidents.coordinator import alert_group_role_id, set_coordinator
+from app.services.incidents.core import create_incident_from_alert_group
 from app.services.orchestration.cache import PublishedDefinitionCache
 from app.services.orchestration.simulator import simulate_event
 from app.services.orchestration.runtime import (
@@ -103,6 +106,71 @@ def _always(actions):
         "actions": actions,
         "processing_mode": "continue",
     }]
+
+
+def test_coordinator_override_reaches_declaration_and_preserves_alert_ownership(db):
+    group = create_group()
+    owner, coordination = create_team(group), create_team(group)
+    service = create_service(owner)
+    route = create_route(owner, source="alertmanager")
+    role = OnCallRole.get(team=coordination, slug="incident_commander")
+    fallback = OnCallRole.get(team=owner, slug="secondary")
+    set_coordinator(service, fallback.id)
+    rules = _always([{"type": "set_service", "service_id": service.id},
+                     {"type": "set_coordinator", "coordinator_role_id": role.id}])
+    orchestration = _publish(group, rules)
+    event = {"source": route.source, "forced_route_id": route.id,
+             "dedup_key": "payments-down", "title": "Payment failures", "labels": {}}
+    simulated = simulate_event(orchestration.id, event, version_id=orchestration.active_version_id)
+    assert simulated["selected"]["coordinator"]["team_id"] == coordination.id
+    first = upsert_alert(dict(event))
+    repeated = upsert_alert(dict(event))
+    assert repeated.group.id == first.group.id
+    assert alert_group_role_id(first.group.id) == role.id
+    assert first.alert.team_id == owner.id
+    incident = create_incident_from_alert_group(first.group.id)
+    assert incident.team_id == owner.id
+    assert incident.coordinator["source"] == "orchestration"
+    assert incident.coordinator["role_id"] == role.id
+
+    coordination.active = False
+    coordination.save()
+    following = upsert_alert({**event, "dedup_key": "another", "title": "Another failure", "group_key": "another"})
+    assert following.alert_id
+    fallback_incident = create_incident_from_alert_group(following.group.id)
+    assert fallback_incident.coordinator["role_id"] == fallback.id
+    assert fallback_incident.coordinator["source"] == "service"
+
+
+@pytest.mark.parametrize("foreign", [True, False], ids=["foreign", "inactive"])
+def test_publish_rejects_unavailable_coordinator_team(db, foreign):
+    group = create_group()
+    team = create_team(create_group() if foreign else group)
+    team.active = foreign
+    team.save()
+    role = OnCallRole.get(team=team, slug="primary")
+    with pytest.raises(OrchestrationValidationError):
+        _publish(group, _always([{"type": "set_coordinator", "coordinator_role_id": role.id}]))
+
+
+def test_service_rule_overrides_global_coordinator_on_repeated_delivery(db):
+    group = create_group()
+    team = create_team(group)
+    service = create_service(team)
+    route = create_route(team, source="alertmanager")
+    primary = OnCallRole.get(team=team, slug="primary")
+    secondary = OnCallRole.get(team=team, slug="secondary")
+    _publish(group, _always([{"type": "set_service", "service_id": service.id},
+                             {"type": "set_coordinator", "coordinator_role_id": primary.id}]))
+    event = {"source": route.source, "forced_route_id": route.id,
+             "dedup_key": "service-handoff", "title": "Handoff", "labels": {}}
+    first = upsert_alert(dict(event))
+    assert alert_group_role_id(first.group_id) == primary.id
+    _publish(group, _always([{"type": "set_coordinator", "coordinator_role_id": secondary.id}]),
+             scope="service", service=service)
+    repeated = upsert_alert(dict(event))
+    assert repeated.alert_id == first.alert_id
+    assert alert_group_role_id(first.group_id) == secondary.id
 
 
 def test_hybrid_runtime_applies_event_routing_service_and_grouping(db):

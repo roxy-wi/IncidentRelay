@@ -660,6 +660,10 @@ function renderIncidentDetails(incident) {
     summary.append(incidentDetailItem(i18n.t("incidents.form.status"), incidentStatusLabel(incident.workflow_status)));
     summary.append(incidentDetailItem(i18n.t("incidents.form.priority"), String(incident.priority || "p3").toUpperCase()));
     summary.append(incidentDetailItem(i18n.t("incidents.form.team"), incident.team_name || incident.team_slug || "-"));
+    if (incident.coordinator) {
+        summary.append(incidentDetailItem(i18n.t("shared.coordinator.label"),
+            incident.coordinator.team_name + " · " + incident.coordinator.role_name));
+    }
     summary.append(incidentDetailItem(i18n.t("incidents.form.service"), incident.service_name || incident.service_slug || "-"));
     const assigneeCard = incidentDetailItem(i18n.t("incidents.form.assignee"), "");
     assigneeCard.find(".details-value").empty().append(UserAppearance.label(incident.assignee,

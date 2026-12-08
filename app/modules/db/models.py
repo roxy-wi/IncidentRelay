@@ -688,6 +688,18 @@ class Service(SoftDeleteModel):
         )
 
 
+class CoordinatorSetting(BaseModel):
+    """Default coordinator duty for one group or one service."""
+
+    group = ForeignKeyField(Group, null=True, unique=True, on_delete="CASCADE")
+    service = ForeignKeyField(Service, null=True, unique=True, on_delete="CASCADE")
+    role = ForeignKeyField(OnCallRole, on_delete="CASCADE")
+
+    class Meta:
+        table_name = "coordinator_setting"
+        constraints = [Check("(group_id IS NULL) <> (service_id IS NULL)")]
+
+
 class ServiceChannel(BaseModel):
     """Default notification channel for a service."""
 
@@ -1952,6 +1964,8 @@ class AlertRouteChannel(BaseModel):
 class Incident(BaseModel):
     """First-class operational incident, independent from AlertGroup lifecycle."""
 
+    coordinator = JSONTextField(null=True)
+
     id = AutoField()
     team = ForeignKeyField(
         Team,
@@ -2230,6 +2244,16 @@ class AlertGroup(BaseModel):
             (("status", "resolved_at"), False),
             (("merged_into",), False),
         )
+
+
+class AlertGroupCoordinator(BaseModel):
+    """Last explicit coordination duty selected by orchestration for an alert group."""
+
+    alert_group = ForeignKeyField(AlertGroup, primary_key=True, on_delete="CASCADE")
+    role = ForeignKeyField(OnCallRole, on_delete="CASCADE")
+
+    class Meta:
+        table_name = "alert_group_coordinator"
 
 
 class AlertGroupReview(BaseModel):

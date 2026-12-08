@@ -39,12 +39,15 @@ def test_upgrade_preserves_schedules_and_retries_and_guards_rollback(db):
 
     before = schedule_data()
     assert get_current_oncall_user(active, now).id == substitute.id
+    coordinator_migration = import_module("app.migrations.20261208010000_incident_coordinator")
+    coordinator_migration.downgrade()
     try:
         migration.downgrade()
         migration.downgrade()
         assert not column_exists(db, "rotation", "on_call_role")
     finally:
         migration.upgrade()
+        coordinator_migration.upgrade()
     migration.upgrade()
     for owner in (team, archived_team, empty_team):
         assert set(OnCallRole.select(OnCallRole.slug).where(OnCallRole.team == owner).scalars()) == set(BUILTIN_ROLES)

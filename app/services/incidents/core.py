@@ -15,6 +15,7 @@ from app.modules.db.models import (
 )
 from app.modules.redaction import redact_secrets
 from app.services.authorization import AccessDenied, refresh_authority, token_allows_operation
+from app.services.incidents.coordinator import alert_group_role_id, resolve_coordinator
 from app.services.notifications.incidents import enqueue_stakeholders
 from app.services.rbac import can_respond_team, is_admin_user
 
@@ -116,7 +117,7 @@ def _audit(
 def create_incident(
     *, team_id, title, user_id=None, service_id=None, priority_slug=None,
     assignee_id=None, description=None, api_token_id=None, source="system",
-    notify=True,
+    notify=True, orchestration_role_id=None,
 ):
     """Create an Incident and its owner snapshot in one transaction.
 
@@ -141,6 +142,7 @@ def create_incident(
             service=service,
             priority=priority,
             assignee=assignee,
+            coordinator=resolve_coordinator(team.group_id, service, orchestration_role_id),
             workflow_status="declared",
             title=title,
             description=(str(description).strip() if description not in (None, "") else None),
@@ -530,13 +532,13 @@ def create_incident_from_alert_group(
     notify=True,
 ):
     """Create a first-class Incident and primary-link one AlertGroup atomically."""
-    group = AlertGroup.get_or_none(AlertGroup.id == int(alert_group_id))
-    if not group:
-        raise IncidentValidationError("alert group not found")
-    if not group.team_id:
-        raise IncidentValidationError("alert group has no owning team")
-    effective_priority = priority_slug or getattr(group, "priority_slug", None)
     with incident_core_repo.write_transaction():
+        group = AlertGroup.get_or_none(AlertGroup.id == int(alert_group_id))
+        if not group:
+            raise IncidentValidationError("alert group not found")
+        if not group.team_id:
+            raise IncidentValidationError("alert group has no owning team")
+        effective_priority = priority_slug or getattr(group, "priority_slug", None)
         if user is not None:
             _require_link_responder(user, group.team_id)
         incident = create_incident(
@@ -550,6 +552,7 @@ def create_incident_from_alert_group(
             api_token_id=api_token_id,
             source=source,
             notify=False,
+            orchestration_role_id=alert_group_role_id(group.id),
         )
         link_alert_group(
             incident.id,

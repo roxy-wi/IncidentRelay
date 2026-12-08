@@ -1,4 +1,8 @@
 {
+  "shared.coordinator.label": "Einsatzkoordination (Team und Rolle)",
+  "shared.coordinator.none": "Keine Einsatzkoordination",
+  "shared.coordinator.inherit": "Koordination der Gruppe übernehmen",
+  "shared.coordinator.unavailable": "Die konfigurierte Rolle ist nicht verfügbar",
   "common.language": "Sprache",
   "common.team": "Team",
   "common.message": "Nachricht",

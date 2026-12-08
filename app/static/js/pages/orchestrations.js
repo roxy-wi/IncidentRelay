@@ -24,7 +24,7 @@ const ORCHESTRATION_ACTION_TYPES = [
     "set_priority", "set_dedup_key", "set_group_key", "set_event_action",
     "set_trace_level", "set_alert_event_history",
     "set_label", "remove_label", "set_custom_field", "remove_custom_field",
-    "set_team", "set_route", "set_service", "set_escalation_policy",
+    "set_team", "set_route", "set_service", "set_coordinator", "set_escalation_policy",
     "set_notification_policy", "set_priority_policy", "set_grouping",
     "add_note", "suppress", "pause", "drop", "enqueue_webhook"
 ];
@@ -788,7 +788,7 @@ function orchestrationActionOptions(select, selected) {
 
 function orchestrationCatalogOptions(type) {
     const map = {
-        set_team: "teams", set_route: "routes", set_service: "services",
+        set_coordinator: "coordinator_roles", set_team: "teams", set_route: "routes", set_service: "services",
         set_escalation_policy: "escalation_policies",
         set_notification_policy: "notification_policies",
         set_priority_policy: "priority_policies", enqueue_webhook: "webhook_actions"
@@ -854,7 +854,7 @@ function orchestrationActionParamEditor(action, index) {
         .addClass("orchestration-action-params")
         .attr("aria-label", i18n.t("orchestrations.rule_editor.parameters"));
     const textActions = ["set_title", "set_message", "set_description", "set_severity", "set_priority", "set_dedup_key", "set_group_key", "add_note"];
-    const referenceActions = ["set_team", "set_route", "set_service", "set_escalation_policy", "set_notification_policy", "set_priority_policy", "enqueue_webhook"];
+    const referenceActions = ["set_team", "set_route", "set_service", "set_coordinator", "set_escalation_policy", "set_notification_policy", "set_priority_policy", "enqueue_webhook"];
     if (type === "extract_regex") {
         container.append(
             $("<input>").addClass("input orchestration-action-source")
@@ -974,7 +974,7 @@ function orchestrationActionParamEditor(action, index) {
         }
         const select = $("<select>").addClass("input orchestration-action-reference").attr("aria-label", type);
         orchestrationCatalogOptions(type).forEach(function (item) { select.append($("<option>").val(item.id).text(item.name)); });
-        const value = action.action_id || action.team_id || action.route_id || action.service_id || action.escalation_policy_id || action.notification_policy_id || action.priority_policy_id || action.value;
+        const value = action.coordinator_role_id || action.params?.coordinator_role_id || action.action_id || action.team_id || action.route_id || action.service_id || action.escalation_policy_id || action.notification_policy_id || action.priority_policy_id || action.value;
         select.val(value || "");
         container.append(select);
     } else if (type === "set_grouping") {
@@ -1090,7 +1090,7 @@ function syncOrchestrationActionEditor() {
             }
         }
         const ref = Number(row.find(".orchestration-action-reference").val() || 0);
-        const refKeys = {set_team: "team_id", set_route: "route_id", set_service: "service_id", set_escalation_policy: "escalation_policy_id", set_notification_policy: "notification_policy_id", set_priority_policy: "priority_policy_id", enqueue_webhook: "action_id"};
+        const refKeys = {set_coordinator: "coordinator_role_id", set_team: "team_id", set_route: "route_id", set_service: "service_id", set_escalation_policy: "escalation_policy_id", set_notification_policy: "notification_policy_id", set_priority_policy: "priority_policy_id", enqueue_webhook: "action_id"};
         if ((type === "set_team" || type === "set_service") && row.find(".orchestration-reference-mode").val() === "label") {
             action.label_key = row.find(".orchestration-label-key").val() || "";
         } else if (refKeys[type] && ref) {
@@ -1397,6 +1397,8 @@ function renderOrchestrationSimulationSummary(result, targetSelector, options) {
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.route"), orchestrationSimulationEntity(selected.route)),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.team"), orchestrationSimulationEntity(selected.team)),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.service"), orchestrationSimulationEntity(selected.service)),
+            orchestrationSimulationKeyValue(i18n.t("shared.coordinator.label"),
+                selected.coordinator ? selected.coordinator.team_name + " · " + selected.coordinator.role_name : null),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.escalation_policy"), orchestrationSimulationEntity(selected.escalation_policy)),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.notification_policy"), orchestrationSimulationEntity(selected.notification_policy)),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.priority_policy"), orchestrationSimulationEntity(selected.priority_policy))

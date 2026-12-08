@@ -10,6 +10,7 @@ from app.modules.db import (
     escalation_policies_repo,
 )
 from app.modules.db.common import unique_field_conflict, integrity_conflict
+from app.services.incidents.coordinator import InvalidCoordinator, configured_role_id, configured_roles
 from app.services.audit import write_audit
 from app.services.incidents.priority_policies import service as priority_policy_service
 from app.services.notifications.policies import service as notification_policy_service
@@ -54,7 +55,9 @@ SERVICE_TIMELINE_CONFIGURATION_FIELDS = (
 
 
 def _service_timeline_snapshot(service):
-    return {field: getattr(service, field, None) for field in SERVICE_TIMELINE_CONFIGURATION_FIELDS}
+    snapshot = {field: getattr(service, field, None) for field in SERVICE_TIMELINE_CONFIGURATION_FIELDS}
+    snapshot["coordinator_role_id"] = configured_role_id(service)
+    return snapshot
 
 
 def _service_status_snapshot(service):
@@ -169,7 +172,7 @@ def _service_data_from_payload(payload):
         "tags": payload.tags,
         "metadata": payload.metadata,
         **payload.model_dump(
-            include={"change_correlation_enabled", "change_correlation_exclusions"},
+            include={"change_correlation_enabled", "change_correlation_exclusions", "coordinator_role_id"},
             exclude_unset=True,
         ),
         "enabled": payload.enabled,
@@ -215,11 +218,13 @@ def list_services():
         [service.id for service in services]
     )
 
+    roles = configured_roles(services)
     items = [
         serialize_service(
             service,
             current_user(),
             readiness_state=readiness_states.get(service.id),
+            coordinator_roles=roles,
         )
         for service in services
     ]
@@ -272,10 +277,13 @@ def create_service():
                 team_id=service.team_id,
                 data={
                     **payload.model_dump(),
+                    "coordinator_role_id": configured_role_id(service),
                     "change_correlation_enabled": service.change_correlation_enabled,
                     "change_correlation_exclusions": service.change_correlation_exclusions,
                 },
             )
+    except InvalidCoordinator as exc:
+        return make_error_response("validation_error", str(exc), 400)
     except IntegrityError as exc:
         error_text = str(exc).lower()
         if "slug" in error_text:
@@ -348,10 +356,13 @@ def update_service(service_id):
                 team_id=service.team_id,
                 data={
                     **payload.model_dump(),
+                    "coordinator_role_id": configured_role_id(service),
                     "change_correlation_enabled": service.change_correlation_enabled,
                     "change_correlation_exclusions": service.change_correlation_exclusions,
                 },
             )
+    except InvalidCoordinator as exc:
+        return make_error_response("validation_error", str(exc), 400)
     except IntegrityError as exc:
         error_text = str(exc).lower()
         if "slug" in error_text:

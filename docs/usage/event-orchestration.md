@@ -628,6 +628,7 @@ value: platform
 
 | Action | Result |
 | --- | --- |
+| `set_coordinator` | Select the incident coordinator duty by `coordinator_role_id` from the current group. The alert keeps its responding team. |
 | `set_team` | Select a team in the current group. |
 | `set_route` | Select a route in the current group. The route source must match the event source. |
 | `set_service` | Select an enabled service in the current group. |

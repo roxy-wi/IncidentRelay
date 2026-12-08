@@ -15,6 +15,7 @@ def serialize_incident(incident, *, current_user=None, include_details=False):
     data = {
         "id": incident.id,
         "type": "incident",
+        "coordinator": incident.coordinator,
         "team_id": incident.team_id,
         "team_name": getattr(team, "name", None),
         "team_slug": getattr(team, "slug", None),

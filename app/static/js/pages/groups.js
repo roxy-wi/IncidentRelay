@@ -216,6 +216,8 @@ function fillGroupForm(group) {
   /*
    * Fill group form with existing group data.
    */
+  fillCoordinatorSelect("#group-coordinator", group.id, group.coordinator_role_id,
+      "shared.coordinator.none", canEditGroup(group));
   $("#group-id").val(group.id);
   $("#group-slug").val(group.slug || "");
   $("#group-name").val(group.name || "");
@@ -229,6 +231,7 @@ function buildGroupPayload(activeOverride) {
    */
   const active = typeof activeOverride === "boolean" ? activeOverride : $("#group-active").is(":checked");
   return {
+    ...coordinatorPayload("#group-coordinator"),
     slug: $("#group-slug").val().trim(),
     name: $("#group-name").val().trim(),
     description: $("#group-description").val().trim(),
@@ -280,6 +283,7 @@ function saveGroup() {
         return;
     }
     apiPost("/api/groups", data, function (group) {
+        fillCoordinatorSelect("#group-coordinator", group.id, null, "shared.coordinator.none", true);
         $("#group-id").val(group.id);
         selectedGroupForMembers = group.id;
         selectedGroupNameForMembers = group.name || group.slug || i18n.t("groups.row.fallback", {id: group.id});
@@ -326,6 +330,7 @@ function clearGroupForm() {
   /*
    * Clear group form.
    */
+  fillCoordinatorSelect("#group-coordinator", null, null, "shared.coordinator.none", false);
   $("#group-id").val("");
   $("#group-slug").val("");
   $("#group-name").val("");

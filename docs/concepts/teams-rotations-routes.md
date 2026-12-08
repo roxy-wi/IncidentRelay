@@ -38,6 +38,14 @@ team: infra
 
 Teams define ownership and escalation behavior. Users must be active team members before they can be added to rotation layers.
 
+## Incident coordinator
+
+In **Groups**, open the group and select a team and on-call role under **Incident coordinator**. The team can be different from the one responding to the alert. In the service editor, keep **Use group coordinator** or select another duty from the same group.
+
+When declaring an incident from an alert group, the last explicit `set_coordinator` action takes precedence over the service and group settings. Manual declarations use the service setting, then the group default. If a team is unavailable, IncidentRelay tries the next setting. With no available duty, the incident can still be declared. The incident records the selected team and role at declaration. Subsequent changes apply to future declarations.
+
+API clients can list team duties with `GET /api/groups/{group_id}/coordinator-roles`. Send the chosen `id` as `coordinator_role_id` when updating a group or creating or updating a service. On update, omit the field to keep its value or send `null` to clear it.
+
 ## Service
 
 A service is a logical affected system owned by a team.

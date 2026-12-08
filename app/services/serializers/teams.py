@@ -1,7 +1,8 @@
+from app.services.incidents.coordinator import configured_role_id
 from app.services.serializers.common import attach_group_permissions, attach_team_permissions
 
 
-def serialize_group(group, current_user=None):
+def serialize_group(group, current_user=None, *, coordinator_roles=None):
     """
     Serialize a group.
     """
@@ -9,6 +10,7 @@ def serialize_group(group, current_user=None):
     data = {
         "id": group.id,
         "slug": group.slug,
+        "coordinator_role_id": configured_role_id(group, coordinator_roles),
         "name": group.name,
         "description": group.description,
         "active": group.active,

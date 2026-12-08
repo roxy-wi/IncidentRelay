@@ -7,6 +7,7 @@ from app.settings import Config
 from app.modules.db.models import (
     Alert,
     AlertGroup,
+    OnCallRole,
     EventOrchestration,
     EventOrchestrationRule,
     EventOrchestrationVersion,
@@ -21,6 +22,7 @@ from app.modules.db.orchestrations_repo import (
     replace_draft_rules,
     set_runtime_state,
 )
+from app.services.incidents.coordinator import alert_group_role_id
 from app.services.alerts.lifecycle import upsert_alert
 from app.services.serializers.alerts import serialize_alert_group
 from app.services.serializers.incidents import serialize_incident_alert
@@ -244,7 +246,9 @@ def test_due_pause_activation_enters_normal_lifecycle_once(db):
     group = create_group()
     team = create_team(group)
     route = create_route(team, source="alertmanager")
-    _publish(group, [{"type": "pause", "seconds": 120}])
+    role = OnCallRole.get(team=create_team(group), slug="incident_commander")
+    _publish(group, [{"type": "set_coordinator", "coordinator_role_id": role.id},
+                     {"type": "pause", "seconds": 120}])
 
     upsert_alert(_alert_data(route, "pause-activate-1"))
     pending = PendingOrchestratedEvent.get()
@@ -260,6 +264,7 @@ def test_due_pause_activation_enters_normal_lifecycle_once(db):
     assert pending.status == "activated"
     assert pending.active_key is None
     assert pending.activated_at is not None
+    assert alert_group_role_id(AlertGroup.get().id) == role.id
     assert Alert.select().where(Alert.dedup_key == "pause-activate-1").count() == 1
     assert AlertGroup.select().count() == 1
 

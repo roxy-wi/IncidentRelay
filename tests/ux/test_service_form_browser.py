@@ -11,7 +11,7 @@ import pytest
 from werkzeug.serving import make_server
 
 from app.login import create_access_token
-from app.modules.db.models import BusinessService, BusinessServiceComponent
+from app.modules.db.models import BusinessService, BusinessServiceComponent, OnCallRole
 from tests.factories import create_group, create_service, create_team, create_user
 
 
@@ -42,6 +42,8 @@ def test_service_form_in_browser(app, db, tmp_path):
     """Preserve metadata, validate edits, retry failures and render responsively."""
     group = create_group()
     team = create_team(group, name="Platform Engineering")
+    coordination = create_team(group, name="Incident Management")
+    duty = OnCallRole.get(team=coordination, slug="incident_commander")
     admin = create_user(group=group, is_admin=True)
     service = create_service(
         team, name="Payments API", slug="payments-api", service_type="api",
@@ -80,6 +82,8 @@ def test_service_form_in_browser(app, db, tmp_path):
             "token": token,
             "serviceId": service.id,
             "teamId": team.id,
+            "groupId": group.id,
+            "coordinatorRoleId": duty.id,
             "businessServiceId": business.id,
             "metadata": metadata,
             "screenshotDir": os.environ.get(

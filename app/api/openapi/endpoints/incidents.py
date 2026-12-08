@@ -54,6 +54,15 @@ INCIDENT_SCHEMA = {
         "team_id": {"type": "integer", "nullable": True},
         "service_id": {"type": "integer", "nullable": True},
         "priority": {"type": "string", "nullable": True, "example": "p2"},
+        "coordinator": {
+            "type": "object", "nullable": True, "readOnly": True,
+            "properties": {
+                "team_id": {"type": "integer"}, "team_name": {"type": "string"},
+                "role_id": {"type": "integer"}, "role": {"type": "string"},
+                "role_name": {"type": "string"},
+                "source": {"enum": ["group", "service", "orchestration"]},
+            },
+        },
         "assignee_id": {"type": "integer", "nullable": True},
         "workflow_status": {
             "type": "string",

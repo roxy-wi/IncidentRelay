@@ -1,4 +1,8 @@
 {
+  "shared.coordinator.label": "Coordination d’incident (équipe et rôle)",
+  "shared.coordinator.none": "Aucune coordination",
+  "shared.coordinator.inherit": "Utiliser la coordination du groupe",
+  "shared.coordinator.unavailable": "Le rôle configuré est indisponible",
   "common.language": "Langue",
   "common.team": "Équipe",
   "common.message": "Message",

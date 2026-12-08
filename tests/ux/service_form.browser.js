@@ -155,6 +155,13 @@ async function main() {
         await sliModal.locator(".app-modal-close").click();
     }
     try {
+        await page.goto("/groups");
+        await page.locator("#groups-table .name-button").first().click();
+        await page.locator("#group-coordinator").selectOption(String(fixture.coordinatorRoleId));
+        const groupSaved = page.waitForResponse(r => r.request().method() === "PUT" &&
+            new URL(r.url()).pathname === "/api/groups/" + fixture.groupId);
+        await page.locator("#save-group").click();
+        assert.equal((await (await groupSaved).json()).coordinator_role_id, fixture.coordinatorRoleId);
         await page.goto("/services");
         // Shared helpers must retain their legacy behavior for other pages.
         assert.deepEqual(await page.evaluate(() => {
@@ -236,12 +243,16 @@ async function main() {
         const rules = [{source: "heartbeat"}, {labels: {kind: "synthetic"}}];
         await exclusions.fill(JSON.stringify(rules));
         await page.locator("#service-change-correlation-enabled").check();
+        await page.locator("#service-coordinator").selectOption(String(fixture.coordinatorRoleId));
         const policySaved = await save();
+        assert.equal(policySaved.coordinator_role_id, fixture.coordinatorRoleId);
         assert.equal(policySaved.change_correlation_enabled, true);
         assert.deepEqual(policySaved.change_correlation_exclusions, rules);
         await openEdit();
         assert.equal(await page.locator("#service-change-correlation-enabled").isChecked(), true);
         assert.deepEqual(JSON.parse(await exclusions.inputValue()), rules);
+        await page.waitForFunction(role => document.querySelector("#service-coordinator").value === String(role),
+            fixture.coordinatorRoleId);
         const writesBeforeInvalid = writes;
         for (const invalid of ["", "{", "[]", "null", "true", "42", '"owner"']) {
             await editor.fill(invalid);
