@@ -6,6 +6,8 @@ import re
 from datetime import timedelta
 from urllib.parse import quote
 
+from peewee import fn
+
 from app.db import database_proxy as db
 from app.modules.common import utc_now
 from app.modules.db import users_repo
@@ -233,9 +235,17 @@ def handle_comment(source_channel, update, *, trusted_event=False):
 def process_comment_deliveries(limit=100):
     """Retry definite rejections only; ambiguous sends are not blindly replayed."""
     processed = 0
+    now = utc_now()
+    earlier = MaxCommentDelivery.alias()
+    blocked = earlier.select(earlier.id).where(
+        earlier.comment == MaxCommentDelivery.comment,
+        earlier.notification == MaxCommentDelivery.notification,
+        earlier.part < MaxCommentDelivery.part,
+        (earlier.status == "sending") | ((earlier.status == "pending") & (earlier.retry_at > now)),
+    )
     pending = MaxCommentDelivery.select().where(
         MaxCommentDelivery.direction == "outbound", MaxCommentDelivery.status == "pending",
-        MaxCommentDelivery.retry_at <= utc_now(),
+        MaxCommentDelivery.retry_at <= now, ~fn.EXISTS(blocked),
     ).order_by(MaxCommentDelivery.id).limit(limit)
     for item in list(pending):
         lock = f"max:comment-delivery:{item.id}"

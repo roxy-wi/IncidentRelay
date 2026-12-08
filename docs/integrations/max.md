@@ -122,6 +122,12 @@ Set `polling_enabled=false` to suspend polling. All channels sharing a bot token
 must use the same connection mode. Existing MAX webhook subscriptions must be
 removed explicitly before switching to polling; IncidentRelay never deletes them.
 
+If even a single update exceeds the 1 MiB response limit, the worker logs the
+channel ID and pauses only that bot without advancing its marker. The pause
+survives restarts. Use `python3 manage.py resume-max-polling CHANNEL_ID` to retry
+the saved position. To deliberately skip the unread backlog, add `--latest`;
+MAX then returns the latest update for the bot.
+
 ### Production webhook
 
 Configure `connection_mode=webhook` and a random `webhook_secret` of 32–256
@@ -143,9 +149,9 @@ curl --cacert /path/max-ca-bundle.pem \
 
 MAX requires HTTPS on port 443 with a trusted certificate and full chain.
 Subscriptions are managed explicitly through the MAX API, not by the channel test
-button. Register **one endpoint per bot**, not one per chat. When a bot serves
-several IncidentRelay channels, the signed callback selects the channel; the bot
-token, configured chat, owning team and responder identity must all match.
+button. A webhook can authorize buttons only for its own IncidentRelay channel.
+Use a separate bot per webhook channel, or polling to handle buttons from
+multiple channels with one bot.
 
 Webhook intake compares `X-Max-Bot-Api-Secret` in constant time and writes a durable
 inbox entry before returning HTTP 200. It performs no outbound API calls. Retries
@@ -166,7 +172,13 @@ python3 app/migrate.py migrate
 python3 -m app.max_worker
 ```
 
-- Docker Compose includes `incidentrelay-max`, using `INCIDENTRELAY_SERVICE=max`.
+- Docker Compose: set `INCIDENTRELAY_IMAGE` to an image containing the MAX worker
+  for all services. From the repository root, run:
+
+  ```bash
+  cd docker
+  docker compose --profile max up -d
+  ```
 - For local code, use the development Compose override/build rather than an older
   published image. All application services must use the same newly built image.
 - Helm: set `max.enabled=true` (disabled by default), with the same resource, scheduling and custom-CA

@@ -325,6 +325,17 @@ def test_ambiguous_send_is_not_retried_after_restart(channel_post):
     assert p.calls == []
 
 
+def test_uncertain_multipart_send_does_not_block_other_comments(channel_post):
+    p = channel_post
+    first = create_group_comment(group_id=p.group.id, body="x" * 5000)
+    MaxCommentDelivery.update(status="sending").where(
+        MaxCommentDelivery.comment == first.id, MaxCommentDelivery.part == 0,
+    ).execute()
+    create_group_comment(group_id=p.group.id, body="independent")
+    assert comments.process_comment_deliveries(limit=1) == 1
+    assert p.calls[0][2]["body"]["text"].endswith("independent")
+
+
 def test_second_worker_waits_for_inflight_chunk(channel_post, monkeypatch):
     p = channel_post
     create_group_comment(group_id=p.group.id, body="x" * 5000)

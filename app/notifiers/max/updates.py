@@ -42,6 +42,11 @@ def enqueue_update(channel, update, *, ingestion_source="webhook"):
     callback = update.get("callback") or {}
     if callback.get("user") is not None and not isinstance(callback["user"], dict):
         raise ValueError("Invalid MAX callback user")
+    if ingestion_source == "webhook" and update["update_type"] == "message_callback":
+        action = parse_max_action_data(callback.get("payload"))
+        if not action or action["channel_id"] != channel.id:
+            # Ignore buttons outside the authenticated endpoint's scope.
+            return
     mid = ((update.get("message") or {}).get("body") or {}).get("mid")
     identity = callback.get("callback_id") if update["update_type"] == "message_callback" else mid
     if update["update_type"] == "comment_created" and mid:
@@ -179,7 +184,7 @@ def handle_command(source_channel, update, *, trusted_event=False, inbox_id=None
     send_command_reply(source_channel, {"chat_id": chat_id, "text": reply})
 
 
-def handle_max_callback(source_channel, update):
+def handle_max_callback(source_channel, update, *, trusted_poll=False):
     """Return callback answer after enforcing bot/channel/chat/team/user bounds."""
     callback = update.get("callback") or {}
     callback_id = callback.get("callback_id")
@@ -195,6 +200,8 @@ def handle_max_callback(source_channel, update):
 
     if not data:
         return answer("Invalid action")
+    if not trusted_poll and data["channel_id"] != source_channel.id:
+        return None
     target = next((channel for channel in enabled_max_channels()
                    if channel.id == data["channel_id"]
                    and channel.config["bot_token"] == source_channel.config["bot_token"]), None)

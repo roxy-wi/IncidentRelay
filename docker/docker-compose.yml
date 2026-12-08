@@ -55,6 +55,7 @@ services:
         condition: service_healthy
 
   incidentrelay-max:
+    profiles: ["max"]
     image: *incidentrelay_image
     container_name: incidentrelay-max
     restart: unless-stopped

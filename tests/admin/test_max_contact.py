@@ -88,6 +88,18 @@ def test_duplicate_max_contact_conflicts_without_partial_updates(client, admin_h
     assert User.get_by_id(second.id).max_link_token_hash == expected_hash
 
 
+def test_full_admin_put_does_not_verify_legacy_delivery_address(client, admin_headers):
+    user = create_user()
+    User.update(max_user_id="12345").where(User.id == user.id).execute()
+    code = create_link_token(user)
+    response = client.put(f"/api/admin/users/{user.id}", headers=admin_headers, json={
+        "username": user.username, "display_name": "Updated", "max_user_id": "12345",
+    })
+    assert response.status_code == 200
+    assert response.json["max_user_verified"] is False
+    assert _consume_link_token(code, "12345")
+
+
 def test_non_admin_cannot_assign_arbitrary_max_identity(client):
     group = create_group()
     user = create_user(group=group, group_role="user_admin")

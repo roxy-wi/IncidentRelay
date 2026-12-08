@@ -1,24 +1,12 @@
+x-dev-image: &dev-image
+  image: incidentrelay:dev
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+
 services:
-  incidentrelay:
-    image: incidentrelay:dev
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-
-  incidentrelay-scheduler:
-    image: incidentrelay:dev
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-
-  incidentrelay-telegram:
-    image: incidentrelay:dev
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-
-  incidentrelay-max:
-    image: incidentrelay:dev
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
+  incidentrelay: *dev-image
+  incidentrelay-scheduler: *dev-image
+  incidentrelay-telegram: *dev-image
+  incidentrelay-max: *dev-image
+  incidentrelay-slack: *dev-image

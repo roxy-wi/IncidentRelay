@@ -183,7 +183,7 @@ def test_unauthorized_callback_does_not_mutate(setup_max, denial):
         TeamUser.update(role="viewer").where(TeamUser.user == user.id).execute()
     elif denial == "wrong_bot":
         channel = SimpleNamespace(id=999, config={"bot_token": "different-token"})
-    result = updates.handle_max_callback(channel, update)
+    result = updates.handle_max_callback(channel, update, trusted_poll=True)
     assert result is not None
     assert AlertGroup.get_by_id(alert.id).status == "firing"
 
@@ -329,15 +329,85 @@ def test_link_reply_retry_preserves_committed_result(setup_max, admin_user, monk
     assert MaxBotUpdate.get().payload == {}
 
 
-def test_deleted_intake_channel_uses_remaining_bot_channel(setup_max):
+@pytest.mark.parametrize("source,deleted,expected", [
+    ("webhook", False, "firing"), ("webhook", True, "firing"),
+    ("polling", False, "acknowledged"), ("polling", True, "acknowledged"),
+])
+def test_shared_bot_callback_respects_intake_provenance(setup_max, source, deleted, expected):
     from app.modules.db import channels_repo
 
-    intake, alert, _, _ = setup_max
-    target = create_channel(intake.group, intake.team, channel_type="max", config=intake.config)
-    updates.enqueue_update(intake, callback(target, alert))
-    channels_repo.soft_delete_channel(intake.id)
+    target, alert, _, _ = setup_max
+    group = create_group()
+    intake = create_channel(group, create_team(group), channel_type="max", config=target.config)
+    event = callback(target, alert)
+    updates.enqueue_update(intake, event, ingestion_source=source)
+    if source == "webhook":
+        assert not MaxBotUpdate.select().exists()
+        # Pre-upgrade inbox rows must obey the same boundary at dispatch.
+        MaxBotUpdate.create(event_key="legacy", channel=intake, payload=event,
+                            bot_key=max_client.bot_key(intake.config["bot_token"]))
+    if deleted:
+        channels_repo.soft_delete_channel(intake.id)
     assert poller.process_max_updates_once() == 1
-    assert AlertGroup.get_by_id(alert.id).status == "acknowledged"
+    assert AlertGroup.get_by_id(alert.id).status == expected
+
+
+def test_large_poll_page_retries_same_marker_with_smaller_limit(setup_max, monkeypatch):
+    channel, alert, _, _ = setup_max
+    MaxBotCursor.create(bot_key=max_client.bot_key(channel.config["bot_token"]), marker=321)
+    params = []
+
+    def request(self, method, path, **kwargs):
+        params.append(kwargs["params"])
+        if len(params) == 1:
+            raise max_client.MaxResponseTooLarge(200)
+        return {"updates": [callback(channel, alert)], "marker": 322}
+
+    monkeypatch.setattr(max_client.MaxClient, "request", request)
+    assert poller.poll_max_channels_once(timeout=0) == 0
+    assert MaxBotCursor.get().marker == 321
+    assert poller.poll_max_channels_once(timeout=0) == 1
+    assert [p["marker"] for p in params] == [321, 321]
+    assert params[1]["limit"] < params[0]["limit"]
+    assert MaxBotCursor.get().marker == 322
+
+
+@pytest.mark.parametrize("latest", [False, True])
+def test_single_oversize_pauses_until_operator_resumes(setup_max, monkeypatch, latest, caplog):
+    from manage import cmd_resume_max_polling
+
+    channel, alert, _, _ = setup_max
+    key = max_client.bot_key(channel.config["bot_token"])
+    MaxBotCursor.create(bot_key=key, marker=321)
+    monkeypatch.setattr(poller, "_page_limits", {key: 1})
+    requests = []
+
+    def request(self, method, path, **kwargs):
+        requests.append(kwargs["params"])
+        if len(requests) == 1:
+            raise max_client.MaxResponseTooLarge(200)
+        return {"updates": [callback(channel, alert)], "marker": 333}
+
+    monkeypatch.setattr(max_client.MaxClient, "request", request)
+    assert poller.poll_max_channels_once(timeout=0) == 0
+    cursor = MaxBotCursor.get_by_id(key)
+    assert cursor.marker == 321 and cursor.paused_oversize
+    assert f"resume-max-polling {channel.id}" in caplog.text
+    poller._page_limits.clear()
+    poller._backoff.clear()
+    assert poller.poll_max_channels_once(timeout=0) == 0
+    assert len(requests) == 1
+
+    cmd_resume_max_polling(SimpleNamespace(channel_id=channel.id, latest=latest))
+    assert poller.poll_max_channels_once(timeout=0) == 1
+    if latest:
+        assert "marker" not in requests[-1]
+    else:
+        assert requests[-1]["marker"] == 321
+    assert MaxBotCursor.get_by_id(key).marker == 333
+    with pytest.raises(SystemExit, match="not paused"):
+        cmd_resume_max_polling(SimpleNamespace(channel_id=channel.id, latest=True))
+    assert MaxBotCursor.get_by_id(key).marker == 333
 
 
 def test_rotated_bot_drops_old_updates(setup_max):

@@ -177,7 +177,15 @@ Read more: [Notification channels](docs/integrations/channels.md) and [Notificat
 
 ### Docker Compose
 
-Docker Compose is the fastest way to run a small self-hosted installation. The repository Compose file starts the web service, scheduler, Telegram, MAX and Slack Socket Mode workers. MAX requires an image built with this integration; older published images do not contain it.
+Docker Compose starts the web service, scheduler, Telegram and Slack Socket Mode workers. To enable MAX ChatOps, use the `max` profile and an image containing the MAX worker for all services. For example, from the repository root:
+
+```bash
+docker build -t incidentrelay:max-chatops -f docker/Dockerfile .
+cd docker
+INCIDENTRELAY_IMAGE=incidentrelay:max-chatops docker compose --profile max up -d
+```
+
+For the default installation:
 
 ```bash
 cd docker
@@ -190,7 +198,7 @@ Open:
 http://SERVER_IP:8080/login
 ```
 
-Use PostgreSQL with the supplied override:
+To use PostgreSQL instead, run this from `docker/`:
 
 ```bash
 docker compose \

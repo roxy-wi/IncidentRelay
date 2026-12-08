@@ -298,7 +298,7 @@ def update_user(user_id, data, *, verify_max=False):
     ]:
         if field in data:
             setattr(user, field, data[field])
-    if "max_user_id" in data and (verify_max or data["max_user_id"] != user.max_user_id):
+    if "max_user_id" in data and data["max_user_id"] != user.max_user_id:
         user.max_user_id = data["max_user_id"]
         user.max_user_verified = True if verify_max and user.max_user_id else None
         user.max_link_token_hash = None

@@ -85,6 +85,10 @@ class MaxApiError(RuntimeError):
         }
 
 
+class MaxResponseTooLarge(MaxApiError):
+    """The response exceeded the client's bounded read limit."""
+
+
 class MaxClient:
     def __init__(self, token):
         if not token:
@@ -110,7 +114,7 @@ class MaxClient:
                 for chunk in response.iter_content(65536):
                     content.extend(chunk)
                     if len(content) > 1048576:
-                        raise MaxApiError(status_code, detail="Response exceeded the 1048576-byte size limit.")
+                        raise MaxResponseTooLarge(status_code, detail="Response exceeded the 1048576-byte size limit.")
                 result = json.loads(content)
                 if not isinstance(result, dict) or result.get("success") is False:
                     raise MaxApiError(status_code, detail="MAX API returned an unsuccessful or unexpected JSON response.")

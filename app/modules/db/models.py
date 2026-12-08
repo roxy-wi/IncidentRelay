@@ -476,6 +476,7 @@ class MaxBotCursor(BaseModel):
 
     bot_key = CharField(primary_key=True, max_length=64)
     marker = BigIntegerField(null=True)
+    paused_oversize = BooleanField(default=False)
 
 
 class MaxBotUpdate(BaseModel):

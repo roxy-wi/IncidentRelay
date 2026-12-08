@@ -8,13 +8,14 @@ from app.modules.common import utc_now
 from app.modules.db import channels_repo
 from app.modules.db.models import MaxBotCursor, MaxBotUpdate
 from app.notifiers.max.bot import answer_max_callback
-from app.notifiers.max.client import MaxApiError, MaxClient, bot_key
+from app.notifiers.max.client import MaxApiError, MaxClient, MaxResponseTooLarge, bot_key
 from app.notifiers.max.comments import handle_comment
 from app.notifiers.max.updates import enabled_max_channels, enqueue_update, handle_command, handle_max_callback, send_command_reply
 from app.services.db_lock import acquire_db_lock, release_db_lock
 
 logger = logging.getLogger("oncall.max")
 _backoff = {}
+_page_limits = {}
 
 
 def poll_max_channels_once(timeout=20):
@@ -34,9 +35,12 @@ def poll_max_channels_once(timeout=20):
         owner = acquire_db_lock(f"max:poll:{key}", ttl_seconds=timeout + 30)
         if not owner:
             continue
+        limit = _page_limits.get(key, 100)
         try:
             cursor, _ = MaxBotCursor.get_or_create(bot_key=key)
-            params = {"timeout": timeout, "limit": 100, "types": "message_callback,message_created,bot_started,comment_created"}
+            if cursor.paused_oversize:
+                continue
+            params = {"timeout": timeout, "limit": limit, "types": "message_callback,message_created,bot_started,comment_created"}
             if cursor.marker is not None:
                 params["marker"] = cursor.marker
             result = MaxClient(channels[0].config["bot_token"]).request(
@@ -53,7 +57,22 @@ def poll_max_channels_once(timeout=20):
                 if result.get("marker") is not None:
                     cursor.marker = int(result["marker"])
                     cursor.save()
+            if len(result.get("updates", [])) < limit:
+                _page_limits.pop(key, None)
         except Exception as exc:
+            if isinstance(exc, MaxResponseTooLarge):
+                if limit > 1:
+                    # Retry the same marker under a fresh lease in the next cycle.
+                    _page_limits[key] = max(1, limit // 2)
+                    continue
+                # The next marker is in the unread response; never guess it.
+                cursor.paused_oversize = True
+                cursor.save(only=[MaxBotCursor.paused_oversize])
+                _page_limits.pop(key, None)
+                logger.error("Single MAX update exceeds response limit; polling paused. "
+                             "Resume with manage.py resume-max-polling %s", channels[0].id,
+                             extra={"extra": {"channel_id": channels[0].id, "marker": cursor.marker}})
+                continue
             retry = 300 if isinstance(exc, MaxApiError) and exc.status_code in {401, 403} else getattr(exc, "retry_after", 60)
             _backoff[key] = utc_now() + timedelta(seconds=retry)
             logger.warning("MAX polling suspended", extra={"extra": {
@@ -91,7 +110,9 @@ def process_max_updates_once(limit=100):
                 if row.reply_pending:
                     send_command_reply(channel, row.payload)
                 elif row.payload.get("update_type") == "message_callback":
-                    answer = handle_max_callback(channel, row.payload)
+                    trusted_poll = row.ingestion_source == "polling"
+                    if trusted_poll or channel.id == row.channel_id:
+                        answer = handle_max_callback(channel, row.payload, trusted_poll=trusted_poll)
                 elif row.payload.get("update_type") == "comment_created":
                     handle_comment(channel, row.payload, trusted_event=row.ingestion_source == "polling")
                 else:
