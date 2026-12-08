@@ -138,7 +138,7 @@ Read more: [Event Orchestration](docs/usage/event-orchestration.md) and [Explain
 | Alertmanager | `POST /api/integrations/alertmanager` | [Alertmanager](docs/integrations/alertmanager.md) |
 | AWS SNS / CloudWatch | `POST /api/integrations/aws-sns/<route_id>` | [AWS SNS / CloudWatch](docs/integrations/aws-sns-cloudwatch.md) |
 | Google Cloud Monitoring | `POST /api/integrations/google-cloud-monitoring` | [Google Cloud Monitoring](docs/integrations/google-cloud-monitoring.md) |
-| Yandex Monium (Cloud Functions) | `POST /api/integrations/webhook` | [Yandex Monium](docs/integrations/yandex-monium.md) |
+| Yandex Monium (Cloud Functions) | `POST /api/integrations/yandex-monium` | [Yandex Monium](docs/integrations/yandex-monium.md) |
 | Azure Monitor | `POST /api/integrations/azure-monitor` | [Azure Monitor](docs/integrations/azure-monitor.md) |
 | Cloud.ru Cloud Eye / SMN | `POST /api/integrations/cloud-ru/<route_id>` | [Cloud.ru](docs/integrations/cloud-ru.md) |
 | Datadog | `POST /api/integrations/datadog` | [Datadog](docs/integrations/datadog.md) |

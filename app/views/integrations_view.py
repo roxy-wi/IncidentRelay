@@ -21,6 +21,7 @@ from app.api.schemas.integrations import (
     RmonWebhookSchema,
     SentryWebhookSchema,
     UptimeKumaWebhookSchema,
+    YandexMoniumWebhookSchema,
     ZabbixWebhookSchema,
 )
 from app.services.serializers.alerts import serialize_alert_processing_result
@@ -656,6 +657,25 @@ def generic_webhook():
         return _process_pagerduty_events_v2(normalized_alerts[0])
 
     return process_incoming_alerts(normalized_alerts)
+
+
+@integrations_bp.route("/yandex-monium", methods=["POST"])
+def yandex_monium_webhook():
+    """Receive events forwarded by a project's Monium Cloud Function."""
+    route = authenticate_route_token()
+    if route is None:
+        return jsonify({"error": "Route intake token is required"}), 401
+    if route.source != "yandex_monium":
+        return make_error_response(
+            error="route_source_mismatch",
+            message="Route source must be yandex_monium.",
+            status_code=400,
+        )
+
+    payload, error = validate_body(YandexMoniumWebhookSchema)
+    if error:
+        return error
+    return process_incoming_alerts(normalize_for_source("yandex_monium", payload.model_dump()))
 
 
 @integrations_bp.route("/uptime-kuma", methods=["POST"])

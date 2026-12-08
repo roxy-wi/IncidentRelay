@@ -126,6 +126,8 @@ def test_legacy_aggregate_can_delegate_granular_scope_but_not_reverse():
         ("/api/changes/sources", "POST", None),
         ("/api/groups", "POST", ["groups:write"]),
         ("/api/rotations/1", "PUT", ["rotations:write"]),
+        ("/api/on-call-roles", "GET", ["rotations:read"]),
+        ("/api/on-call-roles", "POST", ["rotations:write"]),
         ("/api/oncall-health", "GET", ["rotations:read"]),
         ("/api/calendar", "GET", ["calendar:read"]),
         ("/api/calendar/feeds", "POST", ["calendar:write"]),

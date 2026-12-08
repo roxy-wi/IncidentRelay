@@ -69,6 +69,19 @@ A rotation is the route-facing schedule object. Routes point to rotations, and r
 
 A rotation belongs to one team and can contain one or more layers.
 
+Each rotation has one on-call role. Several rotations in the same team can cover the same role.
+In **Rotations**, open the create or edit form, choose the team and select **On-call role**.
+Every team starts with `primary`, `secondary`, `incident_responder`, `incident_commander`,
+`customer_communications` and `ticket_responder`. A team manager can use **Add team role**
+to create a duty with its own name and stable identifier.
+
+Upgrading to 2.7 assigns `primary` to existing rotations, including imported and archived schedules.
+New rotations also default to `primary`. Directory sync preserves locally assigned roles.
+API clients can list roles with `GET /api/on-call-roles?team_id=<id>` and send the slug in
+`on_call_role` when creating or updating a rotation. Omitting it during an edit preserves
+the current role within the same team. When moving a rotation, choose a role from the
+destination team or omit it to use `primary`.
+
 Example:
 
 ```text

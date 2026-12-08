@@ -23,6 +23,7 @@ from peewee import (
 
 from app.db import database_proxy
 from app.modules.common import utc_now
+from app.modules.on_call_roles import PRIMARY
 from app.modules.db.compiled_lookup import get_by_primary_key
 from app.modules.db import compiled_save
 
@@ -276,11 +277,24 @@ class TeamUser(BaseModel):
         )
 
 
+class OnCallRole(BaseModel):
+    """Named duty identified by a stable slug within its team."""
+
+    team = ForeignKeyField(Team, backref="on_call_roles", on_delete="CASCADE")
+    slug = CharField(max_length=64)
+    name = CharField(max_length=120)
+
+    class Meta:
+        table_name = "on_call_role"
+        indexes = ((("team", "slug"), True),)
+
+
 class Rotation(SoftDeleteModel):
     """On-call rotation for a specific team."""
 
     id = AutoField()
     team = ForeignKeyField(Team, backref="rotations", on_delete="CASCADE")
+    on_call_role = CharField(max_length=64, default=PRIMARY, constraints=[SQL("DEFAULT 'primary'")])
     name = CharField()
     description = TextField(null=True)
     start_at = DateTimeField()

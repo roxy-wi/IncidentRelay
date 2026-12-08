@@ -59,6 +59,12 @@ async function main() {
 
             await page.locator(`#${object}-name`).fill("Managed " + object);
             if (object === "rotation") {
+                await page.waitForFunction(() => document.querySelector("#rotation-role").value === "primary");
+                await page.locator("#rotation-custom-role summary").click();
+                await page.locator("#rotation-role-name").fill("Database support");
+                await page.locator("#rotation-role-slug").fill("database_support");
+                await page.locator("#create-rotation-role").click();
+                await page.waitForFunction(() => document.querySelector("#rotation-role").value === "database_support");
                 await page.locator("#rotation-start").fill("2026-01-01T09:00");
             } else if (object === "channel") {
                 await page.locator("#channel-type").selectOption("webhook");
@@ -80,6 +86,25 @@ async function main() {
             assert.equal((await response.json()).team_id, fixture.teamId);
             await modal.waitFor({state: "hidden"});
 
+            if (object === "rotation") {
+                const rotation = await response.json();
+                assert.equal(rotation.on_call_role, "database_support");
+                await page.goto(`/rotations?team=${fixture.teamId}`);
+                const row = page.locator(`#rotations-table tr[data-rotation-id='${rotation.id}']`);
+                await row.getByText("Database support", {exact: true}).waitFor();
+                await row.getByRole("button", {name: rotation.name}).click();
+                await page.locator("#rotation-details-modal").getByRole("button", {name: "Edit", exact: true}).click();
+                await page.waitForFunction(() => document.querySelector("#rotation-role").value === "database_support");
+                await page.locator("#rotation-role").selectOption("incident_commander");
+                const [updated] = await Promise.all([
+                    page.waitForResponse(r => r.url().endsWith(`/api/rotations/${rotation.id}`)
+                        && r.request().method() === "PUT"),
+                    page.locator("#save-rotation").click(),
+                ]);
+                assert.equal(updated.status(), 200);
+                assert.equal((await updated.json()).on_call_role, "incident_commander");
+                await row.getByText("Incident commander", {exact: true}).waitFor();
+            }
             if (object === "priority-policy") {
                 const policy = await response.json();
                 await page.goto(`/${route}?team=${fixture.teamId}`);

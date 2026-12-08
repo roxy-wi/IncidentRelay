@@ -335,6 +335,7 @@ function fillRouteSourceFilter(routes) {
         webhook: true,
         sentry: true,
         librenms: true,
+        yandex_monium: true,
         uptime_kuma: true
     };
 
@@ -1177,6 +1178,7 @@ function updateRouteSourceUi() {
         "is-hidden",
         !isNagios
     );
+    $("#route-yandex-monium-help").toggleClass("is-hidden", source !== "yandex_monium");
     $("#route-uptime-kuma-help").toggleClass(
         "is-hidden",
         !isUptimeKuma
@@ -1251,6 +1253,8 @@ function updateRouteSourceUi() {
             $("#route-group-by").val(
                 '["rmon_check_id","rmon_check_type"]'
             );
+        } else if (source === "yandex_monium") {
+            $("#route-group-by").val("[]");
         } else if (source === "uptime_kuma") {
             $("#route-group-by").val(
                 '["uptime_kuma_monitor_id"]'
@@ -1673,6 +1677,10 @@ function getRouteIntakePath(route) {
         return "/api/integrations/nagios";
     }
 
+    if (source === "yandex_monium") {
+        return "/api/integrations/yandex-monium";
+    }
+
     if (source === "uptime_kuma") {
         return "/api/integrations/uptime-kuma";
     }
@@ -1789,6 +1797,15 @@ function buildRouteIntakeCurl(route, token) {
         ].join("\n");
     }
 
+    if (source === "yandex_monium") {
+        return [
+            `curl -X POST '${url}' \\`,
+            "  -H 'Content-Type: application/json' \\",
+            `  -H 'Authorization: Bearer ${token || "<route-token>"}' \\`,
+            "  -d '{\"external_id\":\"latency\",\"fingerprint\":\"monium:639a28380e7d62084f64b44b8f7a19af7290a7cc33ae87785b8a08fd7eb541f0\",\"status\":\"firing\",\"severity\":\"critical\",\"title\":\"Database latency\",\"labels\":{\"host\":\"db1\"}}'"
+        ].join("\n");
+    }
+
     if (source === "uptime_kuma") {
         return [
             "# " + i18n.t("routes.intake.uptime_kuma_example_comment"),
@@ -1874,6 +1891,9 @@ function showRouteIntakeDetails(route) {
     } else if (isNagios) {
         subtitleKey = "routes.intake.nagios_subtitle";
         helpKey = "routes.intake.nagios_help";
+    } else if (source === "yandex_monium") {
+        subtitleKey = "routes.intake.yandex_monium_subtitle";
+        helpKey = "routes.form.yandex_monium_help";
     } else if (isUptimeKuma) {
         subtitleKey = "routes.intake.uptime_kuma_subtitle";
         helpKey = "routes.intake.uptime_kuma_help";

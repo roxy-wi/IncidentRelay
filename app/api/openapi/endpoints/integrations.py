@@ -1,4 +1,5 @@
 from app.api.openapi.common import response, path_param, json_body
+from app.api.schemas.integrations import YandexMoniumWebhookSchema
 
 
 def header_param(name, description, schema=None, required=False):
@@ -2930,6 +2931,28 @@ def paths():
                 "requestBody": json_body("Zabbix webhook payload.", zabbix_body),
                 "responses": incoming_alert_responses("Zabbix alert accepted."),
             }
+        },
+
+        "/api/integrations/yandex-monium": {
+            "post": {
+                "tags": ["integrations"],
+                "summary": "Receive a Yandex Monium Cloud Function notification",
+                "description": (
+                    "Authenticate with the Yandex Monium route's bearer intake token. "
+                    "The function supplies a stable fingerprint based on the Monium alertId "
+                    "and sub-alert labels for firing and recovery."
+                ),
+                "operationId": "receiveYandexMoniumNotification",
+                "security": [{"bearerAuth": []}],
+                "requestBody": json_body(
+                    "Webhook payload built by the Monium Cloud Function.",
+                    YandexMoniumWebhookSchema.model_json_schema(),
+                ),
+                "responses": {
+                    **incoming_alert_responses("Monium notification accepted."),
+                    "401": response("A valid route intake token is required."),
+                },
+            },
         },
 
         "/api/integrations/uptime-kuma": {
