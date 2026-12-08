@@ -192,12 +192,6 @@ process sending MAX notifications (web, scheduler, MAX worker):
 export REQUESTS_CA_BUNDLE=/etc/incidentrelay/ca-bundle.pem
 ```
 
-The Docker image defaults `REQUESTS_CA_BUNDLE` to the system CA store at
-`/etc/ssl/certs/ca-certificates.crt`, so Python trusts the same installed roots as
-curl. After adding approved roots to the system store, run `update-ca-certificates`.
-All application containers need the updated image, including the web container
-which executes channel tests.
-
 Helm's shared `customCA` builds the combined bundle and sets `REQUESTS_CA_BUNDLE`
 automatically. Without an override, the standard `requests` CA trust applies.
 Mount the bundle into all relevant containers. Never disable certificate

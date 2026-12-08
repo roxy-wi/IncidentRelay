@@ -23,8 +23,6 @@ RUN python -m venv /opt/venv \
 FROM base AS runtime
 
 ENV PATH="/opt/venv/bin:$PATH"
-# Use system CA store for requests(python)
-ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 
 WORKDIR /opt/incidentrelay
 

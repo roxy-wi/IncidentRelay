@@ -13,12 +13,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_runtime_requests_uses_system_ca_store():
-    dockerfile = (ROOT / "docker/Dockerfile").read_text(encoding="utf-8")
-    runtime = dockerfile.split("FROM base AS runtime", 1)[1]
-    assert "ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt" in runtime
-
-
 @pytest.fixture(scope="module")
 def ownership_module():
     path = ROOT / "docker" / "fix_volume_permissions.py"
