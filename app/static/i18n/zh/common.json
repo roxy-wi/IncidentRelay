@@ -1,7 +1,7 @@
 {
   "shared.coordinator.label": "事件协调人（团队和角色）",
   "shared.coordinator.none": "未指定协调人",
-  "shared.coordinator.inherit": "使用组协调人",
+  "shared.coordinator.inherit": "使用 CMDB 或组协调人",
   "shared.coordinator.unavailable": "已配置的角色不可用",
   "common.language": "语言",
   "common.team": "团队",

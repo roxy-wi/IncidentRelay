@@ -12,6 +12,7 @@ from app.modules.db.models import (
     AlertGroup,
     AlertRoute,
     BusinessServiceComponent,
+    CmdbCoordinatorTeam,
     EventOrchestration,
     Heartbeat,
     Service,
@@ -39,6 +40,8 @@ def _apply_service_changes(service, data):
             setattr(service, field, value)
     if moving_group or "coordinator_role_id" in changes:
         set_coordinator(service, changes.get("coordinator_role_id"))
+    if moving_group:
+        CmdbCoordinatorTeam.delete().where(CmdbCoordinatorTeam.service == service.id).execute()
 
 
 def restore_service(service_id, data):

@@ -1,6 +1,8 @@
 """Configure coordinator duties and resolve them within the incident's owning group."""
 
-from app.modules.db.models import AlertGroupCoordinator, CoordinatorSetting, Group, OnCallRole, Team
+from app.modules.db.models import (
+    AlertGroupCoordinator, CmdbCoordinatorTeam, CoordinatorSetting, Group, OnCallRole, Team,
+)
 from app.services.authorization import (
     AccessDenied, authorize_group, authorize_team, current_authorization, refresh_authority,
 )
@@ -112,10 +114,19 @@ def resolve_coordinator(group_id, service, orchestration_role_id=None):
                    .join(OnCallRole).join(Team)
                    .where(scope, _active_team(group_id))
                    .order_by(CoordinatorSetting.service.is_null()).first())
-        if setting is None:
+        if setting:
+            role = setting.role
+            source = "service" if setting.service_id else "group"
+        if service and service.group_id == group_id and not (setting and setting.service_id):
+            duty_slug = role.slug if role else "incident_commander"
+            imported_role = (available_roles(group_id)
+                             .join(CmdbCoordinatorTeam, on=(CmdbCoordinatorTeam.team == Team.id))
+                             .where(CmdbCoordinatorTeam.service == service.id, OnCallRole.slug == duty_slug)
+                             .first())
+            if imported_role:
+                role, source = imported_role, "cmdb"
+        if role is None:
             return None
-        role = setting.role
-        source = "service" if setting.service_id else "group"
     return {
         "team_id": role.team_id, "team_name": role.team.name,
         "role_id": role.id, "role": role.slug, "role_name": role.name, "source": source,

@@ -14,6 +14,7 @@
       <div class="form-group"><label for="cmdb-{{ kind }}-{{ field }}">{{ _('ds.cmdb_' ~ field) }}</label><select id="cmdb-{{ kind }}-{{ field }}" class="input cmdb-attribute" data-kind="{{ kind }}" data-field="{{ field }}"></select></div>
       {% endfor %}
       {% if kind == 'services' %}
+      <div class="form-group"><label for="cmdb-coordinator-team-attribute">{{ _('ds.cmdb_coordinator_team_attribute') }}</label><select id="cmdb-coordinator-team-attribute" class="input"></select></div>
       <div class="form-group"><label for="cmdb-services-environment_attribute">{{ _('ds.cmdb_environment_attribute') }}</label><select id="cmdb-services-environment_attribute" class="input cmdb-attribute" data-kind="services" data-field="environment_attribute"></select></div>
       <div class="form-group"><label for="cmdb-dependency-attribute">{{ _('ds.cmdb_dependency_attribute') }}</label><select id="cmdb-dependency-attribute" class="input" aria-describedby="cmdb-dependency-hint"></select><small id="cmdb-dependency-hint" class="muted">{{ _('ds.cmdb_dependency_hint') }}</small></div>
       {% endif %}

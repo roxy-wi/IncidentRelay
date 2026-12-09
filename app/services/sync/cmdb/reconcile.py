@@ -7,7 +7,7 @@ from peewee import chunked
 from app.modules.common import utc_now
 from app.modules.db import business_services_repo
 from app.modules.db.models import (
-    BusinessService, BusinessServiceComponent, DirectorySyncBinding as Binding,
+    BusinessService, BusinessServiceComponent, CmdbCoordinatorTeam, DirectorySyncBinding as Binding,
     Service, ServiceChannel, ServiceDependency, Team,
 )
 from app.modules.db.transactions import lock_row
@@ -81,6 +81,29 @@ def changes_for(source, row, local, team_id, kind):
             raise SyncError(f"Service {local.id}: its slug already exists in the destination team")
     return {key: value for key, value in values.items()
             if getattr(local, key + "_id" if key in {"team", "owner_team"} else key) != value}
+
+
+def reconcile_coordinator(row, service, previous_team_id, teams, created_teams, changes):
+    """Track only the imported team, using stable identities in the reviewed plan."""
+    external_id = row.get("coordinator_team_id")
+    team_id = teams.get(external_id)
+    if team_id == previous_team_id:
+        return
+    fields = {"previous_team_id": previous_team_id} if previous_team_id is not None else {}
+    if team_id is None:
+        action = "remove"
+        CmdbCoordinatorTeam.delete().where(CmdbCoordinatorTeam.service == service.id).execute()
+    else:
+        action = "update" if previous_team_id is not None else "create"
+        (CmdbCoordinatorTeam.insert(service=service.id, team=team_id)
+         .on_conflict(conflict_target=[CmdbCoordinatorTeam.service],
+                      update={CmdbCoordinatorTeam.team: team_id}).execute())
+        if external_id in created_teams:
+            fields["cmdb_team_id"] = external_id
+        else:
+            fields["team_id"] = team_id
+    changes.append({"kind": "coordinator_team", "external_id": row["id"], "label": row["name"],
+                    "action": action, "fields": fields})
 
 
 def previously_imported_targets(source, external_ids):
@@ -177,11 +200,13 @@ def reconcile(source, snapshot):
     config = CmdbConfig.model_validate(source.config)
     changes, issues = [], list(snapshot["issues"])
     warnings = list(snapshot.get("warnings", []))
-    teams, created_teams = resolve_teams(source, config, snapshot["team_catalog"], changes, issues)
+    teams, created_teams = resolve_teams(source, config, snapshot["team_catalog"], changes, issues, warnings)
     if issues:
         return {"changes": [], "issues": issues, "warnings": warnings}, {}
 
     locals_by_kind = {"service": {}, "business_service": {}}
+    previous_coordinators = dict(CmdbCoordinatorTeam.select(CmdbCoordinatorTeam.service, CmdbCoordinatorTeam.team)
+                                 .join(Service).where(Service.group == source.group_id).tuples())
     for kind, collection in (("business_service", "business_services"), ("service", "services")):
         create_object = (
             service_mutations.create_service if kind == "service"
@@ -224,6 +249,8 @@ def reconcile(source, snapshot):
                 binding.owned = True
                 binding.save()
             locals_by_kind[kind][row["id"]] = local
+            if kind == "service":
+                reconcile_coordinator(row, local, previous_coordinators.get(local.id), teams, created_teams, changes)
 
     services = locals_by_kind["service"]
     if config.relationship_attribute:

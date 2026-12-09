@@ -1,7 +1,7 @@
 {
   "shared.coordinator.label": "Incident coordinator (team and role)",
   "shared.coordinator.none": "No coordinator",
-  "shared.coordinator.inherit": "Use group coordinator",
+  "shared.coordinator.inherit": "Use CMDB or group coordinator",
   "shared.coordinator.unavailable": "Configured role is unavailable",
   "common.language": "Language",
   "common.team": "Team",

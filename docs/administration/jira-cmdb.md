@@ -23,6 +23,10 @@ Under **Environment and criticality value mappings**, configure JSON dictionarie
 
 ## Ownership and updates
 
+Under **Services**, select **Incident coordinator team field** to import the team coordinating incidents. Set `coordinator_team_attribute` to the ID or exact name of a Jira object-reference attribute. Save and run **Load fields and teams** to map the referenced teams in the destination group. The service owner is selected separately.
+
+An explicit orchestration or service coordinator takes priority. Otherwise the imported team uses the on-call role configured for the group, matched by slug, or `incident_commander` when the group has no role configured. If the team lacks that role, the group default applies. An empty field, an archived team or an unresolved mapping leaves other catalog updates eligible for Apply. Clearing the mapping removes the imported assignment for services in the next sync. Manual settings and existing incidents are preserved.
+
 The preview lists technical dependencies as `dependency`, with the CMDB IDs in `service` and `depends_on_service`. New dependencies use the catalog defaults (`hard`, `important`). IR preserves manual dependencies and local edits to dependency settings. It removes a source-created dependency when both services are imported and the reference disappears. Clearing the dependency field in the source settings stops managing these links and preserves them.
 
 If A references B and only A matches the current AQL, IR looks up B by its CMDB ID among services previously imported by this source. An enabled service in the destination group can be used as the target. The preview shows its local ID in `depends_on_service_ir_id`. B keeps its existing catalog data. If the lookup fails or Jira marks B as archived, IR skips the dependency and shows a warning.

@@ -700,6 +700,16 @@ class CoordinatorSetting(BaseModel):
         constraints = [Check("(group_id IS NULL) <> (service_id IS NULL)")]
 
 
+class CmdbCoordinatorTeam(BaseModel):
+    """Team supplied by CMDB independently of the service's manual coordinator."""
+
+    service = ForeignKeyField(Service, primary_key=True, on_delete="CASCADE")
+    team = ForeignKeyField(Team, on_delete="CASCADE")
+
+    class Meta:
+        table_name = "cmdb_coordinator_team"
+
+
 class ServiceChannel(BaseModel):
     """Default notification channel for a service."""
 

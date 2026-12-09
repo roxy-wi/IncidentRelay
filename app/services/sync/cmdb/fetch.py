@@ -3,17 +3,23 @@
 from app.services.sync.directory.config import SyncError
 
 
-def selected_record(record, definitions, selectors):
+def selected_record(record, definitions, selectors, coordinator_selector=None):
     """Discard avatars, nested profiles and unselected attributes between pages."""
     attributes = []
     for attribute in record["attributes"]:
         if not isinstance(attribute, dict):
             raise SyncError("Jira Assets returned an invalid attribute")
         key = object_id(attribute.get("objectTypeAttributeId"))
-        if key not in selectors and definitions.get(key, {}).get("name") not in selectors:
+        name = definitions.get(key, {}).get("name")
+        required = key in selectors or name in selectors
+        if not required and (not coordinator_selector or coordinator_selector not in (key, name)):
             continue
         values = attribute.get("objectAttributeValues")
         if not isinstance(values, list) or any(not isinstance(value, dict) for value in values):
+            if not required:
+                # Let the optional coordinator reader report this row and continue.
+                attributes.append({"objectTypeAttributeId": key, "objectAttributeValues": None})
+                continue
             raise SyncError("Jira Assets returned invalid attribute values")
         compact_values = []
         for value in values:
@@ -34,7 +40,7 @@ def object_id(value):
     return str(int(value))
 
 
-def read_collection(client, kind, selectors):
+def read_collection(client, kind, selectors, coordinator_selector=None):
     """Honor Jira's total count even when the server caps the requested page size."""
     records, definitions, seen = [], {}, set()
     expected_total = None
@@ -74,7 +80,7 @@ def read_collection(client, kind, selectors):
             if not isinstance(record.get("attributes"), list):
                 raise SyncError(f"{kind}: attributes are missing; enable includeAttributes")
             seen.add(key)
-            records.append(selected_record(record, definitions, selectors))
+            records.append(selected_record(record, definitions, selectors, coordinator_selector))
         if len(records) == total:
             return records, definitions
         if not batch or len(records) > total:
@@ -148,6 +154,8 @@ def fetch_snapshot(client, *, inspect_only=False):
         "services": [], "business_services": [], "attributes": {}, "team_catalog": [], "issues": [], "warnings": [],
     }
     teams = {}
+    coordinator_teams = {}
+    archived_coordinator_ids = set()
     archived_team_ids = set()
     referenced_dependency_ids = set()
     archived_object_ids = set()
@@ -159,7 +167,15 @@ def fetch_snapshot(client, *, inspect_only=False):
         dependency_attribute = client.config.dependency_attribute if kind == "services" else None
         if dependency_attribute:
             selectors["dependency_attribute"] = dependency_attribute
-        records, definitions = read_collection(client, kind, set(selectors.values()))
+        coordinator_field = client.config.coordinator_team_attribute if kind == "services" else None
+        records, definitions = read_collection(client, kind, set(selectors.values()), coordinator_field)
+        if coordinator_field and records:
+            matches = [field for field in definitions.values() if coordinator_field in (field["id"], field["name"])]
+            if not matches or any(field["type"] != 1 for field in matches):
+                snapshot["warnings"].append(
+                    f"services: coordinator field {coordinator_field!r} is missing or is not an object reference"
+                )
+                coordinator_field = None
         snapshot["attributes"][kind] = sorted(definitions.values(), key=lambda item: (item["name"], item["id"]))
         if dependency_attribute and any(field["type"] != 1 for field in definitions.values()
                                         if dependency_attribute in (field["id"], field["name"])):
@@ -194,6 +210,18 @@ def fetch_snapshot(client, *, inspect_only=False):
                 elif owner["id"] not in teams or not owner.get("name_missing"):
                     teams[owner["id"]] = owner
             row = {"id": key, "owner_ids": [owner["id"] for owner in owners]}
+            if coordinator_field:
+                try:
+                    coordinators = references(record, definitions, coordinator_field)
+                except SyncError as error:
+                    snapshot["warnings"].append(f"Service {key}: invalid coordinator team reference: {error}")
+                    coordinators = []
+                row["coordinator_ids"] = [ref["id"] for ref in coordinators]
+                for ref in coordinators:
+                    if ref.get("archived"):
+                        archived_coordinator_ids.add(ref["id"])
+                    elif ref["id"] not in coordinator_teams or not ref.get("name_missing"):
+                        coordinator_teams[ref["id"]] = ref
             snapshot[kind].append(row)
             if inspect_only:
                 continue
@@ -235,6 +263,8 @@ def fetch_snapshot(client, *, inspect_only=False):
     # Some references contain only an ID. Honor an archive flag seen anywhere in the snapshot.
     for key in archived_team_ids:
         teams.pop(key, None)
+    for key in archived_team_ids | archived_coordinator_ids:
+        coordinator_teams.pop(key, None)
     for kind in ("services", "business_services"):
         for row in snapshot[kind]:
             referenced_dependency_ids.discard(row["id"])
@@ -243,6 +273,14 @@ def fetch_snapshot(client, *, inspect_only=False):
                 snapshot["issues"].append(f"{kind} object {row['id']} has multiple CMDB teams in the owner field. Select one owner.")
             if not inspect_only:
                 row["team_id"] = owners[0] if len(owners) == 1 else None
+            coordinator_ids = set(row.pop("coordinator_ids", ())).intersection(coordinator_teams)
+            if len(coordinator_ids) == 1:
+                coordinator_id = coordinator_ids.pop()
+                row["coordinator_team_id"] = coordinator_id
+                if coordinator_id not in teams:
+                    teams[coordinator_id] = {**coordinator_teams[coordinator_id], "coordinator_only": True}
+            elif coordinator_ids:
+                snapshot["warnings"].append(f"Service {row['id']}: multiple coordinator teams; select a single reference")
     snapshot["team_catalog"] = sorted(teams.values(), key=lambda team: (team["name"], team["id"]))
     snapshot["external_dependency_ids"] = sorted(referenced_dependency_ids - archived_object_ids)
     return snapshot

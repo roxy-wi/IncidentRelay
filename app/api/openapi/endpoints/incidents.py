@@ -60,7 +60,7 @@ INCIDENT_SCHEMA = {
                 "team_id": {"type": "integer"}, "team_name": {"type": "string"},
                 "role_id": {"type": "integer"}, "role": {"type": "string"},
                 "role_name": {"type": "string"},
-                "source": {"enum": ["group", "service", "orchestration"]},
+                "source": {"enum": ["group", "cmdb", "service", "orchestration"]},
             },
         },
         "assignee_id": {"type": "integer", "nullable": True},
