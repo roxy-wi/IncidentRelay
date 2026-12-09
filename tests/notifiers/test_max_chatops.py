@@ -291,23 +291,27 @@ def test_link_is_private_expiring_and_single_use(setup_max, client, auth_headers
 
 
 @pytest.mark.parametrize("canonical_case", ["private", "different_text", "shared", "different_chat", "bot", "missing"])
-def test_webhook_link_requires_provider_confirmed_private_command(setup_max, admin_user, monkeypatch, canonical_case):
+@pytest.mark.parametrize("chat_id", [77, None])
+def test_webhook_link_requires_provider_confirmed_private_command(setup_max, admin_user, monkeypatch, canonical_case, chat_id):
     channel, _, _, _ = setup_max
     text = "/link " + updates.create_link_token(admin_user)
     message = {"body": {"mid": "mid.verified", "text": text},
-               "recipient": {"chat_id": 77, "chat_type": "dialog"}, "sender": {"user_id": 999}}
+               "recipient": {"chat_id": chat_id, "chat_type": "dialog"}, "sender": {"user_id": 999}}
     canonical = {
         "body": {"mid": "mid.verified", "text": "/help" if canonical_case == "different_text" else text},
-        "recipient": {"chat_id": 78 if canonical_case == "different_chat" else 77,
+        "recipient": {"chat_id": 78 if canonical_case == "different_chat" else chat_id,
                       "chat_type": "chat" if canonical_case == "shared" else "dialog"},
         "sender": {"user_id": 54321, "is_bot": canonical_case == "bot"},
     }
+    destinations = []
+
     def request(self, method, path, **kwargs):
         if method == "GET":
             assert path == "/messages/mid.verified"
             if canonical_case == "missing":
                 raise max_client.MaxApiError(404)
             return canonical
+        destinations.append(kwargs["params"])
         return {}
 
     monkeypatch.setattr(max_client.MaxClient, "request", request)
@@ -316,6 +320,8 @@ def test_webhook_link_requires_provider_confirmed_private_command(setup_max, adm
     user = User.get_by_id(admin_user.id)
     assert user.max_user_id == ("54321" if canonical_case == "private" else None)
     assert bool(user.max_link_token_hash) == (canonical_case != "private")
+    expected = {"user_id": 54321} if chat_id is None else {"chat_id": chat_id}
+    assert destinations == ([expected] if canonical_case == "private" else [])
 
 
 def test_webhook_bot_started_does_not_consume_link_code(setup_max, admin_user):
@@ -331,16 +337,18 @@ def test_identity_cannot_be_spoofed_via_profile(client, auth_headers):
     assert client.put("/api/profile", headers=auth_headers, json={"max_user_id": "54321"}).status_code == 400
 
 
-def test_link_reply_retry_preserves_committed_result(setup_max, admin_user, monkeypatch):
+@pytest.mark.parametrize("chat_id", [77, None])
+def test_link_reply_retry_preserves_committed_result(setup_max, admin_user, monkeypatch, chat_id):
     channel, _, _, _ = setup_max
     command = "/link " + updates.create_link_token(admin_user)
     updates.enqueue_update(channel, {"update_type": "message_created", "message": {
-        "sender": {"user_id": 54321}, "recipient": {"chat_id": 77, "chat_type": "dialog"},
+        "sender": {"user_id": 54321}, "recipient": {"chat_id": chat_id, "chat_type": "dialog"},
         "body": {"text": command},
     }}, ingestion_source="polling")
     replies = []
 
     def send(self, method, path, **kwargs):
+        assert kwargs["params"] == ({"user_id": 54321} if chat_id is None else {"chat_id": chat_id})
         replies.append(kwargs["body"]["text"])
         if len(replies) == 1:
             raise max_client.MaxApiError(429, retry_after=1)

@@ -101,7 +101,7 @@ def _consume_link_token(token, max_user_id):
         return bool(changed)
 
 
-def _verified_link_sender(channel, message):
+def _verified_command_sender(channel, message):
     """A channel webhook secret cannot attest to a global MAX identity."""
     body = message.get("body") or {}
     mid = body.get("mid")
@@ -117,7 +117,6 @@ def _verified_link_sender(channel, message):
     verified_body = canonical.get("body") or {}
     sender = canonical.get("sender") or {}
     if (recipient.get("chat_type") == "dialog"
-            and recipient.get("chat_id") is not None
             and recipient.get("chat_id") == message["recipient"].get("chat_id")
             and verified_body.get("mid") == mid and verified_body.get("text") == body.get("text")
             and not sender.get("is_bot")):
@@ -126,44 +125,45 @@ def _verified_link_sender(channel, message):
 
 
 def send_command_reply(channel, reply):
+    key = "chat_id" if reply.get("chat_id") is not None else "user_id"
     MaxClient(channel.config["bot_token"]).request(
-        "POST", "/messages", params={"chat_id": reply["chat_id"]}, body={"text": reply["text"]},
+        "POST", "/messages", params={key: reply[key]}, body={"text": reply["text"]},
     )
 
 
 def handle_command(source_channel, update, *, trusted_event=False, inbox_id=None):
     message = update.get("message") or {}
     recipient = message.get("recipient") or {}
-    sender = update.get("user") or message.get("sender") or {}
-    chat_id = update.get("chat_id", recipient.get("chat_id"))
+    bot_started = update.get("update_type") == "bot_started"
+    sender = (update.get("user") if bot_started else message.get("sender")) or {}
+    chat_id = update.get("chat_id") if bot_started else recipient.get("chat_id")
     user_id = sender.get("user_id")
-    if not user_id or sender.get("is_bot") or chat_id is None:
+    if not user_id or sender.get("is_bot") or (bot_started and chat_id is None):
         return
     text = str((message.get("body") or {}).get("text") or "")
-    if update.get("update_type") == "bot_started":
+    if bot_started:
         text = "/start " + str(update.get("payload") or "")
     command, _, argument = text.strip().partition(" ")
     if command not in {"/start", "/help", "/whoami", "/link"}:
         return
     # Identity discovery/linking happens only in private dialogs. Never put
     # a link secret or an identity response into a shared operational chat.
-    if update.get("update_type") != "bot_started" and recipient.get("chat_type") != "dialog":
+    if not bot_started and recipient.get("chat_type") != "dialog":
         return
-    if command == "/link" or (command == "/start" and argument):
+    linking = command == "/link" or (command == "/start" and argument)
+    if not trusted_event and (linking or chat_id is None):
+        if bot_started:
+            # There is no original message to verify for this webhook event.
+            send_command_reply(source_channel, {
+                "chat_id": chat_id, "text": "Send /link CODE from your IncidentRelay profile in this private chat.",
+            })
+            return
+        user_id = _verified_command_sender(source_channel, message)
+        if not user_id:
+            return
+    destination = {"user_id": user_id} if chat_id is None else {"chat_id": chat_id}
+    if linking:
         from peewee import IntegrityError
-        if not trusted_event:
-            # bot_started has no message to verify. Ask for a private command
-            # rather than treating its webhook payload as proof of ownership.
-            if update.get("update_type") == "bot_started":
-                MaxClient(source_channel.config["bot_token"]).request(
-                    "POST", "/messages", params={"chat_id": chat_id},
-                    body={"text": "Send /link CODE from your IncidentRelay profile in this private chat."},
-                )
-                return
-            user_id = _verified_link_sender(source_channel, message)
-            if not user_id:
-                return
-            chat_id = recipient["chat_id"]
         with User._meta.database.atomic():
             try:
                 linked = len(argument) <= 128 and _consume_link_token(argument.strip(), user_id)
@@ -171,17 +171,18 @@ def handle_command(source_channel, update, *, trusted_event=False, inbox_id=None
                 linked = False
             reply = "MAX account linked to IncidentRelay." if linked else "Invalid/expired link code or MAX account already linked."
             if inbox_id is not None:
-                MaxBotUpdate.update(reply_pending=True, payload={"chat_id": chat_id, "text": reply}).where(
+                MaxBotUpdate.update(reply_pending=True, payload={**destination, "text": reply}).where(
                     MaxBotUpdate.id == inbox_id,
                 ).execute()
     else:
+        chat_info = f"Chat ID: {chat_id}\n" if chat_id is not None else ""
         reply = (
-            f"Your MAX user ID: {user_id}\nChat ID: {chat_id}\n"
+            f"Your MAX user ID: {user_id}\n{chat_info}"
             "Link your account: Profile → Link MAX, then send /link CODE here.\n"
             "Use alert buttons to Acknowledge, Resolve, Shelve 1h or Unshelve. "
             "Your IncidentRelay team responder permissions are required."
         )
-    send_command_reply(source_channel, {"chat_id": chat_id, "text": reply})
+    send_command_reply(source_channel, {**destination, "text": reply})
 
 
 def handle_max_callback(source_channel, update, *, trusted_poll=False):
