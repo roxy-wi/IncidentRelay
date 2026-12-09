@@ -148,7 +148,14 @@ def process_max_updates_once(limit=100):
                 delay = max(delay, exc.retry_after)
             row.retry_at = utc_now() + timedelta(seconds=delay)
             fields = [MaxBotUpdate.attempts, MaxBotUpdate.retry_at]
-            if row.attempts >= 5:
+            # Re-fetching a comment is safe even after a prolonged MAX outage.
+            retry_comment = (
+                isinstance(exc, MaxApiError)
+                and row.payload.get("update_type") == "comment_created"
+                and (exc.status_code in {0, 408, 429} or 500 <= exc.status_code < 600
+                     or (200 <= exc.status_code < 300 and exc.cause_type is not None))
+            )
+            if row.attempts >= 5 and not retry_comment:
                 row.processed_at = utc_now()
                 row.payload = {}
                 row.reply_pending = False

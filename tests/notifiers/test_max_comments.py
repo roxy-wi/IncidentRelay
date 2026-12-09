@@ -257,15 +257,34 @@ def test_outbound_failures_and_safe_retry_policy(channel_post, monkeypatch, stat
         assert MaxCommentDelivery.get().attempts == 2
 
 
-def test_inbox_retries_canonical_fetch_without_partial_comment(channel_post, monkeypatch):
+@pytest.mark.parametrize("status", [0, 408, 429, 503])
+def test_inbox_retries_canonical_fetch_without_partial_comment(channel_post, monkeypatch, status):
     p = channel_post
+    event = incoming(p)
+    original = MaxClient.request
+
     def failed(*args, **kwargs):
-        raise MaxApiError(503)
+        raise MaxApiError(status)
+
     monkeypatch.setattr(MaxClient, "request", failed)
-    updates.enqueue_update(p.channel, incoming(p))
-    assert poller.process_max_updates_once() == 0
-    assert MaxBotUpdate.get().attempts == 1
-    assert AlertComment.select().count() == 0
+    updates.enqueue_update(p.channel, event)
+    for attempt in range(1, 7):
+        assert poller.process_max_updates_once() == 0
+        row = MaxBotUpdate.get()
+        assert row.attempts == attempt
+        assert row.processed_at is None
+        assert row.payload == event
+        assert row.retry_at > utc_now()
+        assert not AlertComment.select().exists()
+        row.retry_at = utc_now() - timedelta(seconds=1)
+        row.save(only=[MaxBotUpdate.retry_at])
+
+    monkeypatch.setattr(MaxClient, "request", original)
+    assert poller.process_max_updates_once() == 1
+    assert AlertComment.select().count() == 1
+    row = MaxBotUpdate.get()
+    assert row.processed_at is not None
+    assert row.payload == {}
 
 
 def test_comments_config_requires_boolean():
