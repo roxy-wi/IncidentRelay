@@ -161,6 +161,34 @@ def test_shelve_unshelve(setup_max):
     assert not updates.get_active_shelve(AlertGroup.get_by_id(alert.id))
 
 
+def test_worker_restart_cannot_replay_shelve_after_unshelve(setup_max, monkeypatch):
+    channel, alert, _, _ = setup_max
+    shelve = callback(channel, alert, "s1h")
+    updates.enqueue_update(channel, shelve)
+    handle_callback = poller.handle_max_callback
+
+    def stop_after_action(*args, **kwargs):
+        handle_callback(*args, **kwargs)
+        assert updates.get_active_shelve(alert)
+        raise SystemExit
+
+    with monkeypatch.context() as patch:
+        patch.setattr(poller, "handle_max_callback", stop_after_action)
+        with pytest.raises(SystemExit):
+            poller.process_max_updates_once()
+
+    assert MaxBotUpdate.get().processed_at is None
+    assert not updates.get_active_shelve(alert)
+    assert poller.process_max_updates_once() == 1
+    assert updates.get_active_shelve(alert)
+
+    updates.enqueue_update(channel, callback(channel, alert, "uns", callback_id="cb2"))
+    assert poller.process_max_updates_once() == 1
+    updates.enqueue_update(channel, shelve)
+    assert poller.process_max_updates_once() == 0
+    assert not updates.get_active_shelve(alert)
+
+
 @pytest.mark.parametrize("denial", ["unlinked", "inactive", "wrong_chat", "wrong_team", "disabled", "viewer", "wrong_bot", "deleted"])
 def test_unauthorized_callback_does_not_mutate(setup_max, denial):
     channel, alert, user, _ = setup_max

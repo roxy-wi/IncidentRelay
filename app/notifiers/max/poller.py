@@ -106,21 +106,30 @@ def process_max_updates_once(limit=100):
                 channel = next((candidate for candidate in enabled_max_channels()
                                 if bot_key(candidate.config["bot_token"]) == row.bot_key), None)
             answer = None
-            if channel is not None:
-                if row.reply_pending:
-                    send_command_reply(channel, row.payload)
-                elif row.payload.get("update_type") == "message_callback":
+            if row.payload.get("update_type") == "message_callback":
+                with db.atomic():
+                    # Claim the callback-ID-keyed inbox row in the same commit
+                    # as the lifecycle action, even if the worker lease expires.
+                    claimed = MaxBotUpdate.update(processed_at=utc_now(), payload={}).where(
+                        MaxBotUpdate.id == row.id, MaxBotUpdate.processed_at.is_null(),
+                    ).execute()
+                    if not claimed:
+                        continue
                     trusted_poll = row.ingestion_source == "polling"
-                    if trusted_poll or channel.id == row.channel_id:
+                    if channel is not None and (trusted_poll or channel.id == row.channel_id):
                         answer = handle_max_callback(channel, row.payload, trusted_poll=trusted_poll)
-                elif row.payload.get("update_type") == "comment_created":
-                    handle_comment(channel, row.payload, trusted_event=row.ingestion_source == "polling")
-                else:
-                    handle_command(channel, row.payload, trusted_event=row.ingestion_source == "polling", inbox_id=row.id)
-            row.processed_at = utc_now()
-            row.payload = {}  # Do not retain private command/link payloads.
-            row.reply_pending = False
-            row.save(only=[MaxBotUpdate.processed_at, MaxBotUpdate.payload, MaxBotUpdate.reply_pending])
+            else:
+                if channel is not None:
+                    if row.reply_pending:
+                        send_command_reply(channel, row.payload)
+                    elif row.payload.get("update_type") == "comment_created":
+                        handle_comment(channel, row.payload, trusted_event=row.ingestion_source == "polling")
+                    else:
+                        handle_command(channel, row.payload, trusted_event=row.ingestion_source == "polling", inbox_id=row.id)
+                row.processed_at = utc_now()
+                row.payload = {}  # Do not retain private command/link payloads.
+                row.reply_pending = False
+                row.save(only=[MaxBotUpdate.processed_at, MaxBotUpdate.payload, MaxBotUpdate.reply_pending])
             processed += 1
             if answer:
                 channel, callback_id, text, chat_id = answer
