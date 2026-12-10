@@ -9,6 +9,7 @@ import sys
 _CONFIG_ENV = "INCIDENTRELAY_CONFIG_FILE"
 _LEGACY_CONFIG_ENV = "INCEDENTRELAY_CONFIG_FILE"
 _DEFAULT_CONFIG_PATH = "/etc/incidentrelay/incidentrelay.conf"
+_RUNTIME_CONFIG_PATH = "/var/lib/incidentrelay/incidentrelay.conf"
 
 
 def _resolve_config_path():
@@ -25,9 +26,12 @@ def _resolve_config_path():
     # docker exec starts with the image environment, not the environment
     # exported by entrypoint.sh. Use the generated shared config there too,
     # but never override an explicitly configured custom source path.
-    runtime = os.getenv("INCIDENTRELAY_RUNTIME_CONFIG_FILE")
-    if configured == _DEFAULT_CONFIG_PATH and runtime and os.path.isfile(runtime):
-        return runtime
+    if (
+        configured == _DEFAULT_CONFIG_PATH
+        and os.getenv("INCIDENTRELAY_CONTAINER") == "1"
+        and os.path.isfile(_RUNTIME_CONFIG_PATH)
+    ):
+        return _RUNTIME_CONFIG_PATH
 
     return configured
 
