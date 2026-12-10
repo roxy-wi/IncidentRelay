@@ -8,6 +8,7 @@ from app.modules.db.models import (
     EscalationPolicyRule,
     Group,
     IncidentResponder,
+    OnCallRole,
     Rotation,
     RotationMember,
     RotationOverride,
@@ -20,6 +21,22 @@ from app.modules.db.models import (
     User
 )
 from app.modules.common import utc_now
+from app.modules.on_call_roles import BUILTIN_ROLES, PRIMARY
+
+
+def seed_on_call_roles(team_id):
+    """Insert any missing built-in duties for a newly created or restored team."""
+    rows = [(team_id, slug, name) for slug, name in BUILTIN_ROLES.items()]
+    fields = [OnCallRole.team, OnCallRole.slug, OnCallRole.name]
+    OnCallRole.insert_many(rows, fields=fields).on_conflict_ignore().execute()
+
+
+def _rotations_with_role():
+    """Load the catalog label with the rotation in the same query."""
+    return (Rotation.select(Rotation, OnCallRole)
+            .join(OnCallRole, on=((Rotation.team == OnCallRole.team)
+                                  & (Rotation.on_call_role == OnCallRole.slug)), attr="duty")
+            .switch(Rotation))
 
 
 def list_rotations(
@@ -31,8 +48,7 @@ def list_rotations(
 ):
     """Return rotations."""
     query = (
-        Rotation
-        .select(Rotation)
+        _rotations_with_role()
         .join(Team, on=(Rotation.team == Team.id))
         .switch(Rotation)
         .order_by(Rotation.id.asc())
@@ -74,7 +90,7 @@ def get_rotation(rotation_id, include_deleted=False):
     Return a rotation by id.
     """
 
-    query = Rotation.select().where(Rotation.id == rotation_id)
+    query = _rotations_with_role().where(Rotation.id == rotation_id)
 
     if not include_deleted:
         query = query.where(Rotation.deleted == False)
@@ -96,6 +112,7 @@ def create_rotation(
         handoff_weekday=None,
         timezone="UTC",
         enabled=True,
+        on_call_role=PRIMARY,
 ):
     """
     Create a rotation.
@@ -117,6 +134,7 @@ def create_rotation(
         with database_proxy.atomic():
             rotation = Rotation.create(
                 team=team_id,
+                on_call_role=on_call_role,
                 name=name,
                 description=description,
                 start_at=start_at,
@@ -165,7 +183,7 @@ def create_rotation_if_missing(team_id, name, description, start_at, duration_se
         rotation.deleted = False
         rotation.deleted_at = None
         rotation.enabled = True
-        rotation.save()
+        rotation.save(only=[Rotation.deleted, Rotation.deleted_at, Rotation.enabled])
 
     return rotation
 
@@ -264,6 +282,7 @@ def update_rotation(rotation_id, data):
     rotation = get_rotation(rotation_id)
     for field in [
         "team",
+        "on_call_role",
         "name",
         "description",
         "start_at",
@@ -365,7 +384,7 @@ def soft_delete_rotation(rotation_id):
         rotation.enabled = False
         rotation.deleted = True
         rotation.deleted_at = now
-        rotation.save()
+        rotation.save(only=[Rotation.deleted, Rotation.deleted_at, Rotation.enabled])
 
         return rotation
 
@@ -847,7 +866,7 @@ def set_rotation_enabled(rotation_id: int, enabled: bool):
     """Enable or disable a rotation without deleting schedule data."""
     rotation = get_rotation(rotation_id)
     rotation.enabled = enabled
-    rotation.save()
+    rotation.save(only=[Rotation.enabled])
     return rotation
 
 

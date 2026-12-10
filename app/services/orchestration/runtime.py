@@ -79,6 +79,7 @@ class RuntimeResult:
     escalation_policy: Any = None
     priority_policy: Any = None
     notification_policy: Any = None
+    coordinator_role_id: Optional[int] = None
     group_key: Optional[str] = None
     grouping_window_seconds: Optional[int] = None
     grouping_reopen_window_seconds: int = 0
@@ -111,6 +112,7 @@ class RuntimeResult:
             "escalation_policy_id": getattr(self.escalation_policy, "id", None),
             "priority_policy_id": getattr(self.priority_policy, "id", None),
             "notification_policy_id": getattr(self.notification_policy, "id", None),
+            "coordinator_role_id": self.coordinator_role_id,
             "group_key": self.group_key,
             "grouping_window_seconds": self.grouping_window_seconds,
             "grouping_reopen_window_seconds": self.grouping_reopen_window_seconds,
@@ -659,6 +661,7 @@ def _evaluate_orchestrations(
         runtime.escalation_policy = escalation
         runtime.priority_policy = priority
         runtime.notification_policy = notification
+        runtime.coordinator_role_id = context["result"].get("coordinator_role_id", runtime.coordinator_role_id)
         routing_result = (context.get("result") or {}).get("routing") or {}
 
         runtime.route_selected_by_orchestration = (
@@ -1107,6 +1110,7 @@ def restore_runtime_result(data: Mapping[str, Any]) -> RuntimeResult:
         notification_policy=NotificationPolicy.get_or_none(
             NotificationPolicy.id == payload.get("notification_policy_id")
         ) if payload.get("notification_policy_id") else None,
+        coordinator_role_id=payload.get("coordinator_role_id"),
         group_key=payload.get("group_key"),
         grouping_window_seconds=payload.get("grouping_window_seconds"),
         grouping_reopen_window_seconds=payload.get("grouping_reopen_window_seconds") or 0,

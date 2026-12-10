@@ -274,7 +274,7 @@ def _title(alert: Any, event_type: str) -> str:
         return f"🔕 <b>SHELVED · {title}</b>"
 
     if event_type == "acknowledged" or status == "acknowledged":
-        return f"👀 <b>ACKNOWLEDGED · {title}</b>"
+        return f"🟠 <b>ACKNOWLEDGED · {title}</b>"
 
     if event_type == "reminder":
         return f"🔔 <b>REMINDER · {title}</b>"
@@ -319,7 +319,7 @@ def _state_note(alert: Any, event_type: str, actor: Any = None) -> list[str]:
 
     if event_type == "acknowledged" or status == "acknowledged":
         return [
-            "👀 <b>Alert has been acknowledged.</b>",
+            "🟠 <b>Alert has been acknowledged.</b>",
             f"👤 <b>Acknowledged by:</b> {_person_name(user)}",
             *_started_line(alert),
             f"🕒 <b>Acknowledged at:</b> {_html(_format_dt(getattr(alert, 'acknowledged_at', None)))}",

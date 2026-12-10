@@ -42,6 +42,10 @@ class CmdbConfig(StrictModel):
     business_services: CatalogSelection
     relationship_side: Literal["services", "business_services"] = "services"
     relationship_attribute: str | None = Field(default="Product", max_length=255)
+    coordinator_team_attribute: str | None = Field(
+        default=None, max_length=255,
+        description="Optional technical-service reference to the incident coordinator team.",
+    )
     dependency_attribute: str | None = Field(
         default=None, max_length=255,
         description="Optional reference attribute on a technical service listing the services it depends on.",

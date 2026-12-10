@@ -271,6 +271,10 @@ function loadServiceGraphContext() {
 
 function loadServiceDefaults(callback) {
     const teamId = $("#service-team").val();
+    const groupId = Number($("#service-team option:selected").attr("data-group-id"));
+    const service = getServiceById(Number($("#service-id").val()));
+    const roleId = service && Number(service.group_id) === groupId ? service.coordinator_role_id : null;
+    fillCoordinatorSelect("#service-coordinator", groupId, roleId, "shared.coordinator.inherit", true);
     const rotationSelect = $("#service-default-rotation");
     const escalationSelect = $("#service-default-policy");
     const notificationSelect = $("#service-notification-policy");
@@ -479,6 +483,7 @@ function collectServicePayload() {
     const service = id ? getServiceById(id) : null;
 
     return {
+        ...coordinatorPayload("#service-coordinator"),
         team_id: Number($("#service-team").val()),
         name: $("#service-name").val(),
         slug: $("#service-slug").val(),

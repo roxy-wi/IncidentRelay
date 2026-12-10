@@ -24,7 +24,12 @@ def upgrade():
         safe=True,
     )
 
-    for rotation in Rotation.select():
+    # Older installations do not yet have the 2.7 duty column.
+    for rotation in Rotation.select(
+        Rotation.id, Rotation.start_at, Rotation.duration_seconds, Rotation.rotation_type,
+        Rotation.interval_value, Rotation.interval_unit, Rotation.handoff_time,
+        Rotation.handoff_weekday, Rotation.timezone, Rotation.enabled,
+    ):
         layer, _ = RotationLayer.get_or_create(
             rotation=rotation,
             name="Default layer",

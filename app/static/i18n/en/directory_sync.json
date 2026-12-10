@@ -1,4 +1,5 @@
 {
+  "ds.cmdb_coordinator_team_attribute": "Incident coordinator team field",
   "ds.cmdb_dependency_attribute": "Service dependency field",
   "ds.cmdb_dependency_hint": "Select Prod System if the system depends on each system referenced in that field. Leave it empty to turn off dependency import.",
   "ds.format_json": "Format JSON",

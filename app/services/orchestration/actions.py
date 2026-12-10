@@ -65,6 +65,7 @@ SUPPORTED_ACTION_TYPES = frozenset(
     | set(_ROUTING_ACTIONS)
     | set(_POLICY_ACTIONS)
     | {
+        "set_coordinator",
         "set_event_action",
         "set_trace_level",
         "set_alert_event_history",
@@ -489,6 +490,11 @@ def validate_action(action: Any, *, path: str = "action") -> List[ValidationIssu
             _validate_name(action.get("name", action.get("field")), path=f"{path}.name", max_length=MAX_CUSTOM_FIELD_NAME_LENGTH)
         except ActionValidationError as exc:
             issues.append(ValidationIssue(exc.path or f"{path}.name", exc.code, str(exc)))
+    elif action_type == "set_coordinator":
+        try:
+            _static_reference(action, ("coordinator_role_id",), path=path)
+        except ActionValidationError as exc:
+            issues.append(ValidationIssue(exc.path or path, exc.code, str(exc)))
     elif action_type in _ROUTING_ACTIONS:
         try:
             _validate_routing_reference(action, path=path)
@@ -695,6 +701,12 @@ def _execute_action(action: Mapping[str, Any], state: EventActionState, *, path:
         before = details.get(name, MISSING)
         details.pop(name, None)
         return before, MISSING, (), "continue"
+
+    if action_type == "set_coordinator":
+        identifier = _static_reference(action, ("coordinator_role_id",), path=path)
+        before = state.result.get("coordinator_role_id", MISSING)
+        state.result["coordinator_role_id"] = identifier
+        return before, identifier, (), "continue"
 
     if action_type in _ROUTING_ACTIONS:
         root, id_key = _ROUTING_ACTIONS[action_type]

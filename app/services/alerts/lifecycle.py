@@ -45,6 +45,7 @@ from app.services.alerts.priority import (
 from app.services.incidents.priority_policies.resolver import resolve_incident_priority
 from app.services.alerts.result import AlertProcessingResult
 from app.services.metrics import record_alert_group_action
+from app.services.incidents.coordinator import record_orchestration_role
 from app.services.orchestration.runtime import (
     attach_runtime_executions,
     run_event_orchestration,
@@ -352,6 +353,8 @@ def _sync_orchestration_group_fields(group, *, runtime, suppressed, reason):
         values["next_escalation_at"] = None
     if runtime is not None and runtime.notification_policy is not None:
         values["notification_policy"] = runtime.notification_policy.id
+    if runtime is not None:
+        record_orchestration_role(group, runtime.coordinator_role_id)
     fields = []
     for name, value in values.items():
         if group.__data__.get(name) != value or name in group._dirty:
@@ -516,6 +519,8 @@ def _handle_existing_alert(
         if notification_policy_override is not None:
             group.notification_policy = notification_policy_override.id
 
+        if runtime is not None:
+            record_orchestration_role(group, runtime.coordinator_role_id)
         existing_alert.orchestration_suppressed = orchestration_suppressed
         existing_alert.orchestration_suppress_reason = orchestration_suppress_reason
         group.orchestration_suppressed = orchestration_suppressed

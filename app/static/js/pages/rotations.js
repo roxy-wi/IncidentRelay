@@ -1363,9 +1363,61 @@ function escapeHtml(value) {
         .replace(/'/g, "&#039;");
 }
 
+function rotationRoleLabel(slug, name) {
+    return i18n.t("rotations.duty.roles." + slug, {}, name || slug);
+}
+
+let rotationRoleRequest = 0;
+
+function loadRotationRoles(selectedRole) {
+    const requestId = ++rotationRoleRequest;
+    const teamId = $("#rotation-team").val();
+    const select = $("#rotation-role").empty().prop("disabled", true);
+    $("#save-rotation, #create-rotation-role").prop("disabled", true);
+    $("#rotation-custom-role").prop("open", false);
+    $("#rotation-role-name, #rotation-role-slug").val("");
+    if (!teamId) return;
+
+    apiGet("/api/on-call-roles?team_id=" + encodeURIComponent(teamId), function (roles) {
+        if (requestId !== rotationRoleRequest) return;
+        roles.forEach(function (role) {
+            select.append($("<option>").val(role.slug).text(rotationRoleLabel(role.slug, role.name)));
+        });
+        select.val(selectedRole || "primary").prop("disabled", false);
+        $("#save-rotation").prop("disabled", !select.val());
+        $("#create-rotation-role").prop("disabled", false);
+    }, function (xhr) {
+        if (requestId === rotationRoleRequest) showApiError(xhr);
+    });
+}
+
+function createRotationRole() {
+    const teamId = Number($("#rotation-team").val());
+    const requestId = rotationRoleRequest;
+    const payload = {
+        team_id: teamId,
+        slug: $("#rotation-role-slug").val().trim(),
+        name: $("#rotation-role-name").val().trim()
+    };
+    $("#create-rotation-role").prop("disabled", true);
+    apiPost("/api/on-call-roles", payload, function (role) {
+        if (requestId === rotationRoleRequest) loadRotationRoles(role.slug);
+    }, function (xhr) {
+        if (requestId !== rotationRoleRequest) return;
+        $("#create-rotation-role").prop("disabled", false);
+        showApiError(xhr);
+    });
+}
+
 function loadRotations() {
     rotationsPagination.reset();
-    fillTeamSelect("#rotation-team", false, null, "can_write");
+    fillTeamSelect("#rotation-team", false, function () {
+        if ($("#rotation-form-modal").hasClass("is-open")) {
+            const rotation = findRotationInCache($("#rotation-id").val());
+            if (rotation) $("#rotation-team").val(rotation.team_id);
+            loadRotationRoles(rotation && rotation.on_call_role);
+        }
+    }, "can_write");
     fillUserSelect("#member-user");
     fillUserSelect("#override-user");
     updateRotationCadenceFields();
@@ -1468,6 +1520,8 @@ function getRotationSearchText(rotation) {
         rotation.id,
         rotation.team_slug,
         rotation.team_name,
+        rotation.on_call_role,
+        rotationRoleLabel(rotation.on_call_role, rotation.on_call_role_name),
         rotation.name,
         rotation.description,
         rotation.rotation_type,
@@ -1636,8 +1690,11 @@ function updateRotationCadenceFields() {
 }
 
 function collectRotationPayload() {
+    const rotation = findRotationInCache($("#rotation-id").val());
     return {
         team_id: Number($("#rotation-team").val()),
+        on_call_role: $("#rotation-role").val(),
+        enabled: rotation ? rotation.enabled : true,
         name: $("#rotation-name").val(),
         description: $("#rotation-description").val(),
         start_at: $("#rotation-start").val(),
@@ -1696,7 +1753,7 @@ function editRotation(id) {
     setReminderFields(rotation.reminder_interval_seconds);
     $("#rotation-timezone").val(rotation.timezone || "UTC");
     updateRotationCadenceFields();
-    openRotationFormModal();
+    openRotationFormModal(rotation.on_call_role);
     initTimezoneSelect(
         "#rotation-timezone",
         rotation.timezone || "UTC",
@@ -1754,6 +1811,7 @@ function deleteRotation(id) {
 function resetRotationForm() {
     $("#rotation-form-title").text(i18n.t("rotations.form.create_title"));
     $("#rotation-id").val("");
+    if ($("#rotation-form-modal").hasClass("is-open")) loadRotationRoles();
     $("#rotation-name").val("");
     $("#rotation-description").val("");
     $("#rotation-start").val("");
@@ -1990,7 +2048,7 @@ function renderRotationRow(rotation) {
             $("<span>")
                 .addClass("team-pill")
                 .text(rotation.team_name || rotation.team_slug || "-")
-        )
+        ).append($("<div>").addClass("row-subtitle").text(rotationRoleLabel(rotation.on_call_role, rotation.on_call_role_name)))
     );
 
     row.append($("<td>").text(getRotationCadence(rotation)));
@@ -2098,7 +2156,8 @@ function renderRotationRow(rotation) {
     return row;
 }
 
-function openRotationFormModal() {
+function openRotationFormModal(selectedRole) {
+    loadRotationRoles(selectedRole);
     initTimezoneSelect("#rotation-timezone", "UTC", "#rotation-form-modal");
     openAppModal("#rotation-form-modal");
 }
@@ -2167,6 +2226,7 @@ function renderRotationDetails(rotation) {
             .addClass("details-list")
             .append(rotationDetailsItem(i18n.t("rotations.details.name"), rotation.name))
             .append(rotationDetailsItem(i18n.t("rotations.details.team"), rotation.team_name || rotation.team_slug))
+            .append(rotationDetailsItem(i18n.t("rotations.duty.label"), rotationRoleLabel(rotation.on_call_role, rotation.on_call_role_name)))
             .append(rotationDetailsItem(i18n.t("rotations.details.current_oncall"), "")
                 .find(".details-value").empty().append(UserAppearance.label(rotation.current_oncall_user, getRotationCurrentUser(rotation) || "-")).end())
             .append(rotationDetailsItem(i18n.t("rotations.details.cadence"), getRotationCadence(rotation)))
@@ -2379,6 +2439,8 @@ $(document).on("change", "#override-rotation", function () {
 });
 $(document).on("click", "#save-rotation", saveRotation);
 $(document).on("click", "#reset-rotation-form", resetRotationForm);
+$(document).on("change", "#rotation-team", function () { loadRotationRoles(); });
+$(document).on("click", "#create-rotation-role", createRotationRole);
 $(document).on("click", "#reload-rotations", refreshRotations);
 $(document).on("click", "#reload-overrides", loadOverrides);
 $(document).on("click", "#create-override", createOverride);

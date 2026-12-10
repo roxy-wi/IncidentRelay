@@ -192,6 +192,11 @@ class Config:
         "telegram_worker_file",
         "./logs/incidentrelay-telegram-worker.log",
     )
+    LOG_MAX_WORKER_FILE = settings.get(
+        "logging",
+        "max_worker_file",
+        "./logs/incidentrelay-max-worker.log",
+    )
     LOG_SLACK_WORKER_FILE = settings.get(
         "logging",
         "slack_worker_file",

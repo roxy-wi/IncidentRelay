@@ -22,6 +22,7 @@ function cmdbRenderAttributes(config) {
     });
     cmdbSelectAttribute($("#cmdb-relationship-attribute"), cmdbAttributeCatalog[config.relationship_side], config.relationship_attribute, true);
     cmdbSelectAttribute($("#cmdb-dependency-attribute"), cmdbAttributeCatalog.services, config.dependency_attribute, true);
+    cmdbSelectAttribute($("#cmdb-coordinator-team-attribute"), cmdbAttributeCatalog.services, config.coordinator_team_attribute, true);
 }
 
 function cmdbOpen(config, result) {
@@ -74,6 +75,7 @@ function cmdbConfigFromForm() {
         create_missing_teams: $("#cmdb-create-missing-teams").prop("checked"),
         relationship_side: $("#cmdb-relationship-side").val(),
         dependency_attribute: $("#cmdb-dependency-attribute").val() || null,
+        coordinator_team_attribute: $("#cmdb-coordinator-team-attribute").val() || null,
         relationship_attribute: $("#cmdb-relationship-attribute").val() || null};
     ["services", "business_services"].forEach(kind => {
         config[kind] = {...original[kind], query: $("#cmdb-" + kind + "-query").val()};

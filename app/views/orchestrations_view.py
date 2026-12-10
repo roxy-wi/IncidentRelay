@@ -35,6 +35,7 @@ from app.modules.db.models import (
 from app.services.audit import write_audit
 from app.services.orchestration import simulator, webhooks
 from app.services.integrations.normalizers.registry import SUPPORTED_NORMALIZER_SOURCES
+from app.services.incidents.coordinator import role_options
 from app.services.orchestration.permissions import (
     CREATE,
     DELETE,
@@ -618,6 +619,7 @@ def orchestration_catalog():
             "group": {"id": group_id, "name": group.name if group else str(group_id)},
             "permissions": _permission_map(user, group_id),
             "teams": [_simple_entity(item) for item in teams],
+            "coordinator_roles": role_options(group_id),
             "services": [_simple_entity(item) for item in service_query],
             "routes": [_simple_entity(item) for item in routes],
             "escalation_policies": [_simple_entity(item) for item in escalation],

@@ -25,7 +25,7 @@ class RouteBaseSchema(ApiModel):
             r"^(alertmanager|aws_sns|azure_monitor|google_cloud_monitoring|"
             r"cloud_ru|datadog|grafana|kibana|opensearch|"
             r"zabbix|webhook|sentry|librenms|new_relic|nagios|"
-            r"rmon|uptime_kuma|heartbeat)$"
+            r"rmon|uptime_kuma|yandex_monium|heartbeat)$"
         )
     )
     rotation_id: int | None = Field(default=None, ge=1)

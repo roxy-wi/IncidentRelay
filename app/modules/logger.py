@@ -47,6 +47,7 @@ class JsonFormatter(logging.Formatter):
 LOG_ROLE_APP = "app"
 LOG_ROLE_SCHEDULER = "scheduler"
 LOG_ROLE_TELEGRAM = "telegram"
+LOG_ROLE_MAX = "max"
 LOG_ROLE_SLACK = "slack"
 
 
@@ -68,6 +69,7 @@ class EventOnlyFilter(logging.Filter):
             if self.log_role == LOG_ROLE_APP and record.name in {
                 "oncall.scheduler",
                 "oncall.telegram",
+                "oncall.max",
                 "oncall.slack",
                 "oncall.slack.socket",
             }:
@@ -97,6 +99,8 @@ def _normalize_log_role(log_role=None):
 
     if value in {"telegram", "telegram-worker", "telegram_worker"}:
         return LOG_ROLE_TELEGRAM
+    if value in {"max", "max-worker"}:
+        return LOG_ROLE_MAX
 
     if value in {"slack", "slack-worker", "slack_worker", "socket-mode"}:
         return LOG_ROLE_SLACK
@@ -111,6 +115,8 @@ def _log_file_for_role(log_role):
 
     if log_role == LOG_ROLE_TELEGRAM:
         return Config.LOG_TELEGRAM_WORKER_FILE
+    if log_role == LOG_ROLE_MAX:
+        return Config.LOG_MAX_WORKER_FILE
 
     if log_role == LOG_ROLE_SLACK:
         return Config.LOG_SLACK_WORKER_FILE
@@ -141,6 +147,8 @@ def _allowed_loggers_for_role(log_role):
             "oncall.telegram",
             "oncall.error",
         }
+    if log_role == LOG_ROLE_MAX:
+        return {"oncall.max", "oncall.error", "oncall.notifications"}
 
     if log_role == LOG_ROLE_SLACK:
         return {

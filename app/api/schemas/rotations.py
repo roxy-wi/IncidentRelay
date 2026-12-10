@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import Field, model_validator
 
@@ -13,6 +14,16 @@ INTERVAL_SECONDS = {
     "weeks": 604800,
 }
 
+RoleSlug = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_-]*$")]
+
+
+class OnCallRoleCreateSchema(ApiModel):
+    """Create a named duty within one team."""
+
+    team_id: int = Field(ge=1)
+    slug: RoleSlug
+    name: str = Field(min_length=1, max_length=120)
+
 
 class RotationCreateSchema(ApiModel):
     """
@@ -20,6 +31,7 @@ class RotationCreateSchema(ApiModel):
     """
 
     team_id: int = Field(ge=1)
+    on_call_role: RoleSlug | None = None
     name: str = Field(min_length=2, max_length=120)
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX_LENGTH)
     start_at: datetime

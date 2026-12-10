@@ -143,6 +143,7 @@ function fillTeamSelect(selector, includeAll, callback, permission) {
             select.append(
                 $("<option>")
                     .val(team.id)
+                    .attr("data-group-id", team.group_id || "")
                     .text("#" + team.id + " " + team.name + " (" + team.slug + ")")
             );
         });
@@ -158,6 +159,34 @@ function fillTeamSelect(selector, includeAll, callback, permission) {
             callback(teams);
         }
     });
+}
+
+function fillCoordinatorSelect(selector, groupId, roleId, emptyKey, editable) {
+    const select = $(selector);
+    const requestId = (select.data("coordinatorRequest") || 0) + 1;
+    select.data("coordinatorRequest", requestId).prop("disabled", true).empty();
+    select.append($("<option>").val("").text(i18n.t(emptyKey)));
+    if (!groupId) return;
+
+    apiGet("/api/groups/" + groupId + "/coordinator-roles", function (roles) {
+        if (select.data("coordinatorRequest") !== requestId) return;
+        roles.forEach(function (role) {
+            select.append($("<option>").val(role.id).text(role.name));
+        });
+        if (roleId && !roles.some(role => role.id === Number(roleId))) {
+            select.append($("<option>").val(roleId).prop("disabled", true)
+                .text(i18n.t("shared.coordinator.unavailable")));
+        }
+        select.val(roleId || "").prop("disabled", !editable);
+    }, function (xhr) {
+        if (select.data("coordinatorRequest") === requestId) showApiError(xhr);
+    });
+}
+
+function coordinatorPayload(selector) {
+    const select = $(selector);
+    if (select.prop("disabled") || select.find("option:selected").prop("disabled")) return {};
+    return {coordinator_role_id: Number(select.val()) || null};
 }
 
 function fillUserSelect(selector, callback, url, options) {

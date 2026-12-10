@@ -410,5 +410,6 @@
   "alert_details.explain.reopen_disabled": "Disabled",
   "alert_details.explain.reopen_not_eligible": "Not eligible for this event",
   "alert_details.explain.reopen_not_found": "No matching resolved AlertGroup in the reopen window",
-  "alert_details.recovery.technical_resolved_pending": "Technical alert resolved; recovery notification pending until {time}"
+  "alert_details.recovery.technical_resolved_pending": "Technical alert resolved; recovery notification pending until {time}",
+  "alert_details.comments.max_unknown_author": "MAX — author not disclosed; account shown is the system author"
 }

@@ -1,4 +1,8 @@
 {
+  "users.max.check": "刷新关联状态",
+  "users.max.help": "为已保存的用户生成命令，并让该用户在 10 分钟内私信 MAX 机器人发送命令，然后检查已保存的 ID。",
+  "users.max.linked": "已保存的 MAX 用户 ID：{id}",
+  "users.max.not_linked": "尚未设置 MAX 用户 ID。",
   "users.summary.users": "用户",
   "users.summary.users_hint": "已注册用户",
   "users.summary.active": "已启用",

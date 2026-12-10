@@ -184,6 +184,8 @@ class ChangeCorrelationExclusion(ApiModel):
 class ServiceBaseSchema(ApiModel):
     """Validate service input."""
 
+    coordinator_role_id: int | None = Field(default=None, ge=1)
+
     team_id: int = Field(ge=1)
 
     slug: str = Field(

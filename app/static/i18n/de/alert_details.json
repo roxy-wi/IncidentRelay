@@ -410,5 +410,6 @@
   "alert_details.explain.reopen_disabled": "Deaktiviert",
   "alert_details.explain.reopen_not_eligible": "Für dieses Ereignis nicht zulässig",
   "alert_details.explain.reopen_not_found": "Keine passende aufgelöste AlertGroup im Zeitfenster",
-  "alert_details.recovery.technical_resolved_pending": "Alert technisch behoben; Wiederherstellungsbenachrichtigung bis {time} ausstehend"
+  "alert_details.recovery.technical_resolved_pending": "Alert technisch behoben; Wiederherstellungsbenachrichtigung bis {time} ausstehend",
+  "alert_details.comments.max_unknown_author": "MAX — Autor unbekannt; angezeigtes Konto ist der Systemautor"
 }

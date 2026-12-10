@@ -23,6 +23,7 @@ from peewee import (
 
 from app.db import database_proxy
 from app.modules.common import utc_now
+from app.modules.on_call_roles import PRIMARY
 from app.modules.db.compiled_lookup import get_by_primary_key
 from app.modules.db import compiled_save
 
@@ -44,6 +45,18 @@ class JSONTextField(TextField):
             return json.loads(value)
         except Exception:
             return value
+
+
+class EncryptedJSONTextField(TextField):
+    """Portable encrypted JSON for short-lived inbox secrets."""
+
+    def db_value(self, value):
+        from app.modules.crypto import encrypt_json
+        return encrypt_json(value)
+
+    def python_value(self, value):
+        from app.modules.crypto import decrypt_json
+        return decrypt_json(value)
 
 
 class BaseModel(Model):
@@ -193,6 +206,10 @@ class User(SoftDeleteModel):
     locale = CharField(null=True)
     theme = CharField(default="system")
     telegram_user_id = CharField(null=True)
+    # NULL for an unverified delivery address; only verified identities must be unique.
+    max_user_verified = BooleanField(null=True)
+    max_link_token_hash = CharField(null=True)
+    max_link_expires_at = DateTimeField(null=True)
     slack_user_id = CharField(null=True)
     mattermost_user_id = CharField(null=True)
     max_user_id = CharField(null=True)
@@ -205,6 +222,9 @@ class User(SoftDeleteModel):
     is_admin = BooleanField(default=False)
     active_group = ForeignKeyField(Group, null=True, backref="active_users", on_delete="SET NULL")
     created_at = DateTimeField(default=utc_now)
+
+    class Meta:
+        indexes = ((("max_user_id", "max_user_verified"), True),)
 
 
 class UserGroup(BaseModel):
@@ -276,11 +296,24 @@ class TeamUser(BaseModel):
         )
 
 
+class OnCallRole(BaseModel):
+    """Named duty identified by a stable slug within its team."""
+
+    team = ForeignKeyField(Team, backref="on_call_roles", on_delete="CASCADE")
+    slug = CharField(max_length=64)
+    name = CharField(max_length=120)
+
+    class Meta:
+        table_name = "on_call_role"
+        indexes = ((("team", "slug"), True),)
+
+
 class Rotation(SoftDeleteModel):
     """On-call rotation for a specific team."""
 
     id = AutoField()
     team = ForeignKeyField(Team, backref="rotations", on_delete="CASCADE")
+    on_call_role = CharField(max_length=64, default=PRIMARY, constraints=[SQL("DEFAULT 'primary'")])
     name = CharField()
     description = TextField(null=True)
     start_at = DateTimeField()
@@ -450,6 +483,30 @@ class NotificationChannel(SoftDeleteModel):
         indexes = (
             (("team", "name"), True),
         )
+
+
+class MaxBotCursor(BaseModel):
+    """Persistent polling position, shared by all channels using one MAX bot."""
+
+    bot_key = CharField(primary_key=True, max_length=64)
+    marker = BigIntegerField(null=True)
+    paused_oversize = BooleanField(default=False)
+
+
+class MaxBotUpdate(BaseModel):
+    """Durable webhook/polling inbox; event keys deduplicate provider retries."""
+
+    id = AutoField()
+    event_key = CharField(unique=True, max_length=64)
+    channel = ForeignKeyField(NotificationChannel, on_delete="CASCADE")
+    bot_key = CharField(max_length=64)
+    ingestion_source = CharField(default="webhook", max_length=16)
+    reply_pending = BooleanField(default=False)
+    payload = EncryptedJSONTextField()
+    created_at = DateTimeField(default=utc_now)
+    processed_at = DateTimeField(null=True, index=True)
+    attempts = IntegerField(default=0)
+    retry_at = DateTimeField(default=utc_now)
 
 
 class EscalationPolicy(SoftDeleteModel):
@@ -672,6 +729,28 @@ class Service(SoftDeleteModel):
             (("team", "status"), False),
             (("group", "enabled"), False),
         )
+
+
+class CoordinatorSetting(BaseModel):
+    """Default coordinator duty for one group or one service."""
+
+    group = ForeignKeyField(Group, null=True, unique=True, on_delete="CASCADE")
+    service = ForeignKeyField(Service, null=True, unique=True, on_delete="CASCADE")
+    role = ForeignKeyField(OnCallRole, on_delete="CASCADE")
+
+    class Meta:
+        table_name = "coordinator_setting"
+        constraints = [Check("(group_id IS NULL) <> (service_id IS NULL)")]
+
+
+class CmdbCoordinatorTeam(BaseModel):
+    """Team supplied by CMDB independently of the service's manual coordinator."""
+
+    service = ForeignKeyField(Service, primary_key=True, on_delete="CASCADE")
+    team = ForeignKeyField(Team, on_delete="CASCADE")
+
+    class Meta:
+        table_name = "cmdb_coordinator_team"
 
 
 class ServiceChannel(BaseModel):
@@ -1938,6 +2017,8 @@ class AlertRouteChannel(BaseModel):
 class Incident(BaseModel):
     """First-class operational incident, independent from AlertGroup lifecycle."""
 
+    coordinator = JSONTextField(null=True)
+
     id = AutoField()
     team = ForeignKeyField(
         Team,
@@ -2218,6 +2299,16 @@ class AlertGroup(BaseModel):
         )
 
 
+class AlertGroupCoordinator(BaseModel):
+    """Last explicit coordination duty selected by orchestration for an alert group."""
+
+    alert_group = ForeignKeyField(AlertGroup, primary_key=True, on_delete="CASCADE")
+    role = ForeignKeyField(OnCallRole, on_delete="CASCADE")
+
+    class Meta:
+        table_name = "alert_group_coordinator"
+
+
 class AlertGroupReview(BaseModel):
     """Latest operator assessment, versioned independently of the signal lifecycle."""
 
@@ -2437,6 +2528,8 @@ class AlertComment(BaseModel):
     )
 
     body = TextField()
+    source = CharField(default="web", max_length=16)
+    author_is_fallback = BooleanField(default=False)
 
     created_at = DateTimeField(default=utc_now)
     updated_at = DateTimeField(default=utc_now)
@@ -2764,6 +2857,32 @@ class AlertNotification(BaseModel):
         indexes = (
             (("group", "channel"), True),
             (("channel", "external_message_id"), False),
+        )
+
+
+class MaxCommentDelivery(BaseModel):
+    """Durable channel-comment outbox and inbound idempotency mapping."""
+
+    id = AutoField()
+    comment = ForeignKeyField(AlertComment, on_delete="CASCADE")
+    notification = ForeignKeyField(AlertNotification, on_delete="CASCADE")
+    direction = CharField(max_length=8)  # inbound / outbound
+    part = IntegerField(default=0)
+    bot_key = CharField(max_length=64)
+    post_id = CharField()
+    chat_id = CharField()
+    external_comment_id = CharField(null=True)
+    payload = EncryptedJSONTextField(null=True)
+    status = CharField(default="pending", index=True)
+    attempts = IntegerField(default=0)
+    retry_at = DateTimeField(default=utc_now, index=True)
+    created_at = DateTimeField(default=utc_now)
+
+    class Meta:
+        table_name = "max_comment_delivery"
+        indexes = (
+            (("comment", "notification", "part"), True),
+            (("bot_key", "post_id", "external_comment_id"), True),
         )
 
 

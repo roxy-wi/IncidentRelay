@@ -171,6 +171,15 @@ def normalize_webhook(payload):
     if is_pagerduty_events_v2(payload):
         return _normalize_pagerduty_events_v2(payload)
 
+    return _normalize_generic_webhook(payload, "webhook")
+
+
+def normalize_yandex_monium(payload):
+    """Use the Cloud Function's stable fingerprint for each Monium sub-alert."""
+    return _normalize_generic_webhook(payload, "yandex_monium")
+
+
+def _normalize_generic_webhook(payload, source):
     labels = dict(payload.get("labels") or {})
 
     event_link = first_event_link(
@@ -194,11 +203,11 @@ def normalize_webhook(payload):
 
     return [
         {
-            "source": "webhook",
+            "source": source,
             "team_slug": payload.get("team") or labels.get("team") or labels.get("oncall_team"),
             "external_id": payload.get("external_id"),
             "dedup_key": payload.get("fingerprint")
-                         or make_dedup_key("webhook", payload.get("external_id"), title, labels),
+                         or make_dedup_key(source, payload.get("external_id"), title, labels),
             "title": title,
             "message": payload.get("message") or "",
             "severity": normalize_severity(payload.get("severity")) or "info",

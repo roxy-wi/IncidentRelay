@@ -1,4 +1,4 @@
-x-incidentrelay-image: &incidentrelay_image ${INCIDENTRELAY_IMAGE:-ghcr.io/roxy-wi/incidentrelay:2.6.0}
+x-incidentrelay-image: &incidentrelay_image ${INCIDENTRELAY_IMAGE:-ghcr.io/roxy-wi/incidentrelay:2.7.0}
 x-incidentrelay-common-volumes: &incidentrelay_common_volumes
   - incidentrelay-data:/var/lib/incidentrelay
   - incidentrelay-logs:/var/log/incidentrelay
@@ -47,6 +47,21 @@ services:
     environment:
       INCIDENTRELAY_CONFIG_FILE: /etc/incidentrelay/incidentrelay.conf
       INCIDENTRELAY_SERVICE: telegram
+      INCIDENTRELAY_RUN_MIGRATIONS: "0"
+      PYTHONUNBUFFERED: "1"
+    volumes: *incidentrelay_common_volumes
+    depends_on:
+      incidentrelay:
+        condition: service_healthy
+
+  incidentrelay-max:
+    profiles: ["max"]
+    image: *incidentrelay_image
+    container_name: incidentrelay-max
+    restart: unless-stopped
+    environment:
+      INCIDENTRELAY_CONFIG_FILE: /etc/incidentrelay/incidentrelay.conf
+      INCIDENTRELAY_SERVICE: max
       INCIDENTRELAY_RUN_MIGRATIONS: "0"
       PYTHONUNBUFFERED: "1"
     volumes: *incidentrelay_common_volumes

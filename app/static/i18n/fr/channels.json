@@ -194,5 +194,10 @@
   "channels.email.test_help": "Le test est toujours envoyé à l’e-mail de votre profil, pas à l’adresse de secours ou fixe.",
   "channels.email.template_custom": "Modèle HTML personnalisé",
   "channels.email.template_default": "Modèle HTML par défaut",
-  "channels.validation.recipient_email_required": "Saisissez une adresse e-mail pour le secours ou le destinataire fixe."
+  "channels.validation.recipient_email_required": "Saisissez une adresse e-mail pour le secours ou le destinataire fixe.",
+  "channels.max.comments": "Synchroniser les commentaires du canal",
+  "channels.max.comments_help": "Canaux MAX uniquement. Envoie les nouveaux commentaires et importe ceux des intervenants liés. Activez les commentaires dans MAX et abonnez-vous à comment_created.",
+  "channels.max.mode": "Mode de connexion MAX",
+  "channels.max.webhook_secret": "Secret webhook (32–256 caractères, mode webhook uniquement)",
+  "channels.max.actions": "Activer les actions ChatOps"
 }

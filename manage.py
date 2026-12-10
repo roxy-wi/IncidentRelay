@@ -45,6 +45,29 @@ def cmd_migration_status(args):
     db.close()
 
 
+def cmd_resume_max_polling(args):
+    from app.modules.db.models import MaxBotCursor, NotificationChannel
+    from app.notifiers.max.client import bot_key
+
+    with init_database().connection_context():
+        channel = NotificationChannel.get_or_none(
+            NotificationChannel.id == args.channel_id, NotificationChannel.channel_type == "max",
+            NotificationChannel.deleted == False,
+        )
+        if not channel or not (channel.config or {}).get("bot_token"):
+            raise SystemExit("MAX channel with a bot token not found.")
+        fields = {"paused_oversize": False}
+        if args.latest:
+            fields["marker"] = None
+        changed = MaxBotCursor.update(**fields).where(
+            MaxBotCursor.bot_key == bot_key(channel.config["bot_token"]),
+            MaxBotCursor.paused_oversize == True,
+        ).execute()
+        if not changed:
+            raise SystemExit("This bot is not paused on an oversized update.")
+    print("Polling resumed from the latest update." if args.latest else "Polling resumed at the saved marker.")
+
+
 def cmd_version(args):
     """
     Print service version.
@@ -545,6 +568,11 @@ def main():
     migrate_parser = subparsers.add_parser("migrate")
     migrate_parser.add_argument("--up-to")
     migrate_parser.set_defaults(func=cmd_migrate)
+
+    resume = subparsers.add_parser("resume-max-polling", help="Resume a MAX bot paused on an oversized update.")
+    resume.add_argument("channel_id", type=int)
+    resume.add_argument("--latest", action="store_true", help="Skip the unread backlog and request the latest update.")
+    resume.set_defaults(func=cmd_resume_max_polling)
 
     compact = subparsers.add_parser("compact-impact-snapshots", help="Estimate redundant Service Impact JSON.")
     compact.add_argument("--apply", action="store_true", help="Rewrite one historical snapshot per transaction.")

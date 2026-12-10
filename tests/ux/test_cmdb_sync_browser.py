@@ -11,7 +11,7 @@ import pytest
 from werkzeug.serving import make_server
 
 from app.login import create_access_token
-from app.modules.db.models import Service, BusinessService, BusinessServiceComponent, ServiceDependency
+from app.modules.db.models import CmdbCoordinatorTeam, Service, BusinessService, BusinessServiceComponent, ServiceDependency
 from app.services.sync.directory import service
 from tests.integrations.test_cmdb_sync import cmdb_source as cmdb_source, obj, pages as pages, ref, upstream as upstream
 
@@ -21,6 +21,10 @@ from tests.integrations.test_cmdb_sync import cmdb_source as cmdb_source, obj, p
 def test_cmdb_sync_browser(app, db, cmdb_source, pages, upstream, admin_user, locale):
     systems = pages["services"]
     systems["objectTypeAttributes"].append({"id": 16, "name": "Prod System", "type": 1})
+    systems["objectTypeAttributes"].append({"id": 18, "name": "Incident management", "type": 1})
+    systems["objectEntries"][0]["attributes"].append(
+        {"objectTypeAttributeId": 18, "objectAttributeValues": [ref(12, "Product team")]}
+    )
     systems["objectEntries"].extend([
         obj(102, "Pending owner", {}),
         obj(103, "Network", {1: [ref(11, "Operations")], 16: [ref(101, "Compute")]}),
@@ -58,6 +62,8 @@ def test_cmdb_sync_browser(app, db, cmdb_source, pages, upstream, admin_user, lo
         assert not failures
         assert Service.select().count() == 2
         assert BusinessService.select().count() == BusinessServiceComponent.select().count() == 1
+        imported = CmdbCoordinatorTeam.get()
+        assert imported.service.name == "Compute" and imported.team.name == "Product team"
         dependency = ServiceDependency.get()
         assert (dependency.service.name, dependency.depends_on_service.name) == ("Network", "Compute")
     finally:

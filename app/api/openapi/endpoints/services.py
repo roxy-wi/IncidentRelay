@@ -230,6 +230,10 @@ SERVICE_SCHEMA = {
             "nullable": True,
             "maxLength": DESCRIPTION_MAX_LENGTH,
         },
+        "coordinator_role_id": {
+            "type": "integer", "nullable": True, "minimum": 1,
+            "description": "Team duty for incident coordination. Null inherits the group setting.",
+        },
         "default_rotation_id": {
             "type": "integer",
             "nullable": True,

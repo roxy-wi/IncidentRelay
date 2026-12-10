@@ -4,6 +4,7 @@ This service owns the operation and its transaction; repositories must not
 import it. HTTP, worker and import callers use these entry points.
 """
 
+from app.services.incidents.coordinator import set_coordinator
 from app.modules.common import utc_now
 from app.modules.db import services_repo
 from app.modules.db.models import (
@@ -11,6 +12,7 @@ from app.modules.db.models import (
     AlertGroup,
     AlertRoute,
     BusinessServiceComponent,
+    CmdbCoordinatorTeam,
     EventOrchestration,
     Heartbeat,
     Service,
@@ -27,6 +29,21 @@ from app.modules.db.models import (
 )
 
 
+def _apply_service_changes(service, data):
+    """Apply catalog fields and keep the coordinator within the destination group."""
+    changes = dict(data)
+    if "team" in changes:
+        changes["group"] = Team.get_by_id(changes["team"]).group_id
+    moving_group = changes.get("group", service.group_id) != service.group_id
+    for field, value in changes.items():
+        if field != "coordinator_role_id":
+            setattr(service, field, value)
+    if moving_group or "coordinator_role_id" in changes:
+        set_coordinator(service, changes.get("coordinator_role_id"))
+    if moving_group:
+        CmdbCoordinatorTeam.delete().where(CmdbCoordinatorTeam.service == service.id).execute()
+
+
 def restore_service(service_id, data):
     """Restore and reconfigure a soft-deleted service."""
 
@@ -35,12 +52,7 @@ def restore_service(service_id, data):
     with catalog_authorization_change(service_id=service_id, team_id=data.get("team")):
         service = services_repo.get_service(service_id, include_deleted=True)
 
-        if "team" in data:
-            team = Team.get_by_id(data["team"])
-            data["group"] = team.group_id
-
-        for field, value in data.items():
-            setattr(service, field, value)
+        _apply_service_changes(service, data)
 
         service.deleted = False
         service.deleted_at = None
@@ -73,7 +85,11 @@ def create_service(data):
 
         data["updated_at"] = utc_now()
 
-        return Service.create(**data)
+        coordinator_role_id = data.pop("coordinator_role_id", None)
+        service = Service.create(**data)
+        if coordinator_role_id is not None:
+            set_coordinator(service, coordinator_role_id)
+        return service
 
 
 def update_service(service_id, data):
@@ -87,12 +103,7 @@ def update_service(service_id, data):
 
         recheck_team_write(service.team_id, destination_team_id=data.get("team"))
 
-        if "team" in data:
-            team = Team.get_by_id(data["team"])
-            data["group"] = team.group_id
-
-        for field, value in data.items():
-            setattr(service, field, value)
+        _apply_service_changes(service, data)
 
         service.updated_at = utc_now()
         service.save()

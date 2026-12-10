@@ -1,6 +1,7 @@
 from app.modules.user_colors import user_color
 from app.modules.db import services_repo, maintenance_repo
 from app.services.maintenance import readable_window_scopes
+from app.services.incidents.coordinator import configured_role_id
 from app.services.serializers.common import serialize_utc_datetime, attach_team_permissions, attach_group_permissions, \
     serialize_local_datetime
 from app.services.serializers.users import serialize_user_short
@@ -114,7 +115,7 @@ def serialize_service_readiness(state, evaluations=None, results_by_evaluation=N
     }
 
 
-def serialize_service(service, current_user=None, readiness_state=None):
+def serialize_service(service, current_user=None, readiness_state=None, *, coordinator_roles=None):
     """Serialize a service."""
     team = service.team if service.team_id else None
     group = service.group if service.group_id else None
@@ -133,6 +134,7 @@ def serialize_service(service, current_user=None, readiness_state=None):
     data = {
         "id": service.id,
         "uid": str(service.uid),
+        "coordinator_role_id": configured_role_id(service, coordinator_roles),
         "group_id": group.id if group else None,
         "group_slug": group.slug if group else None,
         "group_name": group.name if group else None,

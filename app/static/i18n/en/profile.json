@@ -233,5 +233,10 @@
   "profile.oncall.no_next_backup": "No upcoming escalation backup shifts in the selected lookahead window.",
   "profile.push.device_placeholder": "My laptop, work phone...",
   "profile.fields.color": "User color",
-  "profile.fields.color_help": "Used for your avatar and on-call shifts throughout IncidentRelay."
+  "profile.fields.color_help": "Used for your avatar and on-call shifts throughout IncidentRelay.",
+  "profile.max.verified": "Account verified",
+  "profile.max.unverified": "Delivery only — link your account to enable ChatOps.",
+  "profile.max.link": "Link MAX",
+  "profile.max.unlink": "Unlink MAX",
+  "profile.max.help": "Generate a code and send the command privately to your MAX bot within 10 minutes. Refresh this page after linking."
 }

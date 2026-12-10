@@ -233,5 +233,10 @@
   "profile.oncall.no_next_backup": "所选前瞻窗口内没有后续升级后备班次。",
   "profile.push.device_placeholder": "我的笔记本、工作手机...",
   "profile.fields.color": "用户颜色",
-  "profile.fields.color_help": "用于 IncidentRelay 中的头像和值班班次。"
+  "profile.fields.color_help": "用于 IncidentRelay 中的头像和值班班次。",
+  "profile.max.verified": "账号已验证",
+  "profile.max.unverified": "仅接收通知。请绑定账号以启用 ChatOps。",
+  "profile.max.link": "关联 MAX",
+  "profile.max.unlink": "解除关联 MAX",
+  "profile.max.help": "生成代码后，请在 10 分钟内私信 MAX 机器人发送该命令。关联后刷新此页面。"
 }

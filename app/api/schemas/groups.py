@@ -33,6 +33,8 @@ class GroupCreateSchema(ApiModel):
 class GroupUpdateSchema(ApiModel):
     """Group update request."""
 
+    coordinator_role_id: Optional[int] = Field(default=None, ge=1)
+
     slug: str = Field(
         min_length=SLUG_MIN_LENGTH,
         max_length=SLUG_MAX_LENGTH,

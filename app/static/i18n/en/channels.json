@@ -194,5 +194,10 @@
   "channels.email.test_help": "Test always sends to your profile email, not to the configured fallback or fixed address.",
   "channels.email.template_custom": "Custom HTML template",
   "channels.email.template_default": "Default HTML template",
-  "channels.validation.recipient_email_required": "Enter a recipient email address for fallback or fixed mode."
+  "channels.validation.recipient_email_required": "Enter a recipient email address for fallback or fixed mode.",
+  "channels.max.comments": "Synchronize channel comments",
+  "channels.max.comments_help": "MAX channels only. New alert comments are sent under the post; comments from linked responders are imported. Enable comments in MAX and subscribe to comment_created.",
+  "channels.max.mode": "MAX connection mode",
+  "channels.max.webhook_secret": "Webhook secret (32–256 characters, webhook mode only)",
+  "channels.max.actions": "Enable ChatOps actions"
 }

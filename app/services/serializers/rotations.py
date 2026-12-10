@@ -1,5 +1,6 @@
 from app.services.serializers.users import serialize_user_identity
 from app.modules.user_colors import user_color
+from app.modules.db.models import OnCallRole
 from app.services.serializers.common import attach_team_permissions, serialize_utc_datetime
 
 
@@ -44,11 +45,16 @@ def serialize_rotation(rotation, current_user=None, request_user=None):
     current_user is the current on-call user.
     request_user is the authenticated user used for permissions.
     """
+    duty = getattr(rotation, "duty", None)
+    if duty is None or duty.slug != rotation.on_call_role or duty.team_id != rotation.team_id:
+        duty = OnCallRole.get(team=rotation.team_id, slug=rotation.on_call_role)
     data = {
         "id": rotation.id,
         "team_id": rotation.team.id,
         "team_name": rotation.team.name,
         "team_slug": rotation.team.slug,
+        "on_call_role": duty.slug,
+        "on_call_role_name": duty.name,
         "name": rotation.name,
         "description": rotation.description,
         "start_at": rotation.start_at.isoformat(),

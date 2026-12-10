@@ -9,7 +9,6 @@ from app.notifiers.types import PERSONAL_MESSENGERS, PersonalMessenger
 from app.ui_preferences import normalize_theme
 from app.api.schemas.limits import (
     CONTACT_ID_MAX_LENGTH,
-    MAX_USER_ID_PATTERN,
     DISPLAY_NAME_MAX_LENGTH,
     PHONE_MAX_LENGTH,
     TOKEN_NAME_MAX_LENGTH,
@@ -48,7 +47,6 @@ class ProfileUpdateSchema(ApiModel):
         default=None,
         max_length=CONTACT_ID_MAX_LENGTH,
     )
-    max_user_id: str | None = Field(default=None, pattern=MAX_USER_ID_PATTERN)
     shift_messengers: list[PersonalMessenger] | None = None
     shift_reminder_minutes: Literal[0, 15, 30, 60, 1440] | None = None
     notify_oncall_shift_start_email: bool | None = None

@@ -1,4 +1,8 @@
 {
+  "shared.coordinator.label": "Координатор инцидента (команда и роль)",
+  "shared.coordinator.none": "Координатор не задан",
+  "shared.coordinator.inherit": "Использовать координатора из CMDB или группы",
+  "shared.coordinator.unavailable": "Настроенная роль недоступна",
   "common.language": "Язык",
   "common.team": "Команда",
   "common.message": "Сообщение",

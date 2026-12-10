@@ -119,6 +119,7 @@ API_SCOPE_RULES = (
     ("/api/services", "services"),
     ("/api/silences", "maintenance"),
     ("/api/rotations", "rotations"),
+    ("/api/on-call-roles", "rotations"),
     ("/api/calendar", "calendar"),
     ("/api/channels", "channels"),
     ("/api/routes", "routes"),

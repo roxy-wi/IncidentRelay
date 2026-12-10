@@ -15,6 +15,7 @@ from app.db import database_proxy as db
 from app.login import hash_password
 from app.modules.db import groups_repo, users_repo
 from app.modules.db.models import UserGroup
+from app.services.incidents.coordinator import InvalidCoordinator, configured_roles, role_options
 from app.services.audit import write_audit
 from app.services.rbac import (
     is_admin_user,
@@ -39,22 +40,13 @@ def list_groups():
     """Return groups visible to the current user."""
     user = request.current_user
     if is_admin_user(user):
-        return jsonify([
-            serialize_group(group, user)
-            for group in groups_repo.list_groups(active_only=False)
-        ])
-
-    allowed_group_ids = get_allowed_group_ids()
-    groups = [
-        group
-        for group in groups_repo.list_groups(active_only=True)
-        if group.id in allowed_group_ids
-    ]
-
-    return jsonify([
-        serialize_group(group, user)
-        for group in groups
-    ])
+        groups = groups_repo.list_groups(active_only=False)
+    else:
+        allowed_group_ids = get_allowed_group_ids()
+        groups = [group for group in groups_repo.list_groups(active_only=True)
+                  if group.id in allowed_group_ids]
+    roles = configured_roles(groups)
+    return jsonify([serialize_group(group, user, coordinator_roles=roles) for group in groups])
 
 
 @groups_bp.route("", methods=["POST"])
@@ -112,10 +104,25 @@ def update_group(group_id):
     if error:
         return error
 
-    with db.atomic():
-        group = group_management.update_group(group_id, payload.model_dump())
-        write_audit("group.update", object_type="group", object_id=group.id, group_id=group.id, data=payload.model_dump())
+    data = payload.model_dump()
+    if "coordinator_role_id" not in payload.model_fields_set:
+        data.pop("coordinator_role_id")
+    try:
+        with db.atomic():
+            group = group_management.update_group(group_id, data)
+            write_audit("group.update", object_type="group", object_id=group.id, group_id=group.id, data=data)
+    except InvalidCoordinator as exc:
+        return jsonify({"error": "validation_error", "message": str(exc)}), 400
     return jsonify(serialize_group(group, request.current_user))
+
+
+@groups_bp.get("/<int:group_id>/coordinator-roles")
+def coordinator_roles(group_id):
+    """Return the coordinator choices available within this group."""
+    if not can_read_group(request.current_user, group_id):
+        return jsonify({"error": "Access to this group is denied"}), 403
+    groups_repo.get_group(group_id)
+    return jsonify(role_options(group_id))
 
 
 @groups_bp.route("/<int:group_id>/users", methods=["GET"])

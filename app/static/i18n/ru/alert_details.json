@@ -410,5 +410,6 @@
   "alert_details.explain.reopen_disabled": "Отключена",
   "alert_details.explain.reopen_not_eligible": "Для этого события повторное открытие недоступно",
   "alert_details.explain.reopen_not_found": "В пределах окна нет подходящей закрытой AlertGroup",
-  "alert_details.recovery.technical_resolved_pending": "Алерт технически разрешён; уведомление о восстановлении ожидает отправки до {time}"
+  "alert_details.recovery.technical_resolved_pending": "Алерт технически разрешён; уведомление о восстановлении ожидает отправки до {time}",
+  "alert_details.comments.max_unknown_author": "MAX — автор не раскрыт; показана учётная запись системного автора"
 }

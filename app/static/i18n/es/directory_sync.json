@@ -1,4 +1,5 @@
 {
+  "ds.cmdb_coordinator_team_attribute": "Campo del equipo coordinador de incidentes",
   "ds.cmdb_dependency_attribute": "Campo de dependencias entre servicios",
   "ds.cmdb_dependency_hint": "Seleccione Prod System si el sistema depende de cada sistema indicado en ese campo. Déjelo vacío para desactivar la importación de dependencias.",
   "ds.format_json": "Formatear JSON",

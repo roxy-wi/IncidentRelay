@@ -59,6 +59,17 @@ GROUP_SCHEMA = {
     },
 }
 
+GROUP_SETTINGS_SCHEMA = {
+    **GROUP_SCHEMA,
+    "properties": {
+        **GROUP_SCHEMA["properties"],
+        "coordinator_role_id": {
+            "type": "integer", "nullable": True, "minimum": 1,
+            "description": "On-call duty in this group. Null clears the default incident coordinator.",
+        },
+    },
+}
+
 GROUP_MEMBER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -110,7 +121,6 @@ GROUP_USER_CREATE_SCHEMA = {
         "telegram_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "example": "123456789"},
         "slack_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "example": "U012ABCDEF"},
         "mattermost_user_id": {"type": "string", "nullable": True, "maxLength": CONTACT_ID_MAX_LENGTH, "example": "9x8y7z6abc"},
-        "max_user_id": MAX_USER_ID_SCHEMA,
         "password": {"type": "string", "minLength": 8, "maxLength": 256, "writeOnly": True, "example": "strong-password"},
         "group_role": {
             "type": "string",
@@ -173,7 +183,7 @@ def paths():
                 "summary": "List groups",
                 "description": "Returns groups visible to the current user. Admins see all active groups.",
                 "operationId": "listGroups",
-                "responses": {"200": response("List of groups.", {"type": "array", "items": GROUP_SCHEMA})},
+                "responses": {"200": response("List of groups.", {"type": "array", "items": GROUP_SETTINGS_SCHEMA})},
             },
             "post": {
                 "tags": ["groups"],
@@ -182,7 +192,7 @@ def paths():
                 "operationId": "createGroup",
                 "requestBody": json_body("Group properties.", GROUP_SCHEMA),
                 "responses": {
-                    "201": response("Group created.", GROUP_SCHEMA),
+                    "201": response("Group created.", GROUP_SETTINGS_SCHEMA),
                     "400": response("Validation error.", ERROR_SCHEMA),
                     "403": response("Admin permission is required.", ERROR_SCHEMA),
                 },
@@ -195,9 +205,9 @@ def paths():
                 "description": "Updates group properties. Group editor or global admin is required.",
                 "operationId": "updateGroup",
                 "parameters": [path_param("group_id", "Group id.")],
-                "requestBody": json_body("Updated group properties.", GROUP_SCHEMA),
+                "requestBody": json_body("Updated group properties.", GROUP_SETTINGS_SCHEMA),
                 "responses": {
-                    "200": response("Group updated.", GROUP_SCHEMA),
+                    "200": response("Group updated.", GROUP_SETTINGS_SCHEMA),
                     "400": response("Validation error.", ERROR_SCHEMA),
                     "403": response("Access denied.", ERROR_SCHEMA),
                     "404": response("Group not found.", ERROR_SCHEMA),
@@ -214,6 +224,19 @@ def paths():
                     "403": response("Admin permission is required.", ERROR_SCHEMA),
                     "404": response("Group not found.", ERROR_SCHEMA),
                 },
+            },
+        },
+        "/api/groups/{group_id}/coordinator-roles": {
+            "get": {
+                "tags": ["groups"], "summary": "List coordinator duties in a group",
+                "operationId": "listGroupCoordinatorRoles",
+                "parameters": [path_param("group_id", "Group id.")],
+                "responses": {"200": response("Selectable team duties.", {
+                    "type": "array", "items": {"type": "object", "properties": {
+                        "id": {"type": "integer"}, "team_id": {"type": "integer"},
+                        "name": {"type": "string"}, "slug": {"type": "string"},
+                    }},
+                }), "403": response("Access denied.", ERROR_SCHEMA)},
             },
         },
         "/api/groups/{group_id}/users": {
