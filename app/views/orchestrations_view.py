@@ -32,6 +32,7 @@ from app.modules.db.models import (
     Service,
     Team,
 )
+from app.modules.db.transactions import lock_row, write_transaction
 from app.services.audit import write_audit
 from app.services.orchestration import simulator, webhooks
 from app.services.integrations.normalizers.registry import SUPPORTED_NORMALIZER_SOURCES
@@ -254,20 +255,31 @@ def create_orchestration():
     if error:
         return error
     try:
-        orchestration = orchestrations_repo.create_orchestration(
-            group_id=payload.group_id,
-            name=payload.name,
-            description=payload.description,
-            scope=payload.scope,
-            service_id=payload.service_id,
-            compatibility_mode=payload.compatibility_mode,
-            created_by_id=user.id,
-        )
-        draft = orchestrations_repo.get_or_create_draft(
-            orchestration.id,
-            actor_id=user.id,
-            comment="Initial draft",
-        )
+        with write_transaction():
+            group = lock_row(Group.select(Group.id).where(
+                (Group.id == payload.group_id)
+                & Group.active
+                & (Group.deleted == False)  # noqa: E712
+                & Group.deleted_at.is_null(True)
+            ))
+            if group is None:
+                return make_error_response(
+                    "group_unavailable", "The selected group does not exist or is inactive.", 404
+                )
+            orchestration = orchestrations_repo.create_orchestration(
+                group_id=group.id,
+                name=payload.name,
+                description=payload.description,
+                scope=payload.scope,
+                service_id=payload.service_id,
+                compatibility_mode=payload.compatibility_mode,
+                created_by_id=user.id,
+            )
+            draft = orchestrations_repo.get_or_create_draft(
+                orchestration.id,
+                actor_id=user.id,
+                comment="Initial draft",
+            )
     except orchestrations_repo.OrchestrationError as exc:
         return _repo_error_response(exc)
     write_audit(

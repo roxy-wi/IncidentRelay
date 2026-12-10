@@ -30,7 +30,7 @@ fi
 # config changes take effect; shared keys the mounted config leaves empty are
 # carried over from the previous copy.
 if [ "$CONFIG_FILE" = "/etc/incidentrelay/incidentrelay.conf" ]; then
-  RUNTIME_CONFIG="/var/lib/incidentrelay/incidentrelay.conf"
+  RUNTIME_CONFIG=/var/lib/incidentrelay/incidentrelay.conf
   python - "$CONFIG_FILE" "$RUNTIME_CONFIG" <<'PY_CONFIG'
 import configparser
 import fcntl
