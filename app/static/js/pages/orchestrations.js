@@ -195,13 +195,18 @@ function renderOrchestrationActions(item) {
     });
 }
 
+function orchestrationGroupLabel(groupId) {
+    const group = asArray(currentUser && currentUser.groups).find(group => Number(group.group_id) === Number(groupId));
+    return group && group.group_name || String(groupId);
+}
+
 function renderOrchestrationTable() {
     const tbody = $("#orchestration-table").empty();
     const items = orchestrationFilteredItems();
     $("#orchestration-filtered-count").text(items.length);
     $("#orchestration-total-count").text(orchestrationItems.length);
     if (!items.length) {
-        tbody.append($("<tr>").append($("<td>").attr("colspan", 7).addClass("empty-cell").text(i18n.t("orchestrations.empty.none"))));
+        tbody.append($("<tr>").append($("<td>").attr("colspan", 8).addClass("empty-cell").text(i18n.t("orchestrations.empty.none"))));
         return;
     }
     items.forEach(function (item) {
@@ -219,6 +224,7 @@ function renderOrchestrationTable() {
         );
         const row = $("<tr>").append(
             $("<td>").append(name),
+            $("<td>").text(orchestrationGroupLabel(item.group_id)),
             $("<td>").text(orchestrationScopeLabel(item)),
             $("<td>").append(orchestrationStatusBadge(item.mode)),
             $("<td>").text(item.compatibility_mode),
@@ -358,13 +364,13 @@ function configureOrchestrationEditor(item) {
     $("#orchestration-create-name").val(item ? item.name : "");
     $("#orchestration-create-description").val(item ? (item.description || "") : "");
     $("#orchestration-create-scope").val(item ? item.scope : "global");
-    $("#orchestration-create-group-row").toggleClass("is-hidden", editing);
+    const picker = $("#orchestration-create-group").empty().prop("disabled", editing);
     if (editing) {
+        picker.append($("<option>").val(item.group_id).text(orchestrationGroupLabel(item.group_id)));
         populateOrchestrationServiceSelect("#orchestration-create-service", item.service_id);
         $("#orchestration-create-submit").prop("disabled", false);
     } else {
         const groups = orchestrationCreationGroups();
-        const picker = $("#orchestration-create-group").empty();
         picker.append($("<option>").val("").prop("disabled", true).text(i18n.t("teams.validation.select_group")));
         groups.forEach(group => picker.append($("<option>").val(group.group_id).text(group.group_name)));
         const groupId = orchestrationGroupId();
