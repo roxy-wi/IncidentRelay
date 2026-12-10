@@ -176,6 +176,16 @@
                             </label>
 
                             <label class="form-field">
+                                <span>{{ _('profile.fields.interface_style') }}</span>
+                                <select id="profile-interface-style" class="input">
+                                    <option value=""{% if interface_style_override not in interface_styles %} selected{% endif %}>{{ _('profile.fields.follow_group_style') }}</option>
+                                    {% for style in interface_styles.values() %}
+                                    <option value="{{ style.id }}"{% if style.id == interface_style_override %} selected{% endif %}>{{ style.label(current_locale) }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+
+                            <label class="form-field">
                                 <span>{{ _('profile.fields.theme') }}</span>
                                 <select id="profile-theme" class="input">
                                     <option value="system">{{ _('profile.theme.system') }}</option>

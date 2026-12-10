@@ -11,6 +11,7 @@ def serialize_group(group, current_user=None, *, coordinator_roles=None):
         "id": group.id,
         "slug": group.slug,
         "coordinator_role_id": configured_role_id(group, coordinator_roles),
+        "default_interface_style": group.default_interface_style,
         "name": group.name,
         "description": group.description,
         "active": group.active,

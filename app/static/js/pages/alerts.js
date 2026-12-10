@@ -1104,6 +1104,10 @@ function getSelectedTeamLabel() {
 }
 function renderAlertsTable(alerts) {
     const tbody = $("#alerts-table");
+    // Keep expanded alert details readable when auto-refresh rebuilds the list.
+    const expanded = new Set(tbody.find(".alert-row-details[open]").map(function () {
+        return this.dataset.alertKey;
+    }).get());
     tbody.empty();
 
     pruneAlertGroupSelectionToCurrentPage(alerts);
@@ -1118,14 +1122,16 @@ function renderAlertsTable(alerts) {
         return;
     }
 
+    const expandable = getComputedStyle(document.documentElement)
+        .getPropertyValue("--ir-alert-title-layout").trim() === "expandable";
     alerts.forEach(function (alert) {
-        tbody.append(renderAlertPageRow(alert));
+        tbody.append(renderAlertPageRow(alert, expanded, expandable));
     });
 
     updateAlertsPageSelectAllState();
 }
 
-function renderAlertPageRow(alert) {
+function renderAlertPageRow(alert, expanded, expandable) {
     const row = $("<tr>").addClass("alerts-row alerts-row-" + normalizeAlertValue(alert.status));
 
     const canRespond = canRespondObject(alert);
@@ -1187,23 +1193,33 @@ function renderAlertPageRow(alert) {
         )
     );
 
+    const titleCell = $("<td>").addClass("alert-title-cell");
+    const subtitle = $("<div>").addClass("table-subtitle").text(buildAlertSubtitle(alert));
+    const groupCount = $("<div>").addClass("table-subtitle")
+        .text(alertGroupCountLabel(alert)).toggle(isAlertGroup(alert));
+    if (expandable) {
+        const key = (isAlertGroup(alert) ? "group:" : "alert:") + alert.id;
+        const details = $("<details>").addClass("alert-row-details").attr("data-alert-key", key)
+            .prop("open", expanded?.has(key) || false)
+            .append($("<summary>").text(alert.title || "-"));
+        if (alert.message) {
+            details.append($("<p>").addClass("alert-row-message").text(alert.message));
+        }
+        titleCell.append(details.append(subtitle, groupCount));
+        if (alert.service_id) {
+            titleCell.append($("<div>").addClass("table-subtitle").text(alertServiceLabel(alert)));
+        }
+    } else {
+        titleCell.append($("<div>").addClass("table-title").text(alert.title || "-"));
+    }
+
     row.append(
-        $("<td>")
-            .addClass("alert-title-cell")
-            .append($("<div>").addClass("table-title").text(alert.title || "-"))
+        titleCell
             .append(alert.classification
                 ? alertClassificationBadge(alert.classification, i18n.t("alert_details.review." + alert.classification))
                 : null)
             .append(alert.review_required ? uiStatusBadge(i18n.t("alert_details.review.review_required"), "warning") : null)
-            .append(
-                $("<div>").addClass("table-subtitle").text(buildAlertSubtitle(alert))
-            )
-            .append(
-                $("<div>")
-                    .addClass("table-subtitle")
-                    .text(alertGroupCountLabel(alert))
-                    .toggle(isAlertGroup(alert))
-            )
+            .append(expandable ? null : [subtitle, groupCount])
             .append(renderAlertCorrelationBadges(alert))
             .append(renderAlertBusinessImpactBadges(alert))
             .append($("<div>").addClass("table-age").text(i18n.t("alerts.table.age", {value: alertDuration(alert)})))

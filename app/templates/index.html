@@ -1,7 +1,7 @@
 {% set initial_alert_page = initial_page in ("/alerts", "/alerts/") or initial_alert_id %}
 {% set initial_incident_page = initial_page.startswith("/incidents") %}
 <!doctype html>
-<html lang="{{ current_locale }}" data-theme="{{ current_theme }}"{% if initial_alert_id %} class="modal-open"{% endif %}>
+<html lang="{{ current_locale }}" data-theme="{{ current_theme }}" data-interface-style="{{ current_interface_style }}"{% if initial_alert_id %} class="modal-open"{% endif %}>
 <head>
     <link rel="manifest" href="/manifest.webmanifest?v=1.0.3">
 
@@ -71,15 +71,9 @@
       }
     }());
     </script>
-    <script>
-    window.__INCIDENTRELAY_UI__ = {
-      theme: {{ current_theme | tojson }}
-    };
-    </script>
-    <script src="{{ url_for('static', filename='js/core/theme.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/vendor/fontawesome/all.min.css') }}">
     <link rel="stylesheet" href="/static/css/oncall.css">
-    <link rel="stylesheet" href="/static/css/material.css?v=fb582b473156">
+    <link rel="stylesheet" href="/static/css/material.css?v=9d4d07411a38">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace_sections.css', v='5095e31a315b') }}">
     <link rel="stylesheet" href="/static/css/loading.css">
     <link rel="stylesheet" href="/static/css/table_pages.css?v=5669f19f5ee8">
@@ -95,8 +89,18 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/table_filters.css', v='9d03731ee226') }}">
     <link rel="stylesheet" href="/static/css/vendor/select2/select2.min.css">
     <link rel="stylesheet" href="/static/css/vendor/select2/override-select2.css">
-    <link rel="stylesheet" href="/static/css/theme_dark.css?v=425497c16706">
+    <link rel="stylesheet" href="/static/css/theme_dark.css?v=882b7e213572">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/services.css', v='a8a41bb6652c') }}">
+    <link rel="stylesheet" href="/static/css/user_appearance.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/overview.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/alerts.css', v='768c94f2d23e') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/alert_analytics.css') }}">
+    <link rel="stylesheet" href="/static/css/rotations.css">
+    <link rel="stylesheet" href="/static/css/calendar_week.css">
+    <link rel="stylesheet" href="/static/css/services-impact-v2.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/matcher_presets.css') }}">
+    <link rel="stylesheet" href="/static/css/oncall_health.css" id="oncall-health-css">
+    {% include "pages/include/interface_theme.html" %}
 
  <script>
  window.__INCIDENTRELAY_I18N__ = {
@@ -113,7 +117,6 @@
     <script src="{{ url_for('static', filename='js/vendor/chart.min.js') }}"></script>
     <script>window.AppTheme && window.AppTheme.applyChartDefaults();</script>
     <script src="{{ url_for('static', filename='js/vendor/cytoscape.min.js') }}"></script>
-    <link rel="stylesheet" href="/static/css/user_appearance.css">
 </head>
 <body class="md-theme{% if initial_alert_id %} modal-open{% endif %}">
 <div id="pwa-navigation-mask" aria-hidden="true">
@@ -453,7 +456,7 @@
 <script src="/static/js/core/sortable_table.js"></script>
 <script src="/static/js/core/pwa.js"></script>
 <script src="/static/js/core/browser_push.js"></script>
-<script src="/static/js/core/router.js?v=d630f8999065"></script>
+<script src="/static/js/core/router.js?v=2348f551b191"></script>
 <script src="/static/js/core/forms.js"></script>
 <script src="{{ url_for('static', filename='js/core/timezones.js') }}"></script>
 <script src="/static/js/sidebar.js"></script>
@@ -469,7 +472,7 @@
 <script src="{{ url_for('static', filename='js/components/notification_center.js', v='186cba2d5c3b') }}"></script>
 <script src="{{ url_for('static', filename='js/components/dependency_graph.js', v='a77e7f15227a') }}"></script>
 <script src="{{ url_for('static', filename='js/common/slug.js') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/alerts.js', v='cd2b573f94d0') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/alerts.js', v='8f0c3dea22f9') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/alert_analytics.js', v='951a1f2c618f') }}"></script>
 <script src="{{ url_for('static', filename='js/components/incidents/merge.js', v='072dca1b854b') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/incidents.js', v='1961f4407c18') }}"></script>
@@ -477,7 +480,7 @@
 <script src="{{ url_for('static', filename='js/pages/changes_review.js', v='4e0f502e498f') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/related_changes.js', v='b6abb1391c12') }}"></script>
 <script src="/static/js/pages/rotations.js"></script>
-<script src="{{ url_for('static', filename='js/pages/oncall_health.js', v='d68d4ef856da') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/oncall_health.js', v='1485417d7f9f') }}"></script>
 <script src="/static/js/pages/calendar.js"></script>
 <script src="/static/js/pages/routes.js"></script>
 <script src="{{ url_for('static', filename='js/pages/services/i18n_runtime.js', v='b8bf7ede656d') }}"></script>
@@ -502,8 +505,8 @@
 <script src="{{ url_for('static', filename='js/pages/teams.js', v='e02bcbcd41ff') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/admin_users.js', v='b30bf0cad28d') }}"></script>
 <script src="/static/js/pages/audit_log.js"></script>
-<script src="/static/js/pages/groups.js"></script>
-<script src="/static/js/pages/profile.js?v=8042e0810287"></script>
+<script src="/static/js/pages/groups.js?v=16e9a2fe6f5c"></script>
+<script src="/static/js/pages/profile.js?v=72b40293fabc"></script>
 <script src="/static/js/pages/sso.js"></script>
 <script src="/static/js/pages/system_settings.js?v=96a2f3a8e4f1"></script>
 <script src="/static/js/pages/change_integrations.js?v=8c42f9f7fefe"></script>

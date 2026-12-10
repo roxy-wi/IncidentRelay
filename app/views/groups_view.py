@@ -69,6 +69,7 @@ def create_group():
                 payload.name,
                 payload.description,
                 active=payload.active,
+                default_interface_style=payload.default_interface_style,
             )
             ensure_basic_operational_standard(group, actor_user=request.current_user)
             write_audit(
@@ -105,8 +106,9 @@ def update_group(group_id):
         return error
 
     data = payload.model_dump()
-    if "coordinator_role_id" not in payload.model_fields_set:
-        data.pop("coordinator_role_id")
+    for field in ("coordinator_role_id", "default_interface_style"):
+        if field not in payload.model_fields_set:
+            data.pop(field)
     try:
         with db.atomic():
             group = group_management.update_group(group_id, data)

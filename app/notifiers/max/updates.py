@@ -185,7 +185,7 @@ def handle_command(source_channel, update, *, trusted_event=False, inbox_id=None
     send_command_reply(source_channel, {**destination, "text": reply})
 
 
-def handle_max_callback(source_channel, update, *, trusted_poll=False):
+def handle_max_callback(source_channel, update, *, trusted_poll=False, message_updater=None):
     """Return callback answer after enforcing bot/channel/chat/team/user bounds."""
     callback = update.get("callback") or {}
     callback_id = callback.get("callback_id")
@@ -226,18 +226,19 @@ def handle_max_callback(source_channel, update, *, trusted_poll=False):
     if group.status not in {"firing", "acknowledged"} or group.merged_into_id:
         return answer(f"Alert #{group.id} is already {group.status}")
     action = data["action"]
+    options = dict(user_id=user.id, source="max", message_updater=message_updater)
     if action == "acknowledge":
-        acknowledge_alert(group.id, user_id=user.id, source="max")
+        acknowledge_alert(group.id, **options)
     elif action == "resolve":
         try:
-            resolve_alert(group.id, user_id=user.id, source="max")
+            resolve_alert(group.id, **options)
         except ClassificationRequired:
             return answer(ClassificationRequired.user_message)
     elif action == "shelve":
         if not get_active_shelve(group):
-            shelve_alert_group(group.id, user_id=user.id, duration_seconds=3600, source="max")
+            shelve_alert_group(group.id, duration_seconds=3600, **options)
     elif action == "unshelve":
-        unshelve_alert_group(group.id, user_id=user.id, source="max")
+        unshelve_alert_group(group.id, **options)
     # Shared lifecycle services update ALL stored provider messages and audit
     # the real responder. Do not issue a duplicate edit here.
     return answer(f"Alert #{group.id}: {action}")

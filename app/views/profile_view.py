@@ -20,6 +20,7 @@ from app.services.serializers.tokens import serialize_api_token
 from app.services.validation import validate_body
 from app.services.user_oncall_status import get_user_oncall_status
 from app.modules.common import utc_now
+from app.ui_preferences import user_interface_style
 
 
 profile_bp = Blueprint("profile_api", __name__)
@@ -61,6 +62,8 @@ def get_profile_groups(user):
 def serialize_profile(user):
     """Serialize profile data with token scopes selectable by this user."""
     data = serialize_user(user, groups=get_profile_groups(user))
+    data["interface_style"] = user_interface_style(user)
+    data["interface_style_override"] = user.interface_style
     memberships = teams_repo.list_user_team_memberships([user.id])
     allowed_team_ids = set(filter_team_ids([item.team_id for item in memberships]))
     data["teams"] = [

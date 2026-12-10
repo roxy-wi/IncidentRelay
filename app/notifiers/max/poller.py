@@ -6,12 +6,14 @@ from datetime import timedelta
 from app.db import database_proxy as db
 from app.modules.common import utc_now
 from app.modules.db import channels_repo
-from app.modules.db.models import MaxBotCursor, MaxBotUpdate
+from app.modules.db.models import AlertGroup, MaxBotCursor, MaxBotUpdate
 from app.notifiers.max.bot import answer_max_callback
 from app.notifiers.max.client import MaxApiError, MaxClient, MaxResponseTooLarge, bot_key
 from app.notifiers.max.comments import handle_comment
 from app.notifiers.max.updates import enabled_max_channels, enqueue_update, handle_command, handle_max_callback, send_command_reply
 from app.services.db_lock import acquire_db_lock, release_db_lock
+from app.services.alerts.shelving import is_alert_group_shelved
+from app.services.notifications.delivery import update_alert_messages
 
 logger = logging.getLogger("oncall.max")
 _backoff = {}
@@ -84,10 +86,69 @@ def poll_max_channels_once(timeout=20):
     return processed
 
 
+def _apply_callback(row, channel):
+    """Commit the inbox claim, lifecycle mutation and pending edit together."""
+    edit = {}
+
+    def defer_edit(group, event_type):
+        edit.update(group_id=group.id, status=group.status, event_type=event_type)
+
+    with db.atomic():
+        claimed = MaxBotUpdate.update(processed_at=utc_now(), payload={}).where(
+            MaxBotUpdate.id == row.id, MaxBotUpdate.processed_at.is_null(),
+        ).execute()
+        if not claimed:
+            return None
+        answer = None
+        trusted_poll = row.ingestion_source == "polling"
+        if channel is not None and (trusted_poll or channel.id == row.channel_id):
+            answer = handle_max_callback(
+                channel, row.payload, trusted_poll=trusted_poll, message_updater=defer_edit,
+            )
+        if edit:
+            MaxBotUpdate.update(reply_pending=True, payload=edit).where(MaxBotUpdate.id == row.id).execute()
+    return answer, edit
+
+
+def _current_card_event(group, edit):
+    """Render the current state when another responder acted before a retry."""
+    if group.status == "resolved":
+        return "resolved"
+    if is_alert_group_shelved(group):
+        return "shelved"
+    if edit["event_type"] == "unshelved" and group.status == edit["status"]:
+        return "unshelved"
+    if group.status == "acknowledged":
+        return "acknowledged"
+    return "update"
+
+
+def _finish_card_edit(row_id, edit):
+    """Complete only the pending provider edit, outside the action transaction."""
+    group_id = edit["group_id"]
+    lock = f"max:card:{group_id}"
+    owner = acquire_db_lock(lock, ttl_seconds=300)
+    if not owner:
+        return
+    try:
+        group = AlertGroup.get_or_none(AlertGroup.id == group_id)
+        if group and not group.merged_into_id:
+            event = _current_card_event(group, edit)
+            update_alert_messages(group, event_type=event, require_success=True)
+            # A web action can commit while the provider request is in flight.
+            current = AlertGroup.get_or_none(AlertGroup.id == group_id)
+            if current and _current_card_event(current, edit) != event:
+                return
+        MaxBotUpdate.update(reply_pending=False, payload={}).where(MaxBotUpdate.id == row_id).execute()
+    finally:
+        release_db_lock(lock, owner)
+
+
 def process_max_updates_once(limit=100):
     processed = 0
     pending = list(MaxBotUpdate.select().where(
-        MaxBotUpdate.processed_at.is_null(), MaxBotUpdate.retry_at <= utc_now(),
+        (MaxBotUpdate.processed_at.is_null() | MaxBotUpdate.reply_pending),
+        MaxBotUpdate.retry_at <= utc_now(),
     ).order_by(MaxBotUpdate.id).limit(limit))
     for row in pending:
         name = f"max:update:{row.id}"
@@ -97,6 +158,8 @@ def process_max_updates_once(limit=100):
         try:
             row = MaxBotUpdate.get_by_id(row.id)
             if row.processed_at:
+                if row.reply_pending:
+                    _finish_card_edit(row.id, row.payload)
                 continue
             channel = channels_repo.get_channel(row.channel_id, include_deleted=True)
             if (channel.deleted or not channel.enabled or channel.channel_type != "max"
@@ -106,18 +169,12 @@ def process_max_updates_once(limit=100):
                 channel = next((candidate for candidate in enabled_max_channels()
                                 if bot_key(candidate.config["bot_token"]) == row.bot_key), None)
             answer = None
+            edit = None
             if row.payload.get("update_type") == "message_callback":
-                with db.atomic():
-                    # Claim the callback-ID-keyed inbox row in the same commit
-                    # as the lifecycle action, even if the worker lease expires.
-                    claimed = MaxBotUpdate.update(processed_at=utc_now(), payload={}).where(
-                        MaxBotUpdate.id == row.id, MaxBotUpdate.processed_at.is_null(),
-                    ).execute()
-                    if not claimed:
-                        continue
-                    trusted_poll = row.ingestion_source == "polling"
-                    if channel is not None and (trusted_poll or channel.id == row.channel_id):
-                        answer = handle_max_callback(channel, row.payload, trusted_poll=trusted_poll)
+                result = _apply_callback(row, channel)
+                if result is None:
+                    continue
+                answer, edit = result
             else:
                 if channel is not None:
                     if row.reply_pending:
@@ -141,7 +198,16 @@ def process_max_updates_once(limit=100):
                     logger.warning("MAX callback answer failed", extra={"extra": {
                         "provider_error": exc.diagnostics,
                     }})
+            if edit:
+                _finish_card_edit(row.id, edit)
         except Exception as exc:
+            # A committed callback may now contain just an unfinished card edit.
+            row = MaxBotUpdate.get_by_id(row.id)
+            if row.processed_at and not row.reply_pending:
+                logger.warning("MAX update already committed; follow-up failed", extra={"extra": {
+                    "update_id": row.id, "error_type": type(exc).__name__,
+                }})
+                continue
             row.attempts += 1
             delay = min(300, 2 ** min(row.attempts, 8))
             if isinstance(exc, MaxApiError):
@@ -155,7 +221,7 @@ def process_max_updates_once(limit=100):
                 and (exc.status_code in {0, 408, 429} or 500 <= exc.status_code < 600
                      or (200 <= exc.status_code < 300 and exc.cause_type is not None))
             )
-            if row.attempts >= 5 and not retry_comment:
+            if row.attempts >= 5 and not retry_comment and not row.processed_at:
                 row.processed_at = utc_now()
                 row.payload = {}
                 row.reply_pending = False
@@ -169,5 +235,6 @@ def process_max_updates_once(limit=100):
             release_db_lock(name, owner)
     MaxBotUpdate.delete().where(
         MaxBotUpdate.processed_at < utc_now() - timedelta(days=7),
+        MaxBotUpdate.reply_pending == False,
     ).execute()
     return processed

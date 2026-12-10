@@ -18,7 +18,7 @@ from app.services import team_management
 from app.services.incidents.coordinator import set_coordinator
 
 
-def create_group(slug, name, description=None, active=True):
+def create_group(slug, name, description=None, active=True, *, default_interface_style=None):
     """Create a group or restore the deleted row occupying its slug."""
 
     from app.services.change_intelligence.catalog import catalog_authorization_change
@@ -28,6 +28,7 @@ def create_group(slug, name, description=None, active=True):
         if existing is not None and existing.deleted:
             existing.name = name
             existing.description = description
+            existing.default_interface_style = default_interface_style
             existing.active = active
             existing.deleted = False
             existing.deleted_at = None
@@ -38,6 +39,7 @@ def create_group(slug, name, description=None, active=True):
             slug=slug,
             name=name,
             description=description,
+            default_interface_style=default_interface_style,
             active=active,
         )
 
@@ -49,7 +51,7 @@ def update_group(group_id, data):
 
     with catalog_authorization_change(group_id=group_id):
         group = groups_repo.get_group(group_id)
-        for field in ["slug", "name", "description", "active"]:
+        for field in ["slug", "name", "description", "active", "default_interface_style"]:
             if field in data:
                 setattr(group, field, data[field])
         if "coordinator_role_id" in data:

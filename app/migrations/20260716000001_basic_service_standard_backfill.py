@@ -10,7 +10,7 @@ db = init_database()
 def upgrade():
     """Restore the built-in standard for every existing non-deleted group."""
 
-    for group in Group.select().where(Group.deleted == False):
+    for group in Group.select(Group.id).where(Group.deleted == False):
         ensure_basic_operational_standard(group)
 
     for service in Service.select().where(Service.deleted == False):

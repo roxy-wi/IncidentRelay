@@ -1,4 +1,5 @@
 {
+  "profile.fields.follow_group_style": "使用当前群组的主题",
   "profile.shift_notifications.start_via": "值班开始通知：",
   "profile.shift_notifications.reminder": "值班前提醒",
   "profile.rules.off": "关闭",
@@ -17,7 +18,8 @@
   "profile.interface.subtitle": "语言、外观和本地时间设置。",
   "profile.fields.language": "语言",
   "profile.fields.language_help": "保存个人资料后，界面语言将随之切换。",
-  "profile.fields.theme": "主题",
+  "profile.fields.interface_style": "界面风格",
+  "profile.fields.theme": "颜色模式",
   "profile.fields.theme_help": "选择跟随系统可使用操作系统或浏览器的主题。",
   "profile.theme.system": "跟随系统",
   "profile.theme.light": "浅色",

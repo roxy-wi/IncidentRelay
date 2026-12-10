@@ -461,11 +461,12 @@ def notify_alert(
     return sent_count
 
 
-def update_alert_messages(group, event_type):
+def update_alert_messages(group, event_type, *, require_success=False):
     """Update previously sent editable group messages."""
     group = _ensure_alert_group(group)
     text = format_alert_message(group, event_type)
     updated_count = 0
+    failed = False
 
     deliveries = notifications_repo.list_notifications_for_group(group.id)
 
@@ -530,6 +531,7 @@ def update_alert_messages(group, event_type):
 
             updated_count += 1
         except Exception as exc:
+            failed = True
             notifications_repo.mark_notification_error(
                 group_id=group.id,
                 channel_id=channel.id,
@@ -554,5 +556,7 @@ def update_alert_messages(group, event_type):
                 ),
             )
 
-    personal.refresh_alert_cards(group, event_type)
+    personal_ok = personal.refresh_alert_cards(group, event_type)
+    if require_success and (failed or personal_ok is False):
+        raise RuntimeError("One or more alert message edits failed")
     return updated_count

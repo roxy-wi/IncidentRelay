@@ -139,6 +139,7 @@ class Group(SoftDeleteModel):
     slug = CharField(unique=True)
     name = CharField()
     description = TextField(null=True)
+    default_interface_style = CharField(null=True, max_length=32)
     active = BooleanField(default=True)
     created_at = DateTimeField(default=utc_now)
 
@@ -205,6 +206,7 @@ class User(SoftDeleteModel):
     timezone = CharField(null=True)
     locale = CharField(null=True)
     theme = CharField(default="system")
+    interface_style = CharField(null=True, max_length=32)
     telegram_user_id = CharField(null=True)
     # NULL for an unverified delivery address; only verified identities must be unique.
     max_user_verified = BooleanField(null=True)

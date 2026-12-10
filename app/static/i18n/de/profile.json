@@ -1,4 +1,5 @@
 {
+  "profile.fields.follow_group_style": "Design der aktiven Gruppe verwenden",
   "profile.shift_notifications.start_via": "Schichtbeginn über",
   "profile.shift_notifications.reminder": "Vor der Schicht erinnern",
   "profile.rules.off": "Aus",
@@ -17,7 +18,8 @@
   "profile.interface.subtitle": "Sprache, Darstellung und lokale Zeiteinstellungen.",
   "profile.fields.language": "Sprache",
   "profile.fields.language_help": "Die Oberflächensprache ändert sich nach dem Speichern des Profils.",
-  "profile.fields.theme": "Design",
+  "profile.fields.interface_style": "Oberflächenstil",
+  "profile.fields.theme": "Farbmodus",
   "profile.fields.theme_help": "Die Systemeinstellung folgt dem Betriebssystem oder Browser.",
   "profile.theme.system": "Systemeinstellung",
   "profile.theme.light": "Hell",

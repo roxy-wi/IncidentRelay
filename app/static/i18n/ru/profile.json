@@ -1,4 +1,5 @@
 {
+  "profile.fields.follow_group_style": "Использовать тему активной группы",
   "profile.shift_notifications.start_via": "Начало смены в",
   "profile.shift_notifications.reminder": "Напомнить перед дежурством",
   "profile.rules.off": "Выключено",
@@ -17,7 +18,8 @@
   "profile.interface.subtitle": "Язык, оформление и настройки локального времени.",
   "profile.fields.language": "Язык",
   "profile.fields.language_help": "Язык интерфейса изменится после сохранения профиля.",
-  "profile.fields.theme": "Тема",
+  "profile.fields.interface_style": "Оформление",
+  "profile.fields.theme": "Цветовая схема",
   "profile.fields.theme_help": "Системная тема следует настройкам операционной системы или браузера.",
   "profile.theme.system": "Системная",
   "profile.theme.light": "Светлая",

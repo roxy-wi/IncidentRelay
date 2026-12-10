@@ -56,6 +56,10 @@ GROUP_SCHEMA = {
             "example": "Infrastructure access boundary.",
         },
         "active": {"type": "boolean", "default": True, "description": "Whether the group is active."},
+        "default_interface_style": {
+            "type": "string", "nullable": True, "maxLength": 32,
+            "description": "Installed style used by members following the active group. Null uses Classic.",
+        },
     },
 }
 

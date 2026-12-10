@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from app.api.schemas.channels import ChannelCreateSchema, ChannelUpdateSchema
 from app.modules.common import utc_now
-from app.modules.db.models import AlertGroup, AuditLog, MaxBotCursor, MaxBotUpdate, User
+from app.modules.db.models import AlertGroup, AlertNotification, AuditLog, MaxBotCursor, MaxBotUpdate, User
 from app.notifiers.max import client as max_client, poller, updates
 from app.notifiers.max.actions import build_max_action_data, parse_max_action_data
 from app.notifiers.max.notifier import MaxNotifier
@@ -162,7 +162,8 @@ def test_shelve_unshelve(setup_max):
 
 
 def test_worker_restart_cannot_replay_shelve_after_unshelve(setup_max, monkeypatch):
-    channel, alert, _, _ = setup_max
+    channel, alert, _, calls = setup_max
+    store_max_message(channel, alert)
     shelve = callback(channel, alert, "s1h")
     updates.enqueue_update(channel, shelve)
     handle_callback = poller.handle_max_callback
@@ -179,6 +180,7 @@ def test_worker_restart_cannot_replay_shelve_after_unshelve(setup_max, monkeypat
 
     assert MaxBotUpdate.get().processed_at is None
     assert not updates.get_active_shelve(alert)
+    assert calls == []
     assert poller.process_max_updates_once() == 1
     assert updates.get_active_shelve(alert)
 
@@ -187,6 +189,106 @@ def test_worker_restart_cannot_replay_shelve_after_unshelve(setup_max, monkeypat
     updates.enqueue_update(channel, shelve)
     assert poller.process_max_updates_once() == 0
     assert not updates.get_active_shelve(alert)
+
+
+def store_max_message(channel, alert):
+    """Make the original notification editable by the normal MAX delivery path."""
+    AlertNotification.create(
+        group=alert, channel=channel, provider="max", external_message_id="mid.123",
+        external_channel_id="-42", provider_payload={"bot_key": max_client.bot_key(channel.config["bot_token"])},
+    )
+
+
+@pytest.mark.parametrize("action", ["ack", "resolve", "s1h", "uns"])
+def test_worker_contacts_provider_only_after_commit(setup_max, db, monkeypatch, action):
+    channel, alert, _, _ = setup_max
+    if action == "uns":
+        updates.handle_max_callback(channel, callback(channel, alert, "s1h"))
+    store_max_message(channel, alert)
+    observed = []
+
+    def request(self, method, path, **kwargs):
+        observed.append((method, path, db.in_transaction(), MaxBotUpdate.get().processed_at is not None))
+        return {}
+
+    monkeypatch.setattr(max_client.MaxClient, "request", request)
+    updates.enqueue_update(channel, callback(channel, alert, action))
+    assert poller.process_max_updates_once() == 1
+    assert sorted(observed) == [("POST", "/answers", False, True), ("PUT", "/messages", False, True)]
+    row = MaxBotUpdate.get()
+    assert not row.reply_pending and row.payload == {}
+
+
+def test_interrupted_card_edit_resumes_without_replaying_action(setup_max, monkeypatch):
+    channel, alert, user, calls = setup_max
+    store_max_message(channel, alert)
+    event = callback(channel, alert, "s1h")
+    updates.enqueue_update(channel, event)
+
+    def stop_after_commit(*args, **kwargs):
+        raise SystemExit
+
+    with monkeypatch.context() as patch:
+        patch.setattr(poller, "_finish_card_edit", stop_after_commit)
+        with pytest.raises(SystemExit):
+            poller.process_max_updates_once()
+    row = MaxBotUpdate.get()
+    assert row.processed_at and row.reply_pending
+    assert updates.get_active_shelve(alert)
+    updates.unshelve_alert_group(alert.id, user_id=user.id, source="web")
+    calls.clear()
+    updates.enqueue_update(channel, event, ingestion_source="polling")
+    poller.process_max_updates_once()
+    assert not updates.get_active_shelve(alert)
+    assert len(calls) == 1 and calls[0][:2] == ("PUT", "/messages")
+    assert "<b>SHELVED" not in calls[0][2]["body"]["text"]
+    row = MaxBotUpdate.get()
+    assert not row.reply_pending and row.payload == {}
+
+
+def test_failed_card_edit_retries_after_outage(setup_max, monkeypatch):
+    channel, alert, _, calls = setup_max
+    store_max_message(channel, alert)
+    updates.enqueue_update(channel, callback(channel, alert, "ack"))
+
+    def offline(self, method, path, **kwargs):
+        if method == "PUT":
+            raise max_client.MaxApiError(503)
+        return {}
+
+    with monkeypatch.context() as patch:
+        patch.setattr(max_client.MaxClient, "request", offline)
+        for attempt in range(1, 7):
+            poller.process_max_updates_once()
+            row = MaxBotUpdate.get()
+            assert row.processed_at and row.reply_pending and row.attempts == attempt
+            assert row.retry_at > utc_now()
+            MaxBotUpdate.update(retry_at=utc_now() - timedelta(seconds=1)).execute()
+    poller.process_max_updates_once()
+    assert not MaxBotUpdate.get().reply_pending
+    assert [call[:2] for call in calls] == [("PUT", "/messages")]
+    assert AuditLog.select().where(AuditLog.action == "alert_group.ack").count() == 1
+
+
+def test_newer_web_action_wins_during_provider_edit(setup_max, monkeypatch):
+    channel, alert, user, _ = setup_max
+    store_max_message(channel, alert)
+    edits = []
+
+    def request(self, method, path, **kwargs):
+        if method == "PUT":
+            edits.append(kwargs["body"]["text"])
+            if len(edits) == 1:
+                updates.unshelve_alert_group(alert.id, user_id=user.id, source="web", update_messages=False)
+        return {}
+
+    monkeypatch.setattr(max_client.MaxClient, "request", request)
+    updates.enqueue_update(channel, callback(channel, alert, "s1h"))
+    poller.process_max_updates_once()
+    assert MaxBotUpdate.get().reply_pending
+    poller.process_max_updates_once()
+    assert not MaxBotUpdate.get().reply_pending
+    assert len(edits) == 2 and "<b>SHELVED" in edits[0] and "<b>SHELVED" not in edits[1]
 
 
 @pytest.mark.parametrize("denial", ["unlinked", "inactive", "wrong_chat", "wrong_team", "disabled", "viewer", "wrong_bot", "deleted"])

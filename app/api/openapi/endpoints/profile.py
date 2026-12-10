@@ -1,9 +1,12 @@
+from copy import deepcopy
+
 from app.api.schemas.roles import TEAM_ROLE_VALUES
 from app.api.openapi.common import response, path_param, json_body
 from app.api.openapi.endpoints.users import MAX_USER_ID_SCHEMA, USER_TEAM_MEMBERSHIP_SCHEMA
 from app.services.api_token_scopes import PROFILE_TOKEN_SCOPE_OPTIONS
 from app.i18n import SUPPORTED_LOCALES
 from app.notifiers.types import PERSONAL_MESSENGERS
+from app.ui_preferences import DEFAULT_INTERFACE_STYLE, get_interface_styles
 
 
 ERROR_SCHEMA = {
@@ -109,6 +112,15 @@ PROFILE_SCHEMA = {
             "enum": ["system", "light", "dark"],
             "description": "Preferred interface color theme.",
             "example": "dark",
+        },
+        "interface_style": {
+            "type": "string",
+            "default": DEFAULT_INTERFACE_STYLE,
+            "description": "Effective style for the current user and active group.",
+        },
+        "interface_style_override": {
+            "type": "string", "nullable": True, "readOnly": True,
+            "description": "Saved personal preference. Null follows the active group's style.",
         },
         "shift_messengers": {"type": "array", "items": {"type": "string", "enum": list(PERSONAL_MESSENGERS)}},
         "shift_reminder_minutes": {"type": "integer", "enum": [0, 15, 30, 60, 1440]},
@@ -239,6 +251,11 @@ PROFILE_UPDATE_SCHEMA = {
             "type": "string",
             "enum": ["system", "light", "dark"],
             "example": "dark",
+        },
+        "interface_style": {
+            "type": "string",
+            "nullable": True,
+            "description": "Set a personal style. Null follows the active group's style.",
         },
         "shift_messengers": {"type": "array", "items": {"type": "string", "enum": list(PERSONAL_MESSENGERS)}},
         "shift_reminder_minutes": {"type": "integer", "enum": [0, 15, 30, 60, 1440]},
@@ -491,6 +508,11 @@ def paths():
     """
     Return OpenAPI path definitions for profile endpoints.
     """
+    styles = list(get_interface_styles())
+    profile_schema = deepcopy(PROFILE_SCHEMA)
+    update_schema = deepcopy(PROFILE_UPDATE_SCHEMA)
+    profile_schema["properties"]["interface_style"]["enum"] = styles
+    update_schema["properties"]["interface_style"]["enum"] = [*styles, None]
     return {
         "/api/profile": {
             "get": {
@@ -503,7 +525,7 @@ def paths():
                 "operationId": "getProfile",
                 "security": [{"bearerAuth": []}],
                 "responses": {
-                    "200": response("Current user profile.", PROFILE_SCHEMA),
+                    "200": response("Current user profile.", profile_schema),
                     "401": response("Valid JWT token is required.", ERROR_SCHEMA),
                 },
             },
@@ -518,10 +540,10 @@ def paths():
                 "security": [{"bearerAuth": []}],
                 "requestBody": json_body(
                     "Editable profile fields.",
-                    PROFILE_UPDATE_SCHEMA,
+                    update_schema,
                 ),
                 "responses": {
-                    "200": response("Updated current user profile.", PROFILE_SCHEMA),
+                    "200": response("Updated current user profile.", profile_schema),
                     "400": response("Validation error.", ERROR_SCHEMA),
                     "401": response("Valid JWT token is required.", ERROR_SCHEMA),
                 },
@@ -614,7 +636,7 @@ def paths():
                     ACTIVE_GROUP_SCHEMA,
                 ),
                 "responses": {
-                    "200": response("Updated current user profile.", PROFILE_SCHEMA),
+                    "200": response("Updated current user profile.", profile_schema),
                     "400": response("Validation error.", ERROR_SCHEMA),
                     "403": response("Selected group is not accessible.", ERROR_SCHEMA),
                     "401": response("Valid JWT token is required.", ERROR_SCHEMA),

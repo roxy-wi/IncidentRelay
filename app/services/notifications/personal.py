@@ -264,7 +264,8 @@ def latest_card(group_id, user_id, method):
 def refresh_alert_cards(group, event_type):
     """Edit the most recent Telegram and Mattermost DM of the current recipient."""
     if not group.assignee_id:
-        return
+        return True
+    success = True
     for method in ("telegram", "mattermost"):
         row = latest_card(group.id, group.assignee_id, method)
         if not row:
@@ -306,8 +307,10 @@ def refresh_alert_cards(group, event_type):
         except PersonalUnavailable:
             continue
         except Exception as error:
+            success = False
             logging.getLogger(__name__).warning(
                 "Personal card refresh failed: delivery=%s error=%s",
                 row.id,
                 type(error).__name__,
             )
+    return success

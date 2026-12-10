@@ -1,10 +1,11 @@
-const IR_PWA_VERSION = "incidentrelay-pwa-v1.0.11";
+const IR_PWA_VERSION = "incidentrelay-pwa-v1.0.12";
 const IR_STATIC_CACHE = IR_PWA_VERSION + "-static";
 const IR_OFFLINE_CACHE = IR_PWA_VERSION + "-offline";
 const OFFLINE_URL = "/static/offline.html";
 
 const PRECACHE_URLS = [
     OFFLINE_URL,
+    "/static/themes/classic/theme.css",
     "/manifest.webmanifest",
     "/static/images/pwa/icon-192.png",
     "/static/images/pwa/icon-512.png",
@@ -70,6 +71,27 @@ async function staleWhileRevalidateStatic(request) {
         });
 
     return cached || networkPromise;
+}
+
+// Keep the last fetched version under its stable path for the static offline page.
+async function themeStylesheet(request, pathname) {
+    const cache = await caches.open(IR_OFFLINE_CACHE);
+    let response;
+    try {
+        response = await fetch(request);
+    } catch (error) {
+        const cached = await cache.match(pathname);
+        if (cached) {
+            return cached;
+        }
+        throw error;
+    }
+    if (isCacheableStaticResponse(response)) {
+        await cache.put(pathname, response.clone());
+    } else if (response.status === 404) {
+        await cache.delete(pathname);
+    }
+    return response;
 }
 
 async function networkOnlyWithOfflineFallback(request) {
@@ -325,6 +347,11 @@ self.addEventListener("fetch", function (event) {
 
     if (request.mode === "navigate") {
         event.respondWith(networkOnlyWithOfflineFallback(request));
+        return;
+    }
+
+    if (/^\/static\/themes\/[a-z][a-z0-9-]{0,31}\/theme\.css$/.test(url.pathname)) {
+        event.respondWith(themeStylesheet(request, url.pathname));
         return;
     }
 

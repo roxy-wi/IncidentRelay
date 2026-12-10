@@ -1,4 +1,5 @@
 {
+  "profile.fields.follow_group_style": "Usar el tema del grupo activo",
   "profile.shift_notifications.start_via": "Inicio del turno por",
   "profile.shift_notifications.reminder": "Recordarme antes del turno",
   "profile.rules.off": "Desactivado",
@@ -17,7 +18,8 @@
   "profile.interface.subtitle": "Idioma, apariencia y configuración de hora local.",
   "profile.fields.language": "Idioma",
   "profile.fields.language_help": "El idioma de la interfaz cambia después de guardar el perfil.",
-  "profile.fields.theme": "Tema",
+  "profile.fields.interface_style": "Apariencia",
+  "profile.fields.theme": "Modo de color",
   "profile.fields.theme_help": "Usa el valor predeterminado del sistema para seguir tu sistema operativo o navegador.",
   "profile.theme.system": "Predeterminado del sistema",
   "profile.theme.light": "Claro",

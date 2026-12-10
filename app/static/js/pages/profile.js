@@ -208,6 +208,9 @@ function loadProfile() {
         $("#profile-timezone").val(profile.timezone || "");
         $("#profile-language").val(profile.locale || i18n.locale || "en");
         $("#profile-theme").val(profile.theme || "system");
+        const styles = $("#profile-interface-style");
+        styles.val(profile.interface_style_override || "");
+        if (styles.val() === null) styles.val("");
         $("#profile-color").val(UserAppearance.color(profile));
         $("#profile-telegram").val(profile.telegram_user_id || "");
         $("#profile-max").val(profile.max_user_id || "");
@@ -262,6 +265,7 @@ function saveProfile() {
                 : ($("#profile-timezone").val() || null),
             locale: $("#profile-language").val() || previousLocale,
             theme: $("#profile-theme").val() || "system",
+            interface_style: $("#profile-interface-style").val() || null,
             color: $("#profile-color").val(),
             telegram_user_id: $("#profile-telegram").val() || null,
             slack_user_id: $("#profile-slack").val() || null,
@@ -284,7 +288,8 @@ function saveProfile() {
                 return;
             }
 
-            if ((profile.theme || "system") !== previousTheme) {
+            if ((profile.theme || "system") !== previousTheme ||
+                profile.interface_style !== document.documentElement.dataset.interfaceStyle) {
                 window.location.reload();
                 return;
             }
@@ -525,6 +530,10 @@ function saveActiveGroup() {
         },
         function (user) {
             currentUser = user;
+            if (user.interface_style !== document.documentElement.dataset.interfaceStyle) {
+                window.location.reload();
+                return;
+            }
             updateAuthUi();
             renderProfileHeader(user);
             fillTeamSelect("#global-team-filter", true, function () {

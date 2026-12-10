@@ -1,4 +1,5 @@
 {
+  "profile.fields.follow_group_style": "Use active group’s theme",
   "profile.shift_notifications.start_via": "Shift start via",
   "profile.shift_notifications.reminder": "Remind me before my shift",
   "profile.rules.off": "Off",
@@ -17,7 +18,8 @@
   "profile.interface.subtitle": "Language, appearance and local time settings.",
   "profile.fields.language": "Language",
   "profile.fields.language_help": "The interface language changes after saving the profile.",
-  "profile.fields.theme": "Theme",
+  "profile.fields.interface_style": "Appearance",
+  "profile.fields.theme": "Color mode",
   "profile.fields.theme_help": "Use system default to follow your operating system or browser.",
   "profile.theme.system": "System default",
   "profile.theme.light": "Light",

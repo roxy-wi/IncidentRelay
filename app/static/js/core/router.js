@@ -344,6 +344,10 @@ $(document).ready(function () {
                     if (scopedUrl !== currentAppUrl() && window.history && window.history.replaceState) {
                         window.history.replaceState({path: scopedUrl}, "", scopedUrl);
                     }
+                    if (user.interface_style !== document.documentElement.dataset.interfaceStyle) {
+                        window.location.reload();
+                        return;
+                    }
                     navigate(scopedUrl, false);
                 });
             }

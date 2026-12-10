@@ -1,4 +1,5 @@
 {
+  "profile.fields.follow_group_style": "Utiliser le thème du groupe actif",
   "profile.shift_notifications.start_via": "Début de l’astreinte sur",
   "profile.shift_notifications.reminder": "Me rappeler avant mon astreinte",
   "profile.rules.off": "Désactivé",
@@ -17,7 +18,8 @@
   "profile.interface.subtitle": "Langue, apparence et paramètres d’heure locale.",
   "profile.fields.language": "Langue",
   "profile.fields.language_help": "La langue de l’interface change après l’enregistrement du profil.",
-  "profile.fields.theme": "Thème",
+  "profile.fields.interface_style": "Apparence",
+  "profile.fields.theme": "Mode de couleur",
   "profile.fields.theme_help": "Le réglage système suit le système d’exploitation ou le navigateur.",
   "profile.theme.system": "Réglage système",
   "profile.theme.light": "Clair",
