@@ -34,6 +34,7 @@ from app.services.routing.routing import find_route_for_alert
 from app.services.integrations.auth import (
     authenticate_route_token,
     get_basic_route_token,
+    get_json_routing_key,
     require_alert_token,
 )
 from app.services.integrations.google_cloud_monitoring import process_google_monitoring_alert
@@ -642,7 +643,23 @@ def _process_pagerduty_events_v2(alert_data):
 @require_alert_token(allow_json_routing_key=True)
 def generic_webhook():
     """Receive generic or PagerDuty Events API v2-compatible alerts."""
+    return _process_generic_webhook()
 
+
+@integrations_bp.post("/webhook/<route_token>")
+def generic_webhook_by_token(route_token):
+    """Receive webhook alerts from senders that can only configure a URL."""
+    if not authenticate_route_token(route_token):
+        return jsonify({"error": "Route intake token is required"}), 401
+
+    routing_key = get_json_routing_key()
+    if routing_key and not hmac.compare_digest(routing_key.encode(), route_token.encode()):
+        return jsonify({"error": "Conflicting route intake tokens"}), 401
+
+    return _process_generic_webhook()
+
+
+def _process_generic_webhook():
     payload, error = validate_body(GenericWebhookSchema)
     if error:
         return error

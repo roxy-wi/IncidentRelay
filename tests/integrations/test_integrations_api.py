@@ -77,6 +77,54 @@ def test_webhook_endpoint_rejects_invalid_payload_with_valid_route_token(client,
     assert response.get_json()["error"] == "validation_error"
 
 
+def test_webhook_uses_first_attachment_title_as_fallback(client, db, monkeypatch):
+    raw_token = "test-route-token"
+    team = create_team(create_group())
+    create_route(team, source="webhook", token_hash=hash_token(raw_token))
+    monkeypatch.setattr(
+        "app.views.integrations_view.process_incoming_alerts",
+        lambda alerts: {"title": alerts[0]["title"]},
+    )
+    url = f"/api/integrations/webhook/{raw_token}"
+    payload = {"attachments": [None, {"title": " "}, {"title": "Error"}, {"title": "Other"}]}
+    assert client.post(url, json=payload).get_json() == {"title": "Error"}
+    assert client.post(url, json={**payload, "title": "Primary"}).get_json() == {"title": "Primary"}
+
+
+def test_slack_webhook_formats(client, db, monkeypatch):
+    raw_token = "slack-route-token"
+    create_route(create_team(create_group()), source="webhook", token_hash=hash_token(raw_token))
+    url = f"/api/integrations/webhook/{raw_token}"
+    monkeypatch.setattr(
+        "app.views.integrations_view.process_incoming_alerts",
+        lambda alerts: alerts[0],
+    )
+    text = "Service unavailable\n" + "x" * 300
+    alert = client.post(url, json={"text": text}).get_json()
+    assert alert["title"] == "Service unavailable"
+    assert alert["message"] == text
+
+    alert = client.post(url, json={"text": "GlitchTip Alert", "attachments": [{
+        "title": "ZeroDivisionError",
+        "title_link": "https://example.com/issue/2",
+        "text": "trigger_error",
+        "color": "danger",
+        "fields": [{"title": "Project", "value": "my-project"}],
+    }]}).get_json()
+    assert alert["title"] == "ZeroDivisionError"
+    assert alert["message"] == "trigger_error"
+    assert alert["severity"] == "critical"
+    assert alert["labels"] == {"event_link": "https://example.com/issue/2", "project": "my-project"}
+
+    alert = client.post(url, json={"blocks": [
+        {"type": "header", "text": {"type": "plain_text", "text": "Deployment"}},
+        {"type": "section", "fields": [{"type": "mrkdwn", "text": "*Status*: failed"}]},
+    ]}).get_json()
+    assert alert["title"] == "Deployment"
+    assert alert["message"] == "Deployment\n*Status*: failed"
+    assert client.post(url, json={"text": " ", "blocks": [None]}).status_code == 400
+
+
 def librenms_payload(**overrides):
     payload = {
         "id": "12345",

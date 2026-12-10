@@ -5,10 +5,11 @@ description: Настройка маршрута для универсально
 
 # Интеграция через универсальный вебхук
 
-Маршрут Webhook принимает два формата запроса на одном и том же эндпоинте:
+Маршрут Webhook принимает три формата запроса на одном и том же эндпоинте:
 
 1. Универсальный payload вебхука IncidentRelay.
 2. События алертов, совместимые с PagerDuty Events API v2.
+3. Slack Incoming Webhooks.
 
 Эндпоинт:
 
@@ -31,9 +32,14 @@ Source: Webhook / PagerDuty Events API v2
 | Формат | Аутентификация |
 |---|---|
 | Универсальный вебхук IncidentRelay | `Authorization: Bearer ROUTE_TOKEN` |
+| Slack Incoming Webhooks | Bearer-токен или `POST /api/integrations/webhook/ROUTE_TOKEN`, если отправитель принимает только URL |
 | Совместимый с PagerDuty Events API v2 | JSON-поле `routing_key: ROUTE_TOKEN` |
 
 `routing_key` трактуется как секрет. IncidentRelay использует его для выбора маршрута и сохраняет `[REDACTED]` вместо токена в payload алерта.
+
+## Slack Incoming Webhooks
+
+Одно сообщение создаёт один алерт. Например, `{"text":"База недоступна"}` задаёт и заголовок, и текст алерта. Заголовок вложения или блока `header` имеет приоритет над верхнеуровневым `text`. В текст алерта попадают описания вложений, текст и поля секций, текст контекстных блоков. Первый `title_link` задаёт ссылку на событие, а поля вложения становятся метками (`Project` → `project`). Цвета `danger`, `warning` и `good` задают важность `critical`, `warning` и `info` соответственно. Цвет не закрывает алерт.
 
 ## Универсальный формат IncidentRelay
 
