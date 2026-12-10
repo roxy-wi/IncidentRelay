@@ -73,12 +73,13 @@ def test_secret_webhook_url_binds_route_without_headers(client, db):
     ("invalid-secret", "valid-secret"),
     ("valid-secret", "different-secret"),
 ])
-def test_secret_webhook_url_rejects_invalid_credentials(client, db, path_token, routing_key):
+@pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
+def test_secret_webhook_url_rejects_invalid_credentials(client, db, path_token, routing_key, content_type):
     team = create_team(create_group())
     create_route(team, source="webhook", token_hash=hash_token("valid-secret"))
     response = client.post(f"/api/integrations/webhook/{path_token}", json={
         "title": "URL intake", "routing_key": routing_key,
-    }, headers={"Authorization": "Bearer valid-secret"})
+    }, content_type=content_type, headers={"Authorization": "Bearer valid-secret"})
     assert response.status_code == 401
     assert Alert.select().count() == 0
 

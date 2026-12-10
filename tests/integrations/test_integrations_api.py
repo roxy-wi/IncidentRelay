@@ -91,6 +91,20 @@ def test_webhook_uses_first_attachment_title_as_fallback(client, db, monkeypatch
     assert client.post(url, json={**payload, "title": "Primary"}).get_json() == {"title": "Primary"}
 
 
+def test_generic_webhook_keeps_custom_slack_fields_out_of_dedup_key(client, db, monkeypatch):
+    token = "generic-route-token"
+    create_route(create_team(create_group()), source="webhook", token_hash=hash_token(token))
+    monkeypatch.setattr("app.views.integrations_view.process_incoming_alerts", lambda alerts: alerts[0])
+    url = f"/api/integrations/webhook/{token}"
+    generic = {"title": "Deployment", "labels": {"service": "api"}}
+    expected = client.post(url, json=generic).get_json()
+    attachments = [{"color": "danger", "fields": [{"title": "Project", "value": "infra"}]}]
+    alert = client.post(url, json={**generic, "text": "custom", "attachments": attachments}).get_json()
+    for key in ("dedup_key", "message", "severity", "labels"):
+        assert alert[key] == expected[key]
+    assert alert["payload"]["attachments"] == attachments
+
+
 def test_slack_webhook_formats(client, db, monkeypatch):
     raw_token = "slack-route-token"
     create_route(create_team(create_group()), source="webhook", token_hash=hash_token(raw_token))

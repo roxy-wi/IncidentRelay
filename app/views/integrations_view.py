@@ -34,7 +34,6 @@ from app.services.routing.routing import find_route_for_alert
 from app.services.integrations.auth import (
     authenticate_route_token,
     get_basic_route_token,
-    get_json_routing_key,
     require_alert_token,
 )
 from app.services.integrations.google_cloud_monitoring import process_google_monitoring_alert
@@ -652,17 +651,17 @@ def generic_webhook_by_token(route_token):
     if not authenticate_route_token(route_token):
         return jsonify({"error": "Route intake token is required"}), 401
 
-    routing_key = get_json_routing_key()
-    if routing_key and not hmac.compare_digest(routing_key.encode(), route_token.encode()):
-        return jsonify({"error": "Conflicting route intake tokens"}), 401
-
-    return _process_generic_webhook()
+    return _process_generic_webhook(route_token=route_token)
 
 
-def _process_generic_webhook():
+def _process_generic_webhook(*, route_token=None):
     payload, error = validate_body(GenericWebhookSchema)
     if error:
         return error
+
+    if route_token is not None and payload.routing_key is not None:
+        if not hmac.compare_digest(payload.routing_key.encode(), route_token.encode()):
+            return jsonify({"error": "Conflicting route intake tokens"}), 401
 
     raw_payload = payload.model_dump()
     normalized_alerts = normalize_for_source("webhook", raw_payload)

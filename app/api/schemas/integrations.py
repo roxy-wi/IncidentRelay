@@ -556,14 +556,13 @@ class GenericWebhookSchema(ApiModel):
     @model_validator(mode="before")
     @classmethod
     def parse_slack_message(cls, data):
-        if not isinstance(data, dict) or data.get("event_action"):
+        if not isinstance(data, dict) or data.get("event_action") or data.get("title") is not None:
             return data
         if not any(key in data for key in ("text", "attachments", "blocks")):
             return data
         defaults = slack_webhook_fields(data)
         result = {**defaults, **data}
-        if data.get("title") is None:
-            result["title"] = defaults.get("title")
+        result["title"] = defaults.get("title")
         if "labels" in defaults and isinstance(data.get("labels"), dict):
             result["labels"] = {**defaults["labels"], **data["labels"]}
         return result

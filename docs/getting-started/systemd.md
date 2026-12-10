@@ -253,6 +253,7 @@ ExecStart=/var/www/incidentrelay/venv/bin/gunicorn \
   --threads 4 \
   --timeout 120 \
   --access-logfile - \
+  --logger-class app.modules.gunicorn_logger.WebhookSafeLogger \
   --error-logfile - \
   "app:create_app()"
 
@@ -338,6 +339,7 @@ ExecStart=/var/www/incidentrelay/venv/bin/gunicorn \
   --threads 4 \
   --timeout 120 \
   --access-logfile - \
+  --logger-class app.modules.gunicorn_logger.WebhookSafeLogger \
   --error-logfile - \
   "app:create_app()"
 ```
@@ -374,6 +376,7 @@ ExecStart=/var/www/incidentrelay/venv/bin/gunicorn \
   --threads 4 \
   --timeout 120 \
   --access-logfile - \
+  --logger-class app.modules.gunicorn_logger.WebhookSafeLogger \
   --error-logfile - \
   "app:create_app()"
 ```
