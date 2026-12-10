@@ -91,7 +91,7 @@ def _effective_keys(config_path, extra_env):
     result = subprocess.run(
         [sys.executable, "-W", "ignore", "-c", script],
         cwd=ROOT,
-        env=_env({**extra_env, "INCIDENTRELAY_CONFIG_FILE": str(config_path)}),
+        env=_env({"INCIDENTRELAY_CONFIG_FILE": str(config_path), **extra_env}),
         text=True,
         capture_output=True,
         check=True,
