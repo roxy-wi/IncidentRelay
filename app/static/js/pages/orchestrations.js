@@ -11,6 +11,7 @@ let orchestrationExecutions = [];
 let orchestrationRulesView = "builder";
 let orchestrationEditorId = null;
 let orchestrationEditorItem = null;
+let orchestrationCreateGroupRequest = 0;
 
 const ORCHESTRATION_CONDITION_OPERATORS = [
     "equals", "not_equals", "contains", "not_contains", "starts_with",
@@ -239,7 +240,7 @@ function loadOrchestrationCatalog(callback, requestedGroupId, isCurrent) {
     apiGet("/api/event-orchestrations/catalog?group_id=" + groupId, function (catalog) {
         if (isCurrent && !isCurrent()) { return; }
         orchestrationCatalogCache = catalog;
-        populateOrchestrationCreateServices();
+        populateOrchestrationServiceSelect("#orchestration-settings-service", orchestrationCurrent && orchestrationCurrent.service_id);
         populateOrchestrationSimulationSources();
         if (callback) { callback(catalog); }
     });
@@ -254,7 +255,7 @@ function loadOrchestrations() {
     )));
     groups.forEach(group => picker.append($("<option>").val(group.group_id).text(group.group_name)));
     picker.val(groupId ? String(groupId) : "").prop("disabled", groups.length < 2);
-    $("#create-orchestration").prop("disabled", true);
+    $("#create-orchestration").prop("disabled", !orchestrationCreationGroups().length);
     orchestrationItems = [];
     renderOrchestrationSummary();
     renderOrchestrationTable();
@@ -266,13 +267,12 @@ function loadOrchestrations() {
         return;
     }
     const isCurrent = () => groupId === orchestrationGroupId();
-    loadOrchestrationCatalog(function (catalog) {
+    loadOrchestrationCatalog(function () {
         apiGet("/api/event-orchestrations?group_id=" + groupId, function (response) {
             if (!isCurrent()) { return; }
             orchestrationItems = asArray(response && response.items);
             renderOrchestrationSummary();
             renderOrchestrationTable();
-            $("#create-orchestration").prop("disabled", !catalog.permissions.create);
 
             const linkedId = orchestrationIdFromLocation();
             if (linkedId && (!orchestrationCurrent || Number(orchestrationCurrent.id) !== linkedId)) {
@@ -282,10 +282,10 @@ function loadOrchestrations() {
     }, groupId, isCurrent);
 }
 
-function populateOrchestrationServiceSelect(selector, selectedId) {
+function populateOrchestrationServiceSelect(selector, selectedId, catalog = orchestrationCatalogCache) {
     destroyTomSelectIfExists(getSelectElement(selector));
     const select = $(selector).empty();
-    asArray(orchestrationCatalogCache && orchestrationCatalogCache.services).forEach(function (item) {
+    asArray(catalog && catalog.services).forEach(function (item) {
         select.append($("<option>").val(item.id).text(item.name));
     });
     if (selectedId) {
@@ -294,12 +294,27 @@ function populateOrchestrationServiceSelect(selector, selectedId) {
     initSearchableSelect(select);
 }
 
-function populateOrchestrationCreateServices() {
-    populateOrchestrationServiceSelect("#orchestration-create-service");
-    populateOrchestrationServiceSelect(
-        "#orchestration-settings-service",
-        orchestrationCurrent && orchestrationCurrent.service_id
+function orchestrationCreationGroups() {
+    return asArray(currentUser && currentUser.groups).filter(group =>
+        group.active !== false && (currentUser.is_admin || group.role === "editor")
     );
+}
+
+function loadOrchestrationCreateGroup() {
+    const request = ++orchestrationCreateGroupRequest;
+    const groupId = Number($("#orchestration-create-group").val());
+    const submit = $("#orchestration-create-submit").prop("disabled", true);
+    const applyCatalog = catalog => {
+        if (orchestrationEditorId || request !== orchestrationCreateGroupRequest) { return; }
+        populateOrchestrationServiceSelect("#orchestration-create-service", null, catalog);
+        submit.prop("disabled", !catalog.permissions.create);
+    };
+    if (Number(orchestrationCatalogCache?.group?.id) === groupId) {
+        applyCatalog(orchestrationCatalogCache);
+    } else {
+        populateOrchestrationServiceSelect("#orchestration-create-service", null, null);
+        if (groupId) { apiGet("/api/event-orchestrations/catalog?group_id=" + groupId, applyCatalog); }
+    }
 }
 
 function setOrchestrationEditorScopeVisibility() {
@@ -343,10 +358,20 @@ function configureOrchestrationEditor(item) {
     $("#orchestration-create-name").val(item ? item.name : "");
     $("#orchestration-create-description").val(item ? (item.description || "") : "");
     $("#orchestration-create-scope").val(item ? item.scope : "global");
-    populateOrchestrationServiceSelect(
-        "#orchestration-create-service",
-        item && item.service_id
-    );
+    $("#orchestration-create-group-row").toggleClass("is-hidden", editing);
+    if (editing) {
+        populateOrchestrationServiceSelect("#orchestration-create-service", item.service_id);
+        $("#orchestration-create-submit").prop("disabled", false);
+    } else {
+        const groups = orchestrationCreationGroups();
+        const picker = $("#orchestration-create-group").empty();
+        picker.append($("<option>").val("").prop("disabled", true).text(i18n.t("teams.validation.select_group")));
+        groups.forEach(group => picker.append($("<option>").val(group.group_id).text(group.group_name)));
+        const groupId = orchestrationGroupId();
+        const preferred = groups.find(group => Number(group.group_id) === groupId) || (groups.length === 1 && groups[0]);
+        picker.val(preferred ? preferred.group_id : "");
+        loadOrchestrationCreateGroup();
+    }
     $("#orchestration-create-compatibility").val(
         item ? item.compatibility_mode : "legacy"
     );
@@ -379,7 +404,7 @@ function finishOrchestrationEditor(item) {
 }
 
 function submitOrchestrationCreate() {
-    const groupId = orchestrationGroupId();
+    const groupId = Number($("#orchestration-create-group").val());
     const scope = $("#orchestration-create-scope").val();
     const metadata = {
         name: $("#orchestration-create-name").val(),
@@ -397,6 +422,7 @@ function submitOrchestrationCreate() {
             group_id: groupId,
             compatibility_mode: $("#orchestration-create-compatibility").val()
         }, metadata), function (item) {
+            orchestrationExplicitGroupId = groupId;
             finishOrchestrationEditor(item);
             openOrchestration(item.id);
         });
@@ -1759,6 +1785,7 @@ $(document).on("change", "#orchestration-group", function () {
 $(document).on("input change", "#orchestration-search, #orchestration-mode-filter, #orchestration-scope-filter", renderOrchestrationTable);
 $(document).on("click", "#create-orchestration", openOrchestrationCreateModal);
 $(document).on("change", "#orchestration-create-scope", setOrchestrationEditorScopeVisibility);
+$(document).on("change", "#orchestration-create-group", loadOrchestrationCreateGroup);
 $(document).on("change", "#orchestration-settings-scope", setOrchestrationSettingsScopeVisibility);
 $(document).on("click", "#orchestration-create-submit", submitOrchestrationCreate);
 $(document).on("click", "[data-close-modal]", function () { orchestrationCloseModal($(this).attr("data-close-modal")); });
