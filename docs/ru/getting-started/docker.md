@@ -101,7 +101,10 @@ Python-зависимости собираются на отдельном эт�
 в итоговый образ не попадают. Gunicorn и драйвер PostgreSQL устанавливаются из
 `requirements.txt`; бинарный пакет драйвера содержит собственную `libpq`.
 
+Из корня репозитория перейдите в `docker/`. Остальные команды Compose выполняйте из этой же папки.
+
 ```bash
+cd docker
 docker compose up -d --build
 ```
 
@@ -181,7 +184,7 @@ callback_secret = change-me
 - нескольких веб-воркеров;
 - долгосрочных продакшен-инсталляций.
 
-Запускайте с PostgreSQL, если репозиторий предоставляет override для Compose с PostgreSQL:
+Чтобы запустить с PostgreSQL вместо SQLite, выполните из папки `docker/`:
 
 ```bash
 docker compose \

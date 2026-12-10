@@ -410,5 +410,6 @@
   "alert_details.explain.reopen_disabled": "Desactivada",
   "alert_details.explain.reopen_not_eligible": "No elegible para este evento",
   "alert_details.explain.reopen_not_found": "No se encontró un grupo resuelto que coincida dentro del plazo",
-  "alert_details.recovery.technical_resolved_pending": "Alerta resuelta técnicamente; notificación de recuperación pendiente hasta {time}"
+  "alert_details.recovery.technical_resolved_pending": "Alerta resuelta técnicamente; notificación de recuperación pendiente hasta {time}",
+  "alert_details.comments.max_unknown_author": "MAX — autor no revelado; la cuenta mostrada es el autor del sistema"
 }

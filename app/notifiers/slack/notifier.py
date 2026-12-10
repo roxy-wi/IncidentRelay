@@ -469,7 +469,7 @@ class SlackNotifier(IncomingWebhookNotifier):
             return f"🔕 SHELVED: {title}"
 
         if event_type == "acknowledged" or status == "acknowledged":
-            return f"🟡 ACKNOWLEDGED: {title}"
+            return f"🟠 ACKNOWLEDGED: {title}"
 
         if event_type == "reminder":
             return f"⏰ REMINDER: {title}"

@@ -233,5 +233,10 @@
   "profile.oncall.no_next_backup": "Keine bevorstehende Eskalationssicherung verschiebt sich im ausgewählten Lookahead-Fenster.",
   "profile.push.device_placeholder": "Mein Laptop, Arbeitstelefon...",
   "profile.fields.color": "Benutzerfarbe",
-  "profile.fields.color_help": "Wird in IncidentRelay für Ihren Avatar und Ihre Bereitschaftsschichten verwendet."
+  "profile.fields.color_help": "Wird in IncidentRelay für Ihren Avatar und Ihre Bereitschaftsschichten verwendet.",
+  "profile.max.verified": "Konto bestätigt",
+  "profile.max.unverified": "Nur Benachrichtigungen. Verknüpfen Sie Ihr Konto für ChatOps.",
+  "profile.max.link": "MAX verknüpfen",
+  "profile.max.unlink": "MAX trennen",
+  "profile.max.help": "Code erzeugen und den Befehl innerhalb von 10 Minuten privat an den MAX-Bot senden. Danach die Seite aktualisieren."
 }

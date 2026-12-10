@@ -233,5 +233,10 @@
   "profile.oncall.no_next_backup": "В выбранном периоде будущих смен резерва эскалации нет.",
   "profile.push.device_placeholder": "Мой ноутбук, рабочий телефон...",
   "profile.fields.color": "Цвет пользователя",
-  "profile.fields.color_help": "Используется для вашего аватара и дежурств во всём IncidentRelay."
+  "profile.fields.color_help": "Используется для вашего аватара и дежурств во всём IncidentRelay.",
+  "profile.max.verified": "Привязка подтверждена",
+  "profile.max.unverified": "Только личные уведомления. Привяжите аккаунт для ChatOps.",
+  "profile.max.link": "Привязать MAX",
+  "profile.max.unlink": "Отвязать MAX",
+  "profile.max.help": "Создайте код и отправьте команду личным сообщением боту MAX в течение 10 минут. После привязки обновите страницу."
 }

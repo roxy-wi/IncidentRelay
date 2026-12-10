@@ -121,6 +121,16 @@
                                 placeholder="123456789"
                             >
 
+                            <label for="profile-max">{{ _('profile.fields.max') }}</label>
+                            <input id="profile-max" class="input" type="text" readonly>
+                            <span id="profile-max-status" class="muted" role="status"></span>
+                            <div class="table-actions">
+                                <button id="profile-max-link" type="button" class="btn btn-secondary">{{ _('profile.max.link') }}</button>
+                                <button id="profile-max-unlink" type="button" class="btn btn-secondary">{{ _('profile.max.unlink') }}</button>
+                            </div>
+                            <p class="muted">{{ _('profile.max.help') }}</p>
+                            <code id="profile-max-command"></code>
+
                             <label for="profile-slack">{{ _('profile.fields.slack') }}</label>
                             <input
                                 id="profile-slack"
@@ -139,16 +149,6 @@
                                 placeholder="9x8y7z6abc"
                             >
 
-                            <label for="profile-max">{{ _('profile.fields.max') }}</label>
-                            <input
-                                id="profile-max"
-                                class="input"
-                                type="text"
-                                inputmode="numeric"
-                                maxlength="19"
-                                autocomplete="off"
-                                placeholder="123456789"
-                            >
                         </div>
                     </section>
 

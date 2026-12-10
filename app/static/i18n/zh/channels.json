@@ -194,5 +194,10 @@
   "channels.email.test_help": "测试邮件始终发送到您个人资料中的邮箱，而非备用或固定地址。",
   "channels.email.template_custom": "自定义 HTML 模板",
   "channels.email.template_default": "默认 HTML 模板",
-  "channels.validation.recipient_email_required": "请为备用或固定收件人输入邮箱地址。"
+  "channels.validation.recipient_email_required": "请为备用或固定收件人输入邮箱地址。",
+  "channels.max.comments": "同步频道评论",
+  "channels.max.comments_help": "仅限 MAX 频道。发送新告警评论，并导入已关联且有响应权限的用户评论。请在 MAX 启用评论并订阅 comment_created。",
+  "channels.max.mode": "MAX 连接模式",
+  "channels.max.webhook_secret": "Webhook 密钥（32–256 个字符，仅 webhook 模式）",
+  "channels.max.actions": "启用 ChatOps 操作"
 }

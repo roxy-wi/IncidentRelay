@@ -51,7 +51,7 @@ It is designed for SRE, DevOps, platform, infrastructure and operations teams th
 - rotations, rotation layers, restrictions and temporary overrides;
 - on-call calendar, ICS feeds and CalDAV access;
 - route channels and service Notification Policies;
-- Mattermost, Slack, Feishu/Lark, Telegram, Discord, Microsoft Teams, email and generic webhook delivery;
+- Mattermost, Slack, Feishu/Lark, Telegram, MAX, Discord, Microsoft Teams, email and generic webhook delivery;
 - interactive ACK / Resolve / Shelve actions for supported chat providers;
 - temporary per-AlertGroup shelving with automatic expiry, notification/escalation pause and responder-audited Unshelve;
 - profile-level browser/PWA push notifications;
@@ -162,6 +162,7 @@ Most incoming integrations use route intake credentials. Signed provider transpo
 | Slack | Incoming webhook or Bot API; interactive ACK / Resolve / Shelve actions can use HTTP callbacks or Socket Mode worker |
 | Feishu / Lark | Custom bot webhook delivery with optional signature verification |
 | Telegram | Bot notifications with optional ACK / Resolve / Shelve action buttons |
+| MAX | Bot notifications, message updates, ACK / Resolve / Shelve / Unshelve, verified profile linking; [setup](docs/integrations/max.md) |
 | Discord | Webhook delivery |
 | Microsoft Teams | Webhook delivery |
 | Email | Delivered through global SMTP configuration |
@@ -177,7 +178,15 @@ Read more: [Notification channels](docs/integrations/channels.md) and [Notificat
 
 ### Docker Compose
 
-Docker Compose is the fastest way to run a small self-hosted installation. The repository Compose file uses the published IncidentRelay image and starts the web service, scheduler, Telegram worker and Slack Socket Mode worker.
+Docker Compose starts the web service, scheduler, Telegram and Slack Socket Mode workers. To enable MAX ChatOps, use the `max` profile and an image containing the MAX worker for all services. For example, from the repository root:
+
+```bash
+docker build -t incidentrelay:max-chatops -f docker/Dockerfile .
+cd docker
+INCIDENTRELAY_IMAGE=incidentrelay:max-chatops docker compose --profile max up -d
+```
+
+For the default installation:
 
 ```bash
 cd docker
@@ -190,7 +199,7 @@ Open:
 http://SERVER_IP:8080/login
 ```
 
-Use PostgreSQL with the supplied override:
+To use PostgreSQL instead, run this from `docker/`:
 
 ```bash
 docker compose \

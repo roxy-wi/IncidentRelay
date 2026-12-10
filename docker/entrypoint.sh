@@ -246,6 +246,9 @@ case "$SERVICE" in
   telegram)
     exec python -m app.telegram_worker
     ;;
+  max)
+    exec python -m app.max_worker
+    ;;
   slack)
     exec python -m app.slack_worker
     ;;
@@ -255,7 +258,7 @@ case "$SERVICE" in
 
   *)
     echo "Unknown INCIDENTRELAY_SERVICE: $SERVICE"
-    echo "Allowed values: web, scheduler, telegram, slack, shell"
+    echo "Allowed values: web, scheduler, telegram, max, slack, shell"
     exit 1
     ;;
 esac

@@ -1,4 +1,4 @@
-from app.api.openapi.common import response, path_param, json_body
+from app.api.openapi.common import ERROR_SCHEMA, response, path_param, json_body
 from app.api.schemas.integrations import YandexMoniumWebhookSchema
 
 
@@ -3111,6 +3111,28 @@ def paths():
                     "403": response("Invalid action signature or unauthorized Mattermost user."),
                 },
             }
+        },
+        "/api/integrations/max/{channel_id}": {
+            "post": {
+                "tags": ["integrations"],
+                "summary": "Queue a MAX bot update",
+                "description": (
+                    "MAX webhook mode only. Validates X-Max-Bot-Api-Secret "
+                    "and persists the update before returning 200; "
+                    "the MAX worker performs actions."
+                ),
+                "operationId": "receiveMaxUpdate",
+                "security": [{"maxWebhookSecret": []}],
+                "parameters": [path_param("channel_id", "Owner MAX channel ID.")],
+                "requestBody": json_body("MAX bot update.", {"type": "object"}),
+                "responses": {
+                    "200": response("Update accepted or already queued."),
+                    "400": response("Invalid update.", ERROR_SCHEMA),
+                    "403": response("Invalid secret or disabled channel.", ERROR_SCHEMA),
+                    "404": response("Channel not found.", ERROR_SCHEMA),
+                    "413": response("Update exceeds 64 KiB.", ERROR_SCHEMA),
+                },
+            },
         },
         "/api/integrations/slack/actions": {
             "post": {

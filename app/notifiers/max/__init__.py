@@ -1,1 +1,1 @@
-"""MAX Bot API notifications."""
+"""MAX Bot API notifications and ChatOps."""

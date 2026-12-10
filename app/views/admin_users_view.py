@@ -198,7 +198,7 @@ def admin_create_user():
 
     try:
         with db.atomic():
-            user = users_repo.create_user(**data)
+            user = users_repo.create_user(**data, max_user_verified=True if data.get("max_user_id") else None)
 
             if group_id:
                 groups_repo.add_user_to_group(
@@ -243,6 +243,34 @@ def admin_get_user(user_id):
         return admin_error
 
     return jsonify(serialize_admin_user(users_repo.get_user(user_id)))
+
+
+@admin_users_bp.route("/<int:user_id>/max-link", methods=["POST", "DELETE"])
+def admin_max_user_link(user_id):
+    """Issue a link code or unlink the selected user, never the acting admin."""
+    admin_error = require_admin_user()
+    if admin_error:
+        return admin_error
+    user = users_repo.get_user(user_id)
+    if request.method == "DELETE":
+        with db.atomic():
+            users_repo.clear_max_identity(user.id)
+            write_audit("user.max.unlink", object_type="user", object_id=user.id)
+        return jsonify({"status": "unlinked"})
+    if not user.active:
+        return make_error_response(
+            error="user_inactive",
+            message="Activate the user before linking a MAX account.",
+            status_code=400,
+        )
+    from app.notifiers.max.updates import create_link_token
+
+    with db.atomic():
+        command = f"/link {create_link_token(user)}"
+        write_audit("user.max.link_code.create", object_type="user", object_id=user.id)
+    response = jsonify({"command": command, "expires_in": 600})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @admin_users_bp.route("/<int:user_id>", methods=["PUT"])
@@ -302,7 +330,7 @@ def admin_update_user(user_id):
 
     try:
         with db.atomic():
-            user = users_repo.update_user(user_id, data)
+            user = users_repo.update_user(user_id, data, verify_max=True)
 
             if group_update_requested:
                 if group_id:
