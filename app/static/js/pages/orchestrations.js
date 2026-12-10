@@ -1,5 +1,6 @@
 let orchestrationItems = [];
 let orchestrationCurrent = null;
+let orchestrationOpenRequest = 0;
 let orchestrationExplicitGroupId = null;
 let orchestrationCatalogCache = null;
 let orchestrationDefinition = {schema_version: 1, rules: []};
@@ -439,8 +440,11 @@ function deleteOrchestrationItem(item) {
 
 function openOrchestration(id, options) {
     const settings = $.extend({updateUrl: true}, options || {});
+    const request = ++orchestrationOpenRequest;
+    const isCurrent = () => request === orchestrationOpenRequest;
 
     apiGet("/api/event-orchestrations/" + id, function (item) {
+        if (!isCurrent()) { return; }
         const renderWorkspace = function () {
             orchestrationCurrent = item;
             orchestrationDefinition = orchestrationClone(
@@ -482,7 +486,7 @@ function openOrchestration(id, options) {
         );
 
         if (catalogGroupId !== Number(item.group_id)) {
-            loadOrchestrationCatalog(renderWorkspace, item.group_id);
+            loadOrchestrationCatalog(renderWorkspace, item.group_id, isCurrent);
         } else {
             renderWorkspace();
         }
@@ -491,6 +495,7 @@ function openOrchestration(id, options) {
 
 function closeOrchestrationWorkspace(options) {
     const settings = $.extend({updateUrl: true}, options || {});
+    orchestrationOpenRequest++;
     orchestrationCurrent = null;
     setOrchestrationRulesView("builder");
     $("#orchestration-workspace").addClass("is-hidden");
@@ -1655,6 +1660,7 @@ function loadOrchestrationWebhooks() {
     if (!orchestrationCurrent) { return; }
     const orchestrationId = orchestrationCurrent.id;
     const groupId = orchestrationCurrent.group_id;
+    $("#orchestration-webhook-table").empty();
     apiGet("/api/orchestration-webhook-actions?group_id=" + groupId, function (response) {
         if (!orchestrationCurrent || orchestrationCurrent.id !== orchestrationId ||
             orchestrationCurrent.group_id !== groupId) {

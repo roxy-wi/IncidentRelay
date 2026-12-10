@@ -90,15 +90,48 @@ for (const current of [{id: 11, group_id: 3}, {id: 11, group_id: 2}, {id: 10, gr
         orchestrationCatalogCache: {webhook_actions: currentActions},
         apiGet: (url, callback) => {
             assert.equal(url, "/api/orchestration-webhook-actions?group_id=2");
+            assert.ok(tableCleared);
             respond = callback;
         },
         asArray: value => value,
-        $: () => assert.fail("A stale webhook response must not touch the table"),
+        $: selector => {
+            assert.equal(selector, "#orchestration-webhook-table");
+            assert.ok(!respond, "A stale webhook response must not touch the table");
+            return {empty: () => { tableCleared = true; }};
+        },
     };
+    let tableCleared = false;
     vm.runInNewContext(loadWebhooks + "\nloadOrchestrationWebhooks();", context);
     context.orchestrationCurrent = current;
     respond({items: [{id: 99}]});
     assert.equal(context.orchestrationCatalogCache.webhook_actions, currentActions);
+}
+
+const page = "app/static/js/pages/orchestrations.js";
+const openWorkspace = extractFunction(page, "openOrchestration", "closeOrchestrationWorkspace");
+const loadCatalog = extractFunction(page, "loadOrchestrationCatalog", "loadOrchestrations");
+for (const waitingForCatalog of [false, true]) {
+    const requests = [];
+    const context = {
+        $: {extend: Object.assign},
+        apiGet: (url, callback) => requests.push(callback),
+        orchestrationOpenRequest: 0,
+        orchestrationCatalogCache: null,
+        orchestrationCurrent: null,
+    };
+    vm.runInNewContext(openWorkspace + "\n" + loadCatalog, context);
+    context.openOrchestration(10);
+    const firstItem = {id: 10, group_id: 2};
+    if (waitingForCatalog) { requests[0](firstItem); }
+    context.openOrchestration(11);
+    if (waitingForCatalog) {
+        requests[1]({group: {id: 2}});
+    } else {
+        requests[0](firstItem);
+    }
+    assert.equal(requests.length, waitingForCatalog ? 3 : 2);
+    assert.equal(context.orchestrationCatalogCache, null);
+    assert.equal(context.orchestrationCurrent, null);
 }
 
 console.log("Orchestration group ID and group role identity regression passed");
