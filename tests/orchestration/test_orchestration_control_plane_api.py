@@ -68,12 +68,17 @@ def _rule(name="critical"):
 
 def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers):
     group = create_group(slug="control-plane")
+    session = client.get("/api/auth/me", headers=admin_headers)
+    assert session.status_code == 200
+    selectable = next(item for item in session.json["groups"] if item["group_slug"] == group.slug)
+    assert selectable["id"] is None
+    assert selectable["group_id"] == group.id
 
     created = client.post(
         "/api/event-orchestrations",
         headers=admin_headers,
         json={
-            "group_id": group.id,
+            "group_id": selectable["group_id"],
             "name": "Production routing",
             "description": "Control-plane test",
             "scope": "global",
@@ -157,6 +162,28 @@ def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers
         headers=admin_headers,
     )
     assert missing.status_code == 404
+
+
+@pytest.mark.parametrize("group_state", ["inactive", "missing"])
+def test_admin_cannot_create_orchestration_for_unavailable_group(client, admin_headers, group_state):
+    group = create_group(slug="stale-group")
+    group_id = group.id
+    if group_state == "inactive":
+        group.active = False
+        group.save()
+    else:
+        group.delete_instance()
+
+    response = client.post(
+        "/api/event-orchestrations",
+        headers=admin_headers,
+        json={"group_id": group_id, "name": "Production routing"},
+    )
+
+    assert response.status_code == 404
+    assert response.json["error"] == "group_unavailable"
+    assert not EventOrchestration.select().exists()
+    assert not EventOrchestrationVersion.select().exists()
 
 
 def test_editor_can_update_orchestration_scope_and_service(client, db):
