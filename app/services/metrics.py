@@ -87,6 +87,7 @@ def record_change_worker_result(outcome):
 WORKER_HEARTBEAT_LOCK_NAMES = {
     "scheduler": "scheduler_heartbeat",
     "telegram": "telegram_worker_heartbeat",
+    "max": "max_worker_heartbeat",
     "slack": "slack_worker_heartbeat",
 }
 

@@ -1,25 +1,28 @@
+x-postgres-config: &postgres_config
+  - ./incidentrelay.postgres.conf:/etc/incidentrelay/incidentrelay.conf:ro
+
 services:
   incidentrelay:
     environment:
       INCIDENTRELAY_WEB_WORKERS: "4"
-    volumes:
-      - ./docker/incidentrelay.postgres.conf:/etc/incidentrelay/incidentrelay.conf:ro
-      - incidentrelay-logs:/var/log/incidentrelay
-      - ./custom_voice_providers:/usr/local/lib/incidentrelay/voice_providers:ro
+    volumes: *postgres_config
     depends_on:
       postgres:
         condition: service_healthy
 
   incidentrelay-scheduler:
-    volumes:
-      - ./docker/incidentrelay.postgres.conf:/etc/incidentrelay/incidentrelay.conf:ro
-      - incidentrelay-logs:/var/log/incidentrelay
-      - ./custom_voice_providers:/usr/local/lib/incidentrelay/voice_providers:ro
+    volumes: *postgres_config
     depends_on:
       incidentrelay:
         condition: service_healthy
       postgres:
         condition: service_healthy
+
+  incidentrelay-telegram:
+    volumes: *postgres_config
+
+  incidentrelay-slack:
+    volumes: *postgres_config
 
   postgres:
     image: postgres:16-alpine

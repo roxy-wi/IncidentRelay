@@ -5,7 +5,7 @@ from app.notifiers.registry import get_notifier
 from app.services.links import build_alert_web_url, build_source_event_url
 from app.services.severity import normalize_severity, normalize_severity_list
 from app.services.routing.service_context import format_service_context_plain, service_display_name
-from app.services.notifications import rules
+from app.services.notifications import personal, rules
 from app.services.alerts.priority import alert_priority_label, format_alert_title_with_priority
 from app.services.alerts.maintenance_state import is_notification_lifecycle_suppressed
 from app.services.alerts.shelving import is_alert_group_shelved
@@ -415,6 +415,9 @@ def notify_alert(
             )
             channel_outcomes[channel.id] = {"status": "failed", "error": str(exc)}
 
+    if event_type in EDITABLE_EVENTS:
+        personal.refresh_alert_cards(group, event_type)
+
     if enqueue_rules:
         try:
             rule_options = {}
@@ -458,11 +461,12 @@ def notify_alert(
     return sent_count
 
 
-def update_alert_messages(group, event_type):
+def update_alert_messages(group, event_type, *, require_success=False):
     """Update previously sent editable group messages."""
     group = _ensure_alert_group(group)
     text = format_alert_message(group, event_type)
     updated_count = 0
+    failed = False
 
     deliveries = notifications_repo.list_notifications_for_group(group.id)
 
@@ -527,6 +531,7 @@ def update_alert_messages(group, event_type):
 
             updated_count += 1
         except Exception as exc:
+            failed = True
             notifications_repo.mark_notification_error(
                 group_id=group.id,
                 channel_id=channel.id,
@@ -551,4 +556,7 @@ def update_alert_messages(group, event_type):
                 ),
             )
 
+    personal_ok = personal.refresh_alert_cards(group, event_type)
+    if require_success and (failed or personal_ok is False):
+        raise RuntimeError("One or more alert message edits failed")
     return updated_count

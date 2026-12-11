@@ -1,7 +1,7 @@
 """Email transport for operational Incident stakeholder updates."""
 import smtplib
 from email.message import EmailMessage
-from app import Config
+from app.settings import Config
 
 
 def send_incident_mail(recipient, subject, body):

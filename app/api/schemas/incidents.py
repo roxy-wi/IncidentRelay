@@ -22,6 +22,8 @@ IncidentPrioritySlug = Literal[
     "p5",
 ]
 
+IncidentRelationType = Literal["primary", "related", "symptom", "duplicate"]
+
 IncidentResponderTargetType = Literal[
     "user",
     "team",
@@ -77,9 +79,34 @@ class IncidentAssignmentSchema(ApiModel):
     assignee_id: int | None = Field(default=None, ge=1)
 
 
+class IncidentMergePreviewSchema(ApiModel):
+    target_incident_id: int = Field(ge=1)
+
+
+class IncidentMergeConfirmSchema(IncidentMergePreviewSchema):
+    preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+    keep_target_primary: bool = False
+
+
 class IncidentLinkSchema(ApiModel):
     alert_group_id: int = Field(ge=1)
-    relation_type: Literal["primary", "related"] = "related"
+    relation_type: IncidentRelationType = "related"
+    row_version: int | None = Field(default=None, ge=1)
+
+
+class IncidentUnlinkQuerySchema(ApiModel):
+    """Optional preconditions for removing the link shown to an operator."""
+
+    link_id: int | None = Field(default=None, ge=1)
+    row_version: int | None = Field(default=None, ge=1)
+
+
+class IncidentLinkUpdateSchema(ApiModel):
+    """Identify the observed link and guard the edit with the Incident version."""
+
+    link_id: int = Field(ge=1)
+    row_version: int = Field(ge=1)
+    relation_type: IncidentRelationType
 
 
 class IncidentParticipantCreateSchema(ApiModel):

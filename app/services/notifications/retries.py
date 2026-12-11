@@ -12,6 +12,7 @@ def delivery_attempt(
     base_seconds=30,
     max_seconds=3600,
     error_text=str,
+    skip_errors=(),
 ):
     """Return persisted outcome fields for one bounded delivery attempt.
 
@@ -21,6 +22,8 @@ def delivery_attempt(
     values = {"attempts": attempt, "updated_at": now}
     try:
         status, sent = send()
+    except skip_errors as exc:
+        values.update(status="skipped", last_error=str(exc), delivered_count=0)
     except Exception as exc:
         values["last_error"] = error_text(exc)[:2000]
         values["status"] = "failed" if attempt >= max_attempts else "pending"

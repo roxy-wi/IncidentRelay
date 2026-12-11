@@ -628,12 +628,26 @@ value: platform
 
 | Action | Result |
 | --- | --- |
+| `set_coordinator` | Select the incident coordinator duty by `coordinator_role_id` from the current group. The alert keeps its responding team. |
 | `set_team` | Select a team in the current group. |
 | `set_route` | Select a route in the current group. The route source must match the event source. |
 | `set_service` | Select an enabled service in the current group. |
 | `set_escalation_policy` | Select an enabled escalation policy belonging to the selected team. |
 | `set_notification_policy` | Select an enabled notification policy belonging to the selected team. |
 | `set_priority_policy` | Select an enabled priority policy belonging to the selected team. |
+
+For `set_team` and `set_service`, select **From alert label** and enter any label name, such as `l3_team` or `app.kubernetes.io/name`. Enter the key exactly as it appears in the `labels` object. Dots and slashes are part of the key.
+
+```json
+[
+  {"type": "set_team", "label_key": "l3_team", "on_failure": "stop_rule"},
+  {"type": "set_service", "label_key": "service"}
+]
+```
+
+For an alert with labels `{"l3_team":"L3 Support","service":"compute"}`, the first action looks for an active team named `L3 Support` in the orchestration group. If no name matches, it looks up the same value as a team slug. Both matches are exact and case-sensitive. This lets an alert identify a CMDB team by its display name even when synchronization generated its slug.
+
+If the label is missing, no team matches, or several active teams in the group have that name, the action follows **On failure** and records the reason in the trace. In this example, a failed team lookup skips the remaining actions in the rule. After a successful lookup, the second action finds the enabled service with slug `compute` in the selected team.
 
 The Builder loads allowed objects from the current group. Runtime validates that the selected route, team, service and policies form a consistent combination.
 

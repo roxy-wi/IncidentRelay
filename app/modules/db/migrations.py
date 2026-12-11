@@ -1,7 +1,9 @@
 import importlib.util
 import os
 import re
+from contextlib import nullcontext
 from datetime import datetime
+from types import ModuleType
 from typing import Callable, List, Optional, Tuple
 
 from app.db import init_database
@@ -113,10 +115,8 @@ def downgrade():
     return filepath
 
 
-def load_migration_module(filepath: str) -> Tuple[Callable, Optional[Callable]]:
-    """
-    Load a migration module from a file.
-    """
+def _load_migration(filepath: str) -> ModuleType:
+    """Load a migration and validate its upgrade entry point."""
 
     module_name = os.path.basename(filepath).replace(".py", "")
     spec = importlib.util.spec_from_file_location(module_name, filepath)
@@ -132,6 +132,12 @@ def load_migration_module(filepath: str) -> Tuple[Callable, Optional[Callable]]:
     if not hasattr(module, "upgrade"):
         raise MigrationError(f"Migration {module_name} does not have an upgrade function")
 
+    return module
+
+
+def load_migration_module(filepath: str) -> Tuple[Callable, Optional[Callable]]:
+    """Return the upgrade and optional downgrade functions."""
+    module = _load_migration(filepath)
     return module.upgrade, getattr(module, "downgrade", None)
 
 
@@ -148,7 +154,7 @@ def apply_migration(filepath: str) -> None:
         print(f"Migration {migration_name} has already been applied")
         return
 
-    upgrade_func, _ = load_migration_module(filepath)
+    module = _load_migration(filepath)
 
     try:
         print(f"Applying migration {migration_name}...")
@@ -159,8 +165,10 @@ def apply_migration(filepath: str) -> None:
         # migration record in the same transaction so a process restart cannot
         # leave an applied migration recorded as pending. On backends that
         # auto-commit DDL, migration helpers still need to remain idempotent.
-        with db.atomic():
-            upgrade_func()
+        # Connection settings such as SQLite foreign_keys must be set before BEGIN.
+        prepare = getattr(module, "prepare_upgrade", nullcontext)
+        with prepare(db), db.atomic():
+            module.upgrade()
             Migration.create(name=migration_name)
 
         print(f"Migration {migration_name} applied successfully")

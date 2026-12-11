@@ -1,4 +1,3 @@
-<link rel="stylesheet" href="/static/css/rotations.css">
 <div class="first-div-page-layout page-stack">
   <div class="summary-grid">
     <div class="summary-card summary-primary">
@@ -168,6 +167,16 @@
 
               <label for="rotation-team">{{ _('rotations.details.team') }}</label>
               <select id="rotation-team" class="input"></select>
+              <label for="rotation-role">{{ _('rotations.duty.label') }}</label>
+              <select id="rotation-role" class="input"></select>
+              <details id="rotation-custom-role">
+                <summary>{{ _('rotations.duty.add') }}</summary>
+                <label for="rotation-role-name">{{ _('rotations.duty.name') }}</label>
+                <input id="rotation-role-name" class="input" type="text" maxlength="120">
+                <label for="rotation-role-slug">{{ _('rotations.duty.slug') }}</label>
+                <input id="rotation-role-slug" class="input" type="text" maxlength="64" placeholder="database_support">
+                <button id="create-rotation-role" type="button" class="btn">{{ _('rotations.duty.add') }}</button>
+              </details>
 
               <label for="rotation-name">{{ _('rotations.form.name') }}</label>
               <input

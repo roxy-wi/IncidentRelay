@@ -17,6 +17,8 @@ from app.views.alerts_view import alerts_bp
 from app.views.auth_view import auth_bp
 from app.views.calendar_view import calendar_bp
 from app.views.channels_view import channels_bp
+from app.views.notification_templates_view import notification_templates_bp
+from app.views.max_view import max_bp
 from app.views.escalation_policies_view import escalation_policies_bp
 from app.views.docs_view import docs_bp
 from app.views.groups_view import groups_bp
@@ -24,7 +26,7 @@ from app.views.health_view import HEALTH_PATHS, health_bp
 from app.views.profile_view import profile_bp
 from app.views.integrations_view import integrations_bp
 from app.views.pages_view import pages_bp
-from app.views.rotations_view import rotations_bp
+from app.views.rotations_view import on_call_roles_bp, rotations_bp
 from app.views.oncall_health_view import oncall_health_bp
 from app.views.routes_view import routes_bp
 from app.views.silences_view import silences_bp
@@ -128,6 +130,7 @@ def register_blueprints(flask_app):
     """
 
     flask_app.register_blueprint(pages_bp)
+    flask_app.register_blueprint(max_bp)
     flask_app.register_blueprint(docs_bp)
     flask_app.register_blueprint(health_bp)
     flask_app.register_blueprint(metrics_bp)
@@ -145,6 +148,7 @@ def register_blueprints(flask_app):
     flask_app.register_blueprint(change_events_bp, url_prefix="/api/change-events")
     flask_app.register_blueprint(changes_bp, url_prefix="/api")
     flask_app.register_blueprint(audit_logs_bp, url_prefix="/api/admin/audit-logs")
+    flask_app.register_blueprint(on_call_roles_bp, url_prefix="/api/on-call-roles")
     flask_app.register_blueprint(rotations_bp, url_prefix="/api/rotations")
     flask_app.register_blueprint(oncall_health_bp, url_prefix="/api/oncall-health")
     flask_app.register_blueprint(calendar_bp, url_prefix="/api/calendar")
@@ -153,6 +157,7 @@ def register_blueprints(flask_app):
     flask_app.register_blueprint(incidents_bp, url_prefix="/api/incidents")
     flask_app.register_blueprint(maintenance_bp, url_prefix="/api/maintenance-windows")
     flask_app.register_blueprint(channels_bp, url_prefix="/api/channels")
+    flask_app.register_blueprint(notification_templates_bp, url_prefix="/api/channels/templates")
     flask_app.register_blueprint(routes_bp, url_prefix="/api/routes")
     flask_app.register_blueprint(services_bp, url_prefix="/api/services")
     flask_app.register_blueprint(escalation_policies_bp, url_prefix="/api/escalation-policies")

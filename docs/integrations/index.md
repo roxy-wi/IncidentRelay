@@ -30,6 +30,7 @@ Incoming integrations create or update alerts in IncidentRelay. They are selecte
 | Datadog             | `POST /api/integrations/datadog`           | [Datadog](datadog.md)                                     |
 | New Relic           | `POST /api/integrations/new-relic`         | [New Relic](new-relic.md)                                 |
 | Google Cloud Monitoring | `POST /api/integrations/google-cloud-monitoring` | [Google Cloud Monitoring](google-cloud-monitoring.md) |
+| Yandex Monium (Cloud Functions) | `POST /api/integrations/yandex-monium` | [Yandex Monium](yandex-monium.md) |
 | Azure Monitor       | `POST /api/integrations/azure-monitor`      | [Azure Monitor](azure-monitor.md)                         |
 | Cloud.ru Cloud Eye / SMN | `POST /api/integrations/cloud-ru/<route_id>` | [Cloud.ru](cloud-ru.md) |
 | Nagios              | `POST /api/integrations/nagios`            | [Nagios](nagios.md)                                       |
@@ -50,6 +51,7 @@ Notification channels deliver alerts after a route has matched an incoming alert
 |-----------------|--------------------------------------------------------------------------------|-----------------------------------------------|
 | Mattermost      | Chat notifications, optional ACK/Resolve/Shelve buttons, message updates              | [Mattermost channel](mattermost.md)           |
 | Telegram        | Telegram Bot API notifications, optional inline actions                        | [Telegram channel](telegram.md)               |
+| MAX             | Bot notifications, message updates and verified ChatOps actions                | [MAX ChatOps](max.md)                         |
 | Email           | Sends email to assignee, fallback or fixed recipient                               | [Email channel](email.md)                     |
 | Slack           | Incoming webhook or Bot API notifications with ACK/Resolve/Shelve actions and updates   | [Slack channel](slack.md)                      |
 | Feishu / Lark   | Custom bot webhook notifications with optional signature verification                   | [Feishu / Lark channel](lark.md)               |

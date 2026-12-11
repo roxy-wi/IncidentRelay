@@ -169,6 +169,13 @@
             placeholder="{{ _('teams.form.description_placeholder') }}"
           ></textarea>
 
+          <label for="team-classification-policy">{{ _('teams.form.classification_policy') }}</label>
+          <select id="team-classification-policy" class="input">
+            <option value="off">{{ _('teams.form.classification_off') }}</option>
+            <option value="optional" selected>{{ _('teams.form.classification_optional') }}</option>
+            <option value="required_before_manual_close">{{ _('teams.form.classification_required') }}</option>
+          </select>
+
           <div class="form-check-row">
             <label class="md-checkbox">
               <input id="team-escalation-enabled" type="checkbox" checked>

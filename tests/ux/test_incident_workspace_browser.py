@@ -31,14 +31,22 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
     monkeypatch.setattr("app.services.incidents.stakeholders.notify_stakeholders", lambda *a, **k: None)
     group = create_group()
     team = create_team(group)
+    team.classification_policy = "required_before_manual_close"
+    team.save()
     admin = create_user(group=group, is_admin=True)
     user = create_user(group=group)
     add_user_to_team(team, user, role="responder")
     reader = create_user(group=group, group_role="viewer")
     add_user_to_team(team, reader, role="viewer")
+    help_team = create_team(group, name="Database response")
+    helper = create_user(group=group, group_role="viewer", email=None)
+    add_user_to_team(help_team, helper, role="responder")
+    helper_token, _ = create_access_token(helper)
     service = create_service(team, name="Workspace service")
     incident = Incident.create(team=team, title="Workspace browser regression")
     alert_group = create_impact_alert_group(team=team, service=service)
+    declaration_group = create_impact_alert_group(team=team, service=service, summary="Capacity exhausted")
+    related_group = create_impact_alert_group(team=team, service=service, summary="Requests timing out")
     IncidentAlertGroupLink.create(incident=incident, alert_group=alert_group)
     IncidentEvent.create(
         incident=incident, user=admin, event_type="incident_reopened_by_alert_group",
@@ -46,6 +54,11 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
         data={"from": "resolved", "to": "investigating", "alert_group_id": alert_group.id},
     )
     token, _ = create_access_token(admin)
+    merge_source = Incident.create(team=team, title="Merge browser source")
+    merge_target = Incident.create(team=team, title="Merge browser target")
+    for item in (merge_source, merge_target):
+        primary = create_impact_alert_group(team=team, service=service, summary=item.title + " primary")
+        IncidentAlertGroupLink.create(incident=item, alert_group=primary, relation_type="primary")
     reader_token, _ = create_access_token(reader)
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -54,7 +67,10 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
     env = {**os.environ, "INCIDENT_WORKSPACE_FIXTURE": json.dumps({
         "baseUrl": f"http://127.0.0.1:{server.server_port}", "token": token,
         "readerToken": reader_token, "incidentId": incident.id, "userId": user.id,
+        "helpTeamId": help_team.id, "helperToken": helper_token,
         "serviceId": service.id, "groupId": alert_group.id, "actorName": admin.display_name or admin.username,
+        "declarationGroupId": declaration_group.id, "relatedGroupId": related_group.id,
+        "mergeSource": merge_source.id, "mergeTarget": merge_target.id,
     })}
     try:
         result = subprocess.run(

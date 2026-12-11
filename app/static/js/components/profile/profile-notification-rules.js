@@ -11,7 +11,15 @@
         loadNotificationRules();
     });
 
+    function toggleResponderEvent() {
+        const available = ["telegram", "mattermost", "max", "slack"].includes($("#notification-rule-method").val());
+        const box = $(".notification-rule-event-type[value=responder_requested]");
+        box.closest("label").toggle(available);
+        if (!available) box.prop("checked", false);
+    }
+
     function bindNotificationRuleEvents() {
+        $("#notification-rule-method").on("change", toggleResponderEvent);
         $("#open-notification-rule-modal").off("click").on("click", function () {
             resetNotificationRuleForm();
             openNotificationRuleModal();
@@ -32,7 +40,20 @@
             });
     }
 
-    function openNotificationRuleModal() {
+    function openNotificationRuleModal(priorities = []) {
+        const select = $("#notification-rule-priorities").empty();
+        // Preserve saved slugs even if loading the catalog fails or a priority was retired.
+        priorities.forEach(slug => select.append(new Option(slug.toUpperCase(), slug, true, true)));
+        const ruleId = $("#notification-rule-id").val();
+        apiGet("/api/alert-groups/priorities", function (items) {
+            if (ruleId !== $("#notification-rule-id").val()) return;
+            for (const item of items) {
+                if (!Array.from(select[0].options).some(option => option.value === item.slug)) {
+                    select.append(new Option(item.name || item.slug, item.slug));
+                }
+            }
+        });
+        toggleResponderEvent();
         if (typeof openAppModal === "function") {
             openAppModal("#notification-rule-modal");
             return;
@@ -97,7 +118,7 @@
         row.append($("<td>").text(rule.position || "-"));
         row.append($("<td>").text(formatMethod(rule.method)));
         row.append($("<td>").text(formatDelay(rule.delay_seconds)));
-        row.append($("<td>").text(formatSeverities(rule.severities)));
+        row.append($("<td>").text([formatSeverities(rule.severities), ...(rule.priorities || []).map(p => p.toUpperCase())].join(" · ")));
         row.append($("<td>").text(formatEventTypes(rule.event_types)));
         row.append(
             $("<td>").append(
@@ -174,7 +195,7 @@
         setCheckedValues(".notification-rule-severity", rule.severities || []);
         setCheckedValues(".notification-rule-event-type", rule.event_types || []);
 
-        openNotificationRuleModal();
+        openNotificationRuleModal(rule.priorities || []);
     }
 
     function saveNotificationRule() {
@@ -199,6 +220,7 @@
         return {
             method: $("#notification-rule-method").val(),
             delay_seconds: Number($("#notification-rule-delay").val() || 0),
+            priorities: $("#notification-rule-priorities").val() || [],
             severities: getCheckedValues(".notification-rule-severity"),
             event_types: getCheckedValues(".notification-rule-event-type"),
             enabled: $("#notification-rule-enabled").is(":checked")
@@ -309,6 +331,7 @@
 
         return values.map(function (value) {
             const labels = {
+                responder_requested: i18n.t("profile.events.responder_requested"),
                 notification: i18n.t("profile.events.notification"),
                 reminder: i18n.t("profile.events.reminder"),
                 escalation: i18n.t("profile.events.escalation"),

@@ -1,11 +1,28 @@
 from app.api.openapi.common import response, path_param, json_body, query_param
 
 
+ROLE_SLUG_SCHEMA = {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 64, "example": "primary"}
+ON_CALL_ROLE_SCHEMA = {
+    "type": "object",
+    "required": ["team_id", "slug", "name"],
+    "properties": {
+        "team_id": {"type": "integer", "minimum": 1},
+        "slug": ROLE_SLUG_SCHEMA,
+        "name": {"type": "string", "minLength": 1, "maxLength": 120},
+    },
+}
+
+
 ROTATION_SCHEMA = {
     "type": "object",
     "required": ["team_id", "name", "start_at"],
     "properties": {
         "team_id": {"type": "integer", "minimum": 1, "description": "Owner team id."},
+        "on_call_role": {**ROLE_SLUG_SCHEMA, "nullable": True, "description": (
+            "Team duty slug. Omitted or null selects primary on create or team change, "
+            "and preserves the current duty when editing within the same team."
+        )},
+        "on_call_role_name": {"type": "string", "readOnly": True},
         "name": {"type": "string", "example": "infra-primary"},
         "description": {"type": "string", "nullable": True},
         "start_at": {"type": "string", "format": "date-time", "example": "2026-04-27T09:00:00"},
@@ -278,6 +295,22 @@ def paths():
     """
 
     return {
+        "/api/on-call-roles": {
+            "get": {
+                "tags": ["rotations"], "summary": "List on-call roles for a team", "operationId": "listOnCallRoles",
+                "parameters": [query_param("team_id", "Owner team.", {"type": "integer", "minimum": 1}, required=True)],
+                "responses": {"200": response("Team duties.", {"type": "array", "items": ON_CALL_ROLE_SCHEMA}),
+                              "400": response("Invalid team id."), "403": response("Team read access required."),
+                              "404": response("Team not found.")},
+            },
+            "post": {
+                "tags": ["rotations"], "summary": "Create a team on-call role", "operationId": "createOnCallRole",
+                "requestBody": json_body("Team duty.", ON_CALL_ROLE_SCHEMA),
+                "responses": {"201": response("Created duty.", ON_CALL_ROLE_SCHEMA),
+                              "400": response("Invalid duty."), "403": response("Team write access required."),
+                              "404": response("Team not found."), "409": response("Slug already exists in this team.")},
+            },
+        },
         "/api/rotations": {
             "get": {
                 "tags": ["rotations"],

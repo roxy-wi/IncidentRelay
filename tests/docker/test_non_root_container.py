@@ -205,11 +205,15 @@ def test_root_bootstrap_preserves_secrets_and_runs_shell_as_unprivileged_user():
 
         env = os.environ.copy()
         env["INCIDENTRELAY_CONFIG_FILE"] = str(source)
+        # A stale override must never redirect key generation on an existing volume.
+        env.pop("INCIDENTRELAY_RUNTIME_CONFIG_FILE", None)
         env["INCIDENTRELAY_SERVICE"] = "shell"
         env["INCIDENTRELAY_RUN_MIGRATIONS"] = "0"
         env["HOME"] = str(home)
         initial_key = None
         for _ in range(2):
+            if initial_key is not None:
+                env["INCIDENTRELAY_RUNTIME_CONFIG_FILE"] = str(data / "other.conf")
             result = subprocess.run(
                 ["bash", str(entrypoint)],
                 input="id -u; id -g; printf 'HOME=%s\\n' \"$HOME\"; exit\n",

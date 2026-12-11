@@ -10,6 +10,7 @@ from app.modules.db import (
     escalation_policies_repo,
 )
 from app.modules.db.common import unique_field_conflict, integrity_conflict
+from app.services.incidents.coordinator import InvalidCoordinator, configured_role_id, configured_roles
 from app.services.audit import write_audit
 from app.services.incidents.priority_policies import service as priority_policy_service
 from app.services.notifications.policies import service as notification_policy_service
@@ -54,7 +55,9 @@ SERVICE_TIMELINE_CONFIGURATION_FIELDS = (
 
 
 def _service_timeline_snapshot(service):
-    return {field: getattr(service, field, None) for field in SERVICE_TIMELINE_CONFIGURATION_FIELDS}
+    snapshot = {field: getattr(service, field, None) for field in SERVICE_TIMELINE_CONFIGURATION_FIELDS}
+    snapshot["coordinator_role_id"] = configured_role_id(service)
+    return snapshot
 
 
 def _service_status_snapshot(service):
@@ -169,7 +172,7 @@ def _service_data_from_payload(payload):
         "tags": payload.tags,
         "metadata": payload.metadata,
         **payload.model_dump(
-            include={"change_correlation_enabled", "change_correlation_exclusions"},
+            include={"change_correlation_enabled", "change_correlation_exclusions", "coordinator_role_id"},
             exclude_unset=True,
         ),
         "enabled": payload.enabled,
@@ -194,24 +197,38 @@ def list_services():
         if error:
             return error
 
-        services = services_repo.list_services(team_id=team_id)
-    else:
-        services = services_repo.list_services(
-            team_ids=get_allowed_team_ids()
+    scope = {"team_id": team_id} if team_id else {"team_ids": get_allowed_team_ids()}
+    result = None
+    if "page" in request.args or "page_size" in request.args:
+        result = services_repo.paginate_services(
+            **scope,
+            page=request.args.get("page", 1, type=int),
+            page_size=request.args.get("page_size", 25, type=int),
+            search=request.args.get("search", "").strip(),
+            status=request.args.get("status", ""),
+            service_id=request.args.get("service_id", type=int),
+            criticality=request.args.get("criticality", ""),
+            readiness=request.args.get("readiness", ""),
         )
+        services = result["items"]
+    else:
+        services = services_repo.list_services(**scope)
 
     readiness_states = service_readiness.list_service_readiness_states(
         [service.id for service in services]
     )
 
-    return jsonify([
+    roles = configured_roles(services)
+    items = [
         serialize_service(
             service,
             current_user(),
             readiness_state=readiness_states.get(service.id),
+            coordinator_roles=roles,
         )
         for service in services
-    ])
+    ]
+    return jsonify({**result, "items": items} if result is not None else items)
 
 
 @services_bp.route("/<int:service_id>", methods=["GET"])
@@ -260,10 +277,13 @@ def create_service():
                 team_id=service.team_id,
                 data={
                     **payload.model_dump(),
+                    "coordinator_role_id": configured_role_id(service),
                     "change_correlation_enabled": service.change_correlation_enabled,
                     "change_correlation_exclusions": service.change_correlation_exclusions,
                 },
             )
+    except InvalidCoordinator as exc:
+        return make_error_response("validation_error", str(exc), 400)
     except IntegrityError as exc:
         error_text = str(exc).lower()
         if "slug" in error_text:
@@ -336,10 +356,13 @@ def update_service(service_id):
                 team_id=service.team_id,
                 data={
                     **payload.model_dump(),
+                    "coordinator_role_id": configured_role_id(service),
                     "change_correlation_enabled": service.change_correlation_enabled,
                     "change_correlation_exclusions": service.change_correlation_exclusions,
                 },
             )
+    except InvalidCoordinator as exc:
+        return make_error_response("validation_error", str(exc), 400)
     except IntegrityError as exc:
         error_text = str(exc).lower()
         if "slug" in error_text:

@@ -1,4 +1,7 @@
 {
+  "system_settings.title": "Systemeinstellungen",
+  "system_settings.personal_channels": "Bots für Direktnachrichten",
+  "system_settings.no_personal_channel": "Kein Kanal ausgewählt",
   "pages.system-settings.title": "Systemeinstellungen",
   "system_settings.change_title": "Change-Intelligence-Einstellungen",
   "system_settings.change_intake_enabled": "Change Events annehmen",

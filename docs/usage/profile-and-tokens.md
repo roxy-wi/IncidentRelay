@@ -13,6 +13,32 @@ Profile
 
 The profile page contains user identity, contact fields, active group context and personal API tokens.
 
+## Interface themes
+
+Choose a style in **Profile → Interface → Appearance** and save your profile. The color mode (light, dark or system) is a separate preference.
+
+Set **Default group appearance** when creating or editing a group. Members who choose **Use active group’s theme** follow that setting when they switch groups. With no active group or available group style, IncidentRelay uses Classic. Choosing a specific style in the profile applies it across groups. Console provides compact tables and green navigation accents in both color modes.
+
+### Install a theme
+
+Create `app/static/themes/north-sea/theme.css` on the server. The directory name is the theme's permanent profile ID. Use up to 32 lowercase ASCII letters, digits or hyphens, starting with a letter. The built-in `classic/theme.css` lists the shared CSS variables. Every theme inherits those defaults, so your file can be as small as:
+
+```css
+:root {
+    --md-primary: #226450;
+    --md-primary-hover: #194e3e;
+}
+
+:root[data-color-scheme="dark"] {
+    --md-primary: #82d4ae;
+    --md-primary-hover: #a3e4c5;
+}
+```
+
+Reload the profile. **North sea** now appears in the selector. For a custom display name, add an optional `names.json` beside the CSS, for example `{"en": "North Sea", "ru": "Северное море"}`. The profile uses the current language, then English, then the directory name.
+
+For layout changes, copy the `journal` directory under a new name. It includes table spacing, navigation and expandable alert titles (`--ir-alert-title-layout: expandable`). Only the selected theme is loaded over Classic. Use relative paths for accompanying assets. Deploy the same directory to each web instance and its static file server. For containers, include it in the image or mount the individual theme directory. Changes take effect on the next page load. Removing a selected theme restores Classic for the affected users.
+
 ## User color
 
 Each account has a stable automatic color based on its ID. In **Profile → User color**, choose a different color and save. The color is shared across avatars, comments, incident participants and stakeholders, and on-call shifts. Text uses a contrasting black or white color. Manual color choices may match another user.
@@ -168,3 +194,13 @@ before trying again.
 API-token scope enforcement is fail closed. A protected `/api/...` endpoint
 must be mapped to a scope before an API token can access it. This prevents new
 API endpoints from silently becoming available to existing tokens.
+
+## Personal messages and on-call shifts
+
+In System settings, an administrator selects an existing bot channel per messenger. The legacy `[mattermost]` bot settings are deprecated and used until a channel is selected. Reselect the channel after changing the bot or server address. Its token stays in the channel settings.
+
+Enter your messenger user ID in your profile. Create a Telegram, Mattermost, Slack or MAX rule and select priorities, events and a delay. Select the responder request event for incident help requests. Private messages use your profile timezone. Shared messages use the installation timezone. After upgrading, move the Telegram priorities you need into profile rules. Start the bot first in Telegram and MAX. Slack bots need `im:write` and `chat:write`.
+
+Under On-call, choose any combination of Telegram, Mattermost, Slack and MAX for shift starts. The same messengers receive advance reminders when you set a lead time. Add the corresponding user IDs to your profile. Reminders default to off. Shift-end email is independently configurable.
+
+The 2.6 migration transfers each user's existing Mattermost choice into `shift_messengers`. New users start with an empty selection. Clients that used `notify_oncall_shift_start_mattermost` should read and update `shift_messengers` through `/api/profile`.

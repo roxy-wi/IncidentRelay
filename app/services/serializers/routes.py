@@ -100,6 +100,7 @@ def serialize_route(route, current_user=None):
         "service_name": route.service.name if getattr(route, "service_id", None) else None,
         "service_slug": route.service.slug if getattr(route, "service_id", None) else None,
         "active_maintenance": serialize_active_maintenance_for_scope(
+            user=current_user,
             group_id=route.team.group_id if route.team_id and route.team else None,
             team_id=route.team_id,
             service_id=route.service_id,

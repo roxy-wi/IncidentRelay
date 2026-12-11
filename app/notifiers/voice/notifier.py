@@ -1,4 +1,4 @@
-from app import Config
+from app.settings import Config
 from app.modules.common import SafeFormatDict
 from app.notifiers.base import BaseNotifier
 from app.notifiers.plugins import logger

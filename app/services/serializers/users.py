@@ -59,20 +59,21 @@ def serialize_user(user, groups=None):
         "locale": getattr(user, "locale", None),
         "theme": getattr(user, "theme", "system") or "system",
         "telegram_user_id": user.telegram_user_id,
+        "max_user_verified": bool(getattr(user, "max_user_verified", False)),
         "slack_user_id": user.slack_user_id,
         "mattermost_user_id": user.mattermost_user_id,
+        "max_user_id": getattr(user, "max_user_id", None),
         "active": user.active,
         "is_admin": user.is_admin,
         "active_group_id": user.active_group.id if user.active_group else None,
         "active_group_slug": user.active_group.slug if user.active_group else None,
+        "shift_messengers": getattr(user, "shift_messengers", None) or [],
+        "shift_reminder_minutes": getattr(user, "shift_reminder_minutes", 0) or 0,
         "notify_oncall_shift_start_email": bool(
             getattr(user, "notify_oncall_shift_start_email", True)
         ),
         "notify_oncall_shift_end_email": bool(
             getattr(user, "notify_oncall_shift_end_email", True)
-        ),
-        "notify_oncall_shift_start_mattermost": bool(
-            getattr(user, "notify_oncall_shift_start_mattermost", True)
         ),
     }
 
@@ -97,6 +98,7 @@ def serialize_user_short(user):
         "color": user_color(user),
         "email": user.email,
         "telegram_user_id": user.telegram_user_id,
+        "max_user_id": user.max_user_id,
         "slack_user_id": user.slack_user_id,
         "mattermost_user_id": user.mattermost_user_id,
     }

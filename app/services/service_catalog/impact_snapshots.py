@@ -1,13 +1,19 @@
+import hashlib
+import json
 from collections import Counter, defaultdict
-from datetime import timedelta
-from types import SimpleNamespace
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 
-from app.db import database_proxy
+from peewee import fn
+
 from app.modules.db.models import (
     Service,
+    ServiceImpactCaptureHead,
+    ServiceImpactObservation,
     ServiceImpactSnapshot,
     ServiceImpactSnapshotItem,
 )
+from app.modules.db.transactions import lock_row, write_transaction
 from app.services.serializers.services import serialize_utc_datetime
 from app.services.service_catalog.impact import build_service_impact_v2
 from app.modules.common import utc_now
@@ -24,71 +30,101 @@ STATUS_RANK = {
 }
 
 
+@dataclass(frozen=True)
 class SnapshotImpactQuery:
     """Query object used by scheduler-created impact snapshots."""
 
-    team_id = None
-    service_id = None
-    include_disabled = True
-    include_operational = True
-    include_explanation = True
-    include_root_causes = True
-    include_blast_radius = True
-    include_paths = True
-    max_depth = 5
-    limit = 100000
-    sort = "effective_status"
-    order = "desc"
+    team_id: int | None = None
+    service_id: int | None = None
+    include_disabled: bool = True
+    include_operational: bool = True
+    include_explanation: bool = True
+    include_root_causes: bool = True
+    include_blast_radius: bool = True
+    include_paths: bool = True
+    max_depth: int = 5
+    limit: int = 100000
+    sort: str = "effective_status"
+    order: str = "desc"
+
+
+def _digest(value):
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode()).hexdigest()
 
 
 def capture_service_impact_snapshot(query=None, *, team_ids=None, source="manual"):
-    """Persist a point-in-time Service Impact v2 snapshot and its service rows."""
+    """Capture a transition or confirm the current state in the same visibility scope."""
     query = _normalize_snapshot_query(query)
-    payload = build_service_impact_v2(query, team_ids=team_ids)
-    items = list(payload.get("items") or [])
-    captured_at = utc_now()
+    team_ids = None if team_ids is None else sorted(set(team_ids))
+    key = _digest([source, team_ids, asdict(query)])
+    while True:
+        # Calculate outside the write transaction. If a concurrent capture advanced
+        # this stream, read the live state again rather than publishing an older result.
+        prior = ServiceImpactCaptureHead.get_or_none(scope_key=key)
+        payload = build_service_impact_v2(query, team_ids=team_ids)
+        items = sorted(payload["items"], key=lambda item: item["service_id"])
+        services = _load_services(item["service_id"] for item in items)
+        groups = [(service.id, service.group_id) for service in sorted(services.values(), key=lambda s: s.id)]
+        digest = _digest([{**payload, "items": items}, groups])
+        with write_transaction():
+            if prior is None:
+                ServiceImpactCaptureHead.insert(scope_key=key).on_conflict_ignore().execute()
+            head = lock_row(ServiceImpactCaptureHead.select().where(ServiceImpactCaptureHead.scope_key == key))
+            if head is None or (prior is None and head.snapshot_id is not None):
+                continue
+            if prior and (head.snapshot_id, head.digest) != (prior.snapshot_id, prior.digest):
+                continue
+            now = utc_now()
+            created = head.snapshot_id is None or head.digest != digest
+            if created:
+                snapshot = _store_snapshot(query, team_ids, source, payload, items, services, now)
+                ServiceImpactCaptureHead.update(snapshot=snapshot, digest=digest).where(
+                    ServiceImpactCaptureHead.scope_key == key
+                ).execute()
+            else:
+                snapshot = head.snapshot
+            ServiceImpactObservation.insert(snapshot=snapshot, observed_at=now).on_conflict_ignore().execute()
+            result = serialize_service_impact_snapshot(snapshot, include_items=True)
+            return {**result, "created": created}
+
+
+def _store_snapshot(query, team_ids, source, payload, items, services, captured_at):
     summary = _build_snapshot_summary(items, payload.get("summary") or {})
     scope = _snapshot_scope(query, team_ids=team_ids)
-
-    service_ids = [item.get("service_id") for item in items if item.get("service_id")]
-    services = _load_services(service_ids)
-
-    with database_proxy.atomic():
-        snapshot = ServiceImpactSnapshot.create(
-            group_id=_single_group_id(services),
-            team_id=getattr(query, "team_id", None),
-            service_id=getattr(query, "service_id", None),
-            source=source,
-            scope=scope,
-            captured_at=captured_at,
-            max_depth=int(getattr(query, "max_depth", 5) or 5),
-            include_disabled=bool(getattr(query, "include_disabled", False)),
-            include_operational=bool(getattr(query, "include_operational", True)),
-            services_count=summary["services"],
-            affected_services=summary["affected_services"],
-            critical_services=summary["critical_services"],
-            major_outage_services=summary["major_outage_services"],
-            partial_outage_services=summary["partial_outage_services"],
-            degraded_services=summary["degraded_services"],
-            maintenance_services=summary["maintenance_services"],
-            unknown_services=summary["unknown_services"],
-            alert_group_impacted_services=summary["alert_group_impacted_services"],
-            dependency_impacted_services=summary["dependency_impacted_services"],
-            own_status_impacted_services=summary["own_status_impacted_services"],
-            open_alert_groups_total=summary["open_alert_groups_total"],
-            critical_open_alert_groups_total=summary["critical_open_alert_groups_total"],
-            upstream_issues_total=summary["upstream_issues_total"],
-            cycle_detected_count=summary["cycle_detected_count"],
-            depth_limited_count=summary["depth_limited_count"],
-            summary=summary,
-            filters=payload.get("filters") or {},
-            payload=payload,
-        )
-
-        for item in items:
-            _create_snapshot_item(snapshot, item, services, captured_at)
-
-    return serialize_service_impact_snapshot(snapshot, include_items=True)
+    snapshot = ServiceImpactSnapshot.create(
+        group_id=_single_group_id(services),
+        team_id=getattr(query, "team_id", None),
+        service_id=getattr(query, "service_id", None),
+        source=source,
+        scope=scope,
+        captured_at=captured_at,
+        max_depth=int(getattr(query, "max_depth", 5) or 5),
+        include_disabled=bool(getattr(query, "include_disabled", False)),
+        include_operational=bool(getattr(query, "include_operational", True)),
+        services_count=summary["services"],
+        affected_services=summary["affected_services"],
+        critical_services=summary["critical_services"],
+        major_outage_services=summary["major_outage_services"],
+        partial_outage_services=summary["partial_outage_services"],
+        degraded_services=summary["degraded_services"],
+        maintenance_services=summary["maintenance_services"],
+        unknown_services=summary["unknown_services"],
+        alert_group_impacted_services=summary["alert_group_impacted_services"],
+        dependency_impacted_services=summary["dependency_impacted_services"],
+        own_status_impacted_services=summary["own_status_impacted_services"],
+        open_alert_groups_total=summary["open_alert_groups_total"],
+        critical_open_alert_groups_total=summary["critical_open_alert_groups_total"],
+        upstream_issues_total=summary["upstream_issues_total"],
+        cycle_detected_count=summary["cycle_detected_count"],
+        depth_limited_count=summary["depth_limited_count"],
+        summary=summary,
+        filters=payload.get("filters") or {},
+        payload={key: value for key, value in payload.items() if key not in {"items", "summary", "filters"}},
+    )
+    for item in items:
+        _create_snapshot_item(snapshot, item, services, captured_at)
+    return snapshot
 
 
 def capture_scheduled_service_impact_snapshot(*, retention_days=None):
@@ -106,7 +142,7 @@ def capture_scheduled_service_impact_snapshot(*, retention_days=None):
 
     return {
         "snapshot": snapshot,
-        "items": len(snapshot.get("items") or []),
+        "items": snapshot["services_count"] if snapshot["created"] else 0,
         "deleted_old_snapshots": deleted,
     }
 
@@ -145,17 +181,46 @@ def build_service_impact_history(query, *, team_ids=None):
     days = int(getattr(query, "days", 30) or 30)
     limit = int(getattr(query, "limit", 25) or 25)
     bucket = getattr(query, "bucket", "day") or "day"
-    since = utc_now() - timedelta(days=days)
     until = utc_now()
+    since = until - timedelta(days=days)
 
-    snapshots = list(_snapshot_query(
+    query_snapshots = _snapshot_query(
         since=since,
         team_ids=team_ids,
         requested_team_id=getattr(query, "team_id", None),
         requested_service_id=getattr(query, "service_id", None),
-    ).order_by(ServiceImpactSnapshot.captured_at.asc()))
+    ).where(ServiceImpactSnapshot.captured_at <= until)
+    observations = ServiceImpactObservation.select(ServiceImpactObservation.id).where(
+        ServiceImpactObservation.snapshot == ServiceImpactSnapshot.id
+    )
+    snapshots = {
+        row.id: row for row in query_snapshots.select_extend(fn.EXISTS(observations).alias("has_observations"))
+    }
+    ranges = {}
+    buckets = defaultdict(Counter)
 
-    snapshot_ids = [snapshot.id for snapshot in snapshots]
+    def observe(snapshot_id, at):
+        if snapshot_id not in snapshots:
+            return
+        span = ranges.setdefault(snapshot_id, _SampleRange(0, at, at))
+        span.count += 1
+        span.first = min(span.first, at)
+        span.last = max(span.last, at)
+        buckets[_bucket(at, bucket)][snapshot_id] += 1
+
+    for snapshot in snapshots.values():
+        # Older releases stored sampling times only on the snapshot itself.
+        if not snapshot.has_observations and snapshot.captured_at >= since:
+            observe(snapshot.id, snapshot.captured_at)
+    snapshot_ids = query_snapshots.select(ServiceImpactSnapshot.id)
+    repeats = ServiceImpactObservation.select(
+        ServiceImpactObservation.snapshot, ServiceImpactObservation.observed_at,
+    ).where(
+        ServiceImpactObservation.snapshot.in_(snapshot_ids),
+        ServiceImpactObservation.observed_at.between(since, until),
+    )
+    for snapshot_id, at in repeats.tuples().iterator():
+        observe(snapshot_id, at)
     items = _load_snapshot_items(
         snapshot_ids,
         team_ids=team_ids,
@@ -163,7 +228,9 @@ def build_service_impact_history(query, *, team_ids=None):
         requested_service_id=getattr(query, "service_id", None),
     )
 
-    latest_snapshot = snapshots[-1] if snapshots else None
+    latest_snapshot = snapshots[max(ranges, key=lambda sid: (ranges[sid].last, sid))] if ranges else None
+    items = [item for item in items if item.snapshot_id in ranges]
+    series = _sample_series(snapshots, items, buckets)
 
     return {
         "version": 1,
@@ -173,13 +240,9 @@ def build_service_impact_history(query, *, team_ids=None):
             "until": serialize_utc_datetime(until),
             "bucket": bucket,
         },
-        "summary": _history_summary(snapshots, items),
-        "series": {
-            "impact_by_bucket": _impact_series(snapshots, bucket=bucket),
-            "status_by_bucket": _status_series(items, bucket=bucket),
-            "reason_by_bucket": _reason_series(items, bucket=bucket),
-        },
-        "top_services": _top_historically_affected_services(items, limit=limit),
+        "summary": _history_summary(snapshots, items, ranges, latest_snapshot),
+        "series": series,
+        "top_services": _top_historically_affected_services(items, ranges, limit=limit),
         "latest_snapshot": serialize_service_impact_snapshot(latest_snapshot) if latest_snapshot else None,
         "filters": {
             "team_id": getattr(query, "team_id", None),
@@ -192,25 +255,37 @@ def build_service_impact_history(query, *, team_ids=None):
 
 
 def cleanup_service_impact_snapshots(*, retention_days):
-    cutoff = utc_now() - timedelta(days=int(retention_days))
-    old_ids = [
-        snapshot.id
-        for snapshot in ServiceImpactSnapshot
-        .select(ServiceImpactSnapshot.id)
-        .where(ServiceImpactSnapshot.captured_at < cutoff)
-    ]
-
-    if not old_ids:
+    """Expire bounded batches; keep a state as long as it has a recent observation."""
+    if int(retention_days) <= 0:
         return 0
+    cutoff = utc_now() - timedelta(days=int(retention_days))
+    recent = ServiceImpactObservation.select(ServiceImpactObservation.id).where(
+        ServiceImpactObservation.snapshot == ServiceImpactSnapshot.id,
+        ServiceImpactObservation.observed_at >= cutoff,
+    )
+    expired = (ServiceImpactSnapshot.captured_at < cutoff) & ~fn.EXISTS(recent)
+    deleted = 0
+    while True:
+        with write_transaction():
+            ids = [row.id for row in ServiceImpactSnapshot.select(ServiceImpactSnapshot.id)
+                   .where(expired).order_by(ServiceImpactSnapshot.id).limit(32)]
+            if not ids:
+                break
+            heads = ServiceImpactCaptureHead.select().where(ServiceImpactCaptureHead.snapshot.in_(ids))
+            for head in heads.order_by(ServiceImpactCaptureHead.scope_key):
+                lock_row(ServiceImpactCaptureHead.select().where(ServiceImpactCaptureHead.scope_key == head.scope_key))
+            # Recheck after locking so a concurrent confirmation survives cleanup.
+            deleted += ServiceImpactSnapshot.delete().where(ServiceImpactSnapshot.id.in_(ids), expired).execute()
 
-    with database_proxy.atomic():
-        ServiceImpactSnapshotItem.delete().where(
-            ServiceImpactSnapshotItem.snapshot.in_(old_ids)
-        ).execute()
-        deleted = ServiceImpactSnapshot.delete().where(
-            ServiceImpactSnapshot.id.in_(old_ids)
-        ).execute()
-
+    while True:
+        with write_transaction():
+            old = ServiceImpactObservation.select(ServiceImpactObservation.id).where(
+                ServiceImpactObservation.observed_at < cutoff
+            ).limit(500)
+            ids = [row.id for row in old]
+            if not ids:
+                break
+            ServiceImpactObservation.delete().where(ServiceImpactObservation.id.in_(ids)).execute()
     return deleted
 
 
@@ -290,18 +365,65 @@ def serialize_service_impact_snapshot_item(item):
         "root_causes": item.root_causes or [],
         "explanation": item.explanation,
         "blast_radius": item.blast_radius,
-        "payload": item.payload or {},
+        "payload": _original_item(item),
     }
+
+
+_ITEM_COLUMNS = (
+    "service_slug", "service_name", "team_slug", "team_name", "criticality", "tier",
+    "own_status", "alert_impact_status", "dependency_impact_status", "effective_status",
+    "primary_reason", "open_alert_groups", "critical_open_alert_groups", "upstream_issues_count",
+    "cycle_detected", "depth_limited", "root_causes", "explanation", "blast_radius",
+)
+
+
+def _same_json(left, right):
+    """Compare JSON values without treating true, 1 and 1.0 as interchangeable."""
+    if left is right:
+        return True
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(_same_json(left[k], right[k]) for k in left)
+    if isinstance(left, list):
+        return len(left) == len(right) and all(_same_json(a, b) for a, b in zip(left, right, strict=True))
+    return left == right
+
+
+def _pack_item(row, original):
+    """Keep only values not already stored in immutable snapshot columns.
+
+    The historical team and service IDs stay in the payload because the FK
+    columns may be set to NULL later. Preserve missing keys and legacy overrides.
+    """
+    columns = [key for key in _ITEM_COLUMNS if key in original and _same_json(original[key], getattr(row, key))]
+    return {"_impact_columns": columns, "extra": {k: v for k, v in original.items() if k not in columns}}
+
+
+def _is_packed_item(stored):
+    return (
+        isinstance(stored, dict) and stored.keys() == {"_impact_columns", "extra"}
+        and isinstance(stored["extra"], dict) and isinstance(stored["_impact_columns"], list)
+        and all(key in _ITEM_COLUMNS for key in stored["_impact_columns"])
+    )
+
+
+def _original_item(row):
+    stored = row.payload or {}
+    if not _is_packed_item(stored):
+        return stored
+    return {**{key: getattr(row, key) for key in stored["_impact_columns"]}, **stored["extra"]}
 
 
 def _normalize_snapshot_query(query):
     if query is None:
         return SnapshotImpactQuery()
-
+    if isinstance(query, SnapshotImpactQuery):
+        return query
+    defaults = asdict(SnapshotImpactQuery(include_disabled=False, limit=100))
     if isinstance(query, dict):
-        return SimpleNamespace(**query)
-
-    return query
+        return SnapshotImpactQuery(**{name: query.get(name, value) for name, value in defaults.items()})
+    return SnapshotImpactQuery(**{name: getattr(query, name, value) for name, value in defaults.items()})
 
 
 def _snapshot_scope(query, *, team_ids=None):
@@ -317,10 +439,13 @@ def _snapshot_scope(query, *, team_ids=None):
 def _load_services(service_ids):
     service_ids = [service_id for service_id in service_ids if service_id]
 
-    if not service_ids:
-        return {}
-
-    return {service.id: service for service in Service.select().where(Service.id.in_(service_ids))}
+    services = {}
+    for start in range(0, len(service_ids), 500):
+        query = Service.select(Service.id, Service.group, Service.team).where(
+            Service.id.in_(service_ids[start:start + 500])
+        )
+        services.update((service.id, service) for service in query)
+    return services
 
 
 def _single_group_id(services):
@@ -333,7 +458,7 @@ def _create_snapshot_item(snapshot, item, services, captured_at):
     service = services.get(service_id)
     blast_radius = item.get("blast_radius") or {}
 
-    ServiceImpactSnapshotItem.create(
+    row = ServiceImpactSnapshotItem(
         snapshot=snapshot,
         group_id=service.group_id if service else None,
         team_id=item.get("team_id") or (service.team_id if service else None),
@@ -362,8 +487,9 @@ def _create_snapshot_item(snapshot, item, services, captured_at):
         root_causes=item.get("root_causes") or [],
         explanation=item.get("explanation"),
         blast_radius=blast_radius,
-        payload=item,
     )
+    row.payload = _pack_item(row, item)
+    row.save(force_insert=True)
 
 
 def _build_snapshot_summary(items, impact_summary):
@@ -394,7 +520,14 @@ def _build_snapshot_summary(items, impact_summary):
 
 
 def _snapshot_query(*, since, team_ids=None, requested_team_id=None, requested_service_id=None):
-    query = ServiceImpactSnapshot.select().where(ServiceImpactSnapshot.captured_at >= since)
+    recent = ServiceImpactObservation.select(ServiceImpactObservation.snapshot).where(
+        ServiceImpactObservation.observed_at >= since
+    )
+    # Legacy headers can contain the entire graph, which list/history never return.
+    fields = [f for f in ServiceImpactSnapshot._meta.sorted_fields if f.name != "payload"]
+    query = ServiceImpactSnapshot.select(*fields).where(
+        (ServiceImpactSnapshot.captured_at >= since) | ServiceImpactSnapshot.id.in_(recent)
+    )
 
     if requested_service_id:
         matching_snapshot_ids = ServiceImpactSnapshotItem.select(ServiceImpactSnapshotItem.snapshot_id).where(
@@ -419,10 +552,12 @@ def _snapshot_query(*, since, team_ids=None, requested_team_id=None, requested_s
 
 
 def _load_snapshot_items(snapshot_ids, *, team_ids=None, requested_team_id=None, requested_service_id=None):
-    if not snapshot_ids:
-        return []
-
-    query = ServiceImpactSnapshotItem.select().where(ServiceImpactSnapshotItem.snapshot.in_(snapshot_ids))
+    model = ServiceImpactSnapshotItem
+    query = model.select(
+        model.snapshot, model.team, model.service, model.service_slug, model.service_name,
+        model.team_slug, model.team_name, model.effective_status, model.primary_reason,
+        model.open_alert_groups, model.critical_open_alert_groups, model.upstream_issues_count, model.blast_radius_total,
+    ).where(model.snapshot.in_(snapshot_ids))
 
     if requested_service_id:
         query = query.where(ServiceImpactSnapshotItem.service == requested_service_id)
@@ -437,95 +572,71 @@ def _load_snapshot_items(snapshot_ids, *, team_ids=None, requested_team_id=None,
     return list(query.order_by(ServiceImpactSnapshotItem.captured_at.asc()))
 
 
-def _history_summary(snapshots, items):
-    latest = snapshots[-1] if snapshots else None
-    affected_samples = sum(1 for item in items if _is_affected(item.effective_status))
-    service_ids = {item.service_id for item in items if item.service_id}
+@dataclass
+class _SampleRange:
+    count: int
+    first: datetime
+    last: datetime
 
+
+def _history_summary(snapshots, items, ranges, latest):
+    total = sum(span.count for span in ranges.values())
+    service_samples = sum(ranges[item.snapshot_id].count for item in items)
+    affected = sum(ranges[item.snapshot_id].count for item in items if _is_affected(item.effective_status))
+    states = [snapshots[sid] for sid in ranges]
     return {
-        "snapshots": len(snapshots),
-        "services_observed": len(service_ids),
-        "affected_service_samples": affected_samples,
-        "affected_sample_ratio": round(affected_samples / len(items), 4) if items else 0,
-        "latest_snapshot_at": serialize_utc_datetime(latest.captured_at) if latest else None,
+        "snapshots": total,
+        "services_observed": len({item.service_id for item in items if item.service_id}),
+        "affected_service_samples": affected,
+        "affected_sample_ratio": round(affected / service_samples, 4) if service_samples else 0,
+        "latest_snapshot_at": serialize_utc_datetime(ranges[latest.id].last) if latest else None,
         "latest_services": latest.services_count if latest else 0,
         "latest_affected_services": latest.affected_services if latest else 0,
         "latest_critical_services": latest.critical_services if latest else 0,
-        "max_affected_services": max((snapshot.affected_services for snapshot in snapshots), default=0),
-        "max_critical_services": max((snapshot.critical_services for snapshot in snapshots), default=0),
-        "avg_affected_services": round(_avg(snapshot.affected_services for snapshot in snapshots), 2),
-        "latest_by_effective_status": latest.summary.get("by_effective_status", {}) if latest and latest.summary else {},
-        "latest_by_primary_reason": latest.summary.get("by_primary_reason", {}) if latest and latest.summary else {},
+        "max_affected_services": max((row.affected_services for row in states), default=0),
+        "max_critical_services": max((row.critical_services for row in states), default=0),
+        "avg_affected_services": round(sum(row.affected_services * ranges[row.id].count for row in states) / total, 2) if total else 0,
+        "latest_by_effective_status": (latest.summary or {}).get("by_effective_status", {}) if latest else {},
+        "latest_by_primary_reason": (latest.summary or {}).get("by_primary_reason", {}) if latest else {},
     }
 
 
-def _impact_series(snapshots, *, bucket):
-    grouped = defaultdict(list)
-
-    for snapshot in snapshots:
-        grouped[_bucket(snapshot.captured_at, bucket)].append(snapshot)
-
-    result = []
-
-    for bucket_key in sorted(grouped):
-        rows = grouped[bucket_key]
-        result.append({
-            "bucket": bucket_key,
-            "snapshots": len(rows),
-            "services_avg": round(_avg(row.services_count for row in rows), 2),
-            "affected_avg": round(_avg(row.affected_services for row in rows), 2),
-            "affected_max": max(row.affected_services for row in rows),
-            "critical_max": max(row.critical_services for row in rows),
-            "alert_group_avg": round(_avg(row.alert_group_impacted_services for row in rows), 2),
-            "dependency_avg": round(_avg(row.dependency_impacted_services for row in rows), 2),
-            "own_status_avg": round(_avg(row.own_status_impacted_services for row in rows), 2),
-            "open_alert_groups_max": max(row.open_alert_groups_total for row in rows),
-        })
-
-    return result
-
-
-def _status_series(items, *, bucket):
-    grouped = defaultdict(Counter)
-
+def _sample_series(snapshots, items, buckets):
+    """Weight each state by actual observations, including across day/hour boundaries."""
+    statuses = defaultdict(Counter)
+    reasons = defaultdict(Counter)
     for item in items:
-        grouped[_bucket(item.captured_at, bucket)][item.effective_status or "unknown"] += 1
+        statuses[item.snapshot_id][item.effective_status or "unknown"] += 1
+        reasons[item.snapshot_id][item.primary_reason or "unknown"] += 1
 
-    return [
-        {
-            "bucket": bucket_key,
-            "operational": counter.get("operational", 0),
-            "degraded": counter.get("degraded", 0),
-            "partial_outage": counter.get("partial_outage", 0),
-            "major_outage": counter.get("major_outage", 0),
-            "maintenance": counter.get("maintenance", 0),
-            "unknown": counter.get("unknown", 0),
-            "disabled": counter.get("disabled", 0),
-        }
-        for bucket_key, counter in sorted(grouped.items())
-    ]
-
-
-def _reason_series(items, *, bucket):
-    grouped = defaultdict(Counter)
-
-    for item in items:
-        grouped[_bucket(item.captured_at, bucket)][item.primary_reason or "unknown"] += 1
-
-    return [
-        {
-            "bucket": bucket_key,
-            "alert_group": counter.get("alert_group", 0),
-            "upstream_dependency": counter.get("upstream_dependency", 0),
-            "own_status": counter.get("own_status", 0),
-            "maintenance": counter.get("maintenance", 0),
-            "unknown": counter.get("unknown", 0),
-        }
-        for bucket_key, counter in sorted(grouped.items())
-    ]
+    impact_series, status_series, reason_series = [], [], []
+    for when, counts in sorted(buckets.items()):
+        total = sum(counts.values())
+        impact = {"bucket": when, "snapshots": total}
+        for key, field in (
+            ("services_avg", "services_count"), ("affected_avg", "affected_services"),
+            ("alert_group_avg", "alert_group_impacted_services"),
+            ("dependency_avg", "dependency_impacted_services"), ("own_status_avg", "own_status_impacted_services"),
+        ):
+            impact[key] = round(sum(getattr(snapshots[sid], field) * n for sid, n in counts.items()) / total, 2)
+        for key, field in (("affected_max", "affected_services"), ("critical_max", "critical_services"),
+                           ("open_alert_groups_max", "open_alert_groups_total")):
+            impact[key] = max(getattr(snapshots[sid], field) for sid in counts)
+        impact_series.append(impact)
+        for source, keys, result in (
+            (statuses, STATUS_RANK, status_series),
+            (reasons, ("alert_group", "upstream_dependency", "own_status", "maintenance", "unknown"), reason_series),
+        ):
+            # Empty or entirely inaccessible snapshots have no service samples.
+            visible = [(sid, n) for sid, n in counts.items() if sid in source]
+            if visible:
+                result.append({"bucket": when, **{
+                    key: sum(source[sid][key] * n for sid, n in visible) for key in keys
+                }})
+    return {"impact_by_bucket": impact_series, "status_by_bucket": status_series, "reason_by_bucket": reason_series}
 
 
-def _top_historically_affected_services(items, *, limit):
+def _top_historically_affected_services(items, ranges, *, limit):
     grouped = defaultdict(list)
 
     for item in items:
@@ -535,11 +646,15 @@ def _top_historically_affected_services(items, *, limit):
     rows = []
 
     for service_id, service_items in grouped.items():
-        service_items.sort(key=lambda item: item.captured_at)
+        service_items.sort(key=lambda item: ranges[item.snapshot_id].last)
         affected_items = [item for item in service_items if _is_affected(item.effective_status)]
         last = service_items[-1]
         worst = max(service_items, key=lambda item: _status_rank(item.effective_status))
-        reason_counts = Counter(item.primary_reason or "unknown" for item in affected_items)
+        reason_counts = Counter()
+        for item in affected_items:
+            reason_counts[item.primary_reason or "unknown"] += ranges[item.snapshot_id].count
+        samples = sum(ranges[item.snapshot_id].count for item in service_items)
+        affected = sum(reason_counts.values())
 
         rows.append({
             "service_id": service_id,
@@ -548,12 +663,12 @@ def _top_historically_affected_services(items, *, limit):
             "team_id": last.team_id,
             "team_slug": last.team_slug,
             "team_name": last.team_name,
-            "samples": len(service_items),
-            "affected_samples": len(affected_items),
-            "affected_percent": round((len(affected_items) / len(service_items)) * 100, 2) if service_items else 0,
-            "first_affected_at": serialize_utc_datetime(affected_items[0].captured_at) if affected_items else None,
-            "last_affected_at": serialize_utc_datetime(affected_items[-1].captured_at) if affected_items else None,
-            "last_seen_at": serialize_utc_datetime(last.captured_at),
+            "samples": samples,
+            "affected_samples": affected,
+            "affected_percent": round(affected / samples * 100, 2),
+            "first_affected_at": serialize_utc_datetime(min(ranges[i.snapshot_id].first for i in affected_items)) if affected_items else None,
+            "last_affected_at": serialize_utc_datetime(ranges[affected_items[-1].snapshot_id].last) if affected_items else None,
+            "last_seen_at": serialize_utc_datetime(ranges[last.snapshot_id].last),
             "last_effective_status": last.effective_status,
             "last_primary_reason": last.primary_reason,
             "worst_effective_status": worst.effective_status,
@@ -581,13 +696,6 @@ def _bucket(value, bucket):
     if bucket == "hour":
         return value.strftime("%Y-%m-%dT%H:00:00Z")
     return value.strftime("%Y-%m-%d")
-
-
-def _avg(values):
-    values = list(values)
-    if not values:
-        return 0
-    return sum(values) / len(values)
 
 
 def _is_affected(status):

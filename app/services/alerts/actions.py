@@ -6,6 +6,7 @@ from app.services.authorization import (
     refresh_authority, require_intake_route, require_intake_target,
 )
 from app.services.alerts.correlation import refresh_alert_group_correlations_safely
+from app.services.alerts.review_policy import require_classification_for_resolution
 from app.services.alerts.shelving import clear_shelve_on_resolve
 from app.services.notifications.delivery import update_alert_messages
 from app.services.notifications.rules import cancel_pending_group_deliveries
@@ -61,6 +62,7 @@ def _lock_group_for_lifecycle(group_id):
 
 def acknowledge_alert(
     alert_id, user_id=None, *, source="system", api_token_id=None, intake_route=None,
+    message_updater=None,
 ):
     """Acknowledge an alert group."""
     with incident_core_repo.write_transaction():
@@ -103,7 +105,7 @@ def acknowledge_alert(
 
     refresh_business_impacts_safely_for_group(group, reason="manual_acknowledge")
 
-    update_alert_messages(group, event_type="acknowledged")
+    (message_updater or update_alert_messages)(group, event_type="acknowledged")
 
     if old_status != group.status:
         pass  # Incident collaboration is independent of AlertGroup.
@@ -116,7 +118,9 @@ def resolve_alert(
     user_id: int | None = None,
     *,
     update_messages: bool = True,
+    message_updater=None,
     defer_stakeholder_notification: bool = False,
+    source_driven: bool = False,
     source: str = "system",
     api_token_id: int | None = None,
     intake_route=None,
@@ -149,6 +153,8 @@ def resolve_alert(
         if old_status in {"resolved", "merged"} or group_before.merged_into_id:
             return group_before
 
+        if not source_driven:
+            require_classification_for_resolution(group_before)
         event = alerts_repo.create_alert_event(
             group_id=group_before.id,
             event_type="resolved",
@@ -175,7 +181,7 @@ def resolve_alert(
     refresh_business_impacts_safely_for_group(group, reason="manual_resolve")
 
     if update_messages:
-        update_alert_messages(group, event_type="resolved")
+        (message_updater or update_alert_messages)(group, event_type="resolved")
 
     if old_status != group.status and not defer_stakeholder_notification:
         pass  # Incident collaboration is independent of AlertGroup.

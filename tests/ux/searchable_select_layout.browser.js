@@ -34,7 +34,7 @@ const screenshots = path.join(root, "tests/.tmp/searchable-select-layout");
                             </section>
                         </div><div class="app-modal-footer"><button class="btn">Cancel</button><button class="btn btn-primary">Save rule</button></div>
                     </div></div></body></html>`);
-                for (const file of ["material.css", "orchestrations.css", "vendor/tom-select/tom-select.css", "table_filters.css", "theme_dark.css"]) {
+                for (const file of ["../themes/classic/theme.css", "material.css", "orchestrations.css", "vendor/tom-select/tom-select.css", "table_filters.css", "theme_dark.css"]) {
                     await page.addStyleTag({path: path.join(root, "app/static/css", file)});
                 }
                 for (const file of ["vendor/jquery-3.7.1.min.js", "vendor/tom-select.complete.min.js", "core/selects.js", "core/table_filters.js"]) {

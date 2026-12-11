@@ -16,6 +16,7 @@ def serialize_channel(channel, current_user=None):
         "team_slug": channel.team.slug if channel.team else None,
         "name": channel.name,
         "channel_type": channel.channel_type,
+        "template_id": getattr(channel, "template_id", None),
         "config": mask_channel_config(channel.channel_type, channel.config),
         "enabled": channel.enabled,
     }

@@ -1,4 +1,7 @@
 {
+  "system_settings.title": "System settings",
+  "system_settings.personal_channels": "Personal delivery bots",
+  "system_settings.no_personal_channel": "No channel selected",
   "pages.system-settings.title": "System settings",
   "system_settings.change_title": "Change Intelligence settings",
   "system_settings.change_intake_enabled": "Accept Change Events",

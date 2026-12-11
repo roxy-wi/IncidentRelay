@@ -1,5 +1,3 @@
-<link rel="stylesheet" href="{{ url_for('static', filename='css/alerts.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/alert_analytics.css') }}">
 
 <div class="first-div-page-layout page-stack">
     <div class="alerts-page-tabs" role="tablist" aria-label="{{ _('pages.alerts.title') }}">
@@ -114,6 +112,14 @@
                 <option value="p5">{{ _("alerts.priority.p5") }}</option>
             </select>
 
+            <select id="alerts-classification-filter" multiple data-table-multi-select
+                    data-placeholder="{{ _('alert_details.review.title') }}" aria-label="{{ _('alert_details.review.title') }}">
+                <option value="none">{{ _('alert_details.review.none') }}</option>
+                <option value="review_required">{{ _('alert_details.review.review_required') }}</option>
+                {% for outcome in alert_classifications %}
+                    <option value="{{ outcome }}">{{ _('alert_details.review.' ~ outcome) }}</option>
+                {% endfor %}
+            </select>
             <select id="alerts-sort" class="input table-filter-select page-toolbar-filter">
                 <option value="activity_desc">{{ _("alerts.sort.newest_activity") }}</option>
                 <option value="created_desc">{{ _("alerts.sort.newest_created") }}</option>

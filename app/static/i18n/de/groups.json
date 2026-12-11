@@ -1,4 +1,6 @@
 {
+  "groups.form.default_interface_style": "Standarddesign der Gruppe",
+  "groups.form.application_default": "Anwendungsstandard",
   "groups.summary.groups": "Gruppen",
   "groups.summary.groups_hint": "Sichtbare Zugangsgruppen",
   "groups.summary.active": "Aktiv",

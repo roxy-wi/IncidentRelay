@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import get_args
 from urllib.parse import quote
 
 from flask import (
@@ -13,13 +14,14 @@ from flask import (
     send_from_directory,
 )
 
+from app.api.schemas.alerts import AlertClassification
 from app.api.schemas.system_settings import settings_properties
 from app.i18n import get_current_locale, translate
 from app.login import normalize_auth_redirect_target
 from app.middleware import load_jwt_user
 from app.modules.service_sli import DEFAULT_IMPACT_PRIORITY_SCOPE, IMPACT_SLI_TYPES, PRIORITY_VALUES
 from app.services.rbac import can_read_audit_logs
-from app.ui_preferences import get_current_theme
+from app.ui_preferences import interface_context
 
 
 ADVANCED_SETTINGS = {
@@ -27,6 +29,7 @@ ADVANCED_SETTINGS = {
 }
 
 pages_bp = Blueprint("pages", __name__)
+pages_bp.app_context_processor(interface_context)
 
 
 @pages_bp.route("/manifest.webmanifest")
@@ -180,7 +183,7 @@ def app_page(alert_id=None, incident_id=None, change_uid=None):
         advanced_settings=ADVANCED_SETTINGS if user.is_admin else {},
         initial_page=request.path,
         initial_alert_id=alert_id,
-        current_theme=get_current_theme(),
+        alert_classifications=get_args(AlertClassification),
         service_sli_rules={
             "priorities": PRIORITY_VALUES,
             "impact_types": IMPACT_SLI_TYPES,

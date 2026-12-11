@@ -11,7 +11,7 @@ import pytest
 from app.modules.common import utc_now
 from app.modules.db import tokens_repo
 from app.modules.db.models import (
-    Alert, AlertRoute, ApiToken, PendingOrchestratedEvent, Service, Team, User,
+    Alert, AlertRoute, ApiToken, Incident, IncidentResponder, PendingOrchestratedEvent, Service, Team, User,
 )
 from app.modules.db.orchestrations_repo import (
     create_orchestration,
@@ -99,6 +99,29 @@ def publish_pause(group, user):
     return set_runtime_state(
         orchestration.id, enabled=True, mode="active", compatibility_mode="hybrid",
     )
+
+
+def test_team_help_respects_the_credential_incident_boundary(client, db):
+    group = create_group()
+    source, target = create_team(group), create_team(group)
+    actor = create_user(group=group, group_role="viewer")
+    add_user_to_team(target, actor, "responder")
+    incident = Incident.create(title="Database", team=source)
+    row = IncidentResponder.create(incident=incident, target_type="team", target_team=target)
+    url = f"/api/incidents/{incident.id}/responders/{row.id}"
+    scopes = ["incidents:write", "profile:read"]
+    bounded, _ = personal_token(actor, team=target, scopes=scopes)
+    assert client.put(url, headers=bounded, json={"status": "accepted"}).status_code == 403
+    assert not client.get(f"/api/notification-center?responder_id={row.id}", headers=bounded).json["items"]
+    grouped, _ = personal_token(actor, group=group, scopes=scopes)
+    assert client.put(url, headers=grouped, json={"status": "accepted"}).status_code == 200
+
+    add_user_to_team(source, actor, "responder")
+    options = f"/api/incidents/{incident.id}/responders?include_team_options=1"
+    limited, _ = personal_token(actor, group=group, scopes=["incidents:read"])
+    assert client.get(options, headers=limited).json["teams"] == []
+    directory, _ = personal_token(actor, group=group, scopes=["incidents:read", "teams:read"])
+    assert client.get(options, headers=directory).json["teams"] == [{"id": target.id, "name": target.name}]
 
 
 @pytest.mark.parametrize("bound", ["group", "team"])
@@ -341,7 +364,8 @@ def test_nagios_personal_ack_is_scoped_to_selected_route(client, admin_user, db)
     assert Alert.get(Alert.route == own_route.id).group.status == "acknowledged"
 
 
-def test_orchestration_cannot_redirect_route_credential(client, db):
+@pytest.mark.parametrize("by_label", [False, True], ids=["fixed-route", "team-label"])
+def test_orchestration_cannot_redirect_route_credential(client, db, by_label):
     group = create_group()
     user = create_user(group=group)
     headers, _ = route_token(create_team(group))
@@ -351,15 +375,23 @@ def test_orchestration_cannot_redirect_route_credential(client, db):
         created_by_id=user.id,
     )
     draft = get_or_create_draft(orchestration.id, actor_id=user.id)
+    destination = (
+        {"type": "set_team", "label_key": "l3_team"} if by_label
+        else {"type": "set_route", "route_id": foreign_route.id}
+    )
     replace_draft_rules(draft.id, [{
         "name": "Route elsewhere", "condition_tree": {},
-        "actions": [{"type": "set_route", "route_id": foreign_route.id}],
+        "actions": [destination],
         "processing_mode": "continue",
     }])
     publish_draft(orchestration.id, actor_id=user.id)
     set_runtime_state(orchestration.id, enabled=True, mode="active",
                       compatibility_mode="hybrid")
-    assert webhook(client, headers).status_code == 403
+    response = client.post("/api/integrations/webhook", headers=headers, json={
+        "title": "Token isolation", "fingerprint": "bounded",
+        "labels": {"l3_team": foreign_route.team.slug},
+    })
+    assert response.status_code == 403
     assert Alert.select().count() == 0
     assert PendingOrchestratedEvent.select().count() == 0
 

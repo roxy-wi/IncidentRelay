@@ -1,11 +1,17 @@
-from pydantic import Field, field_validator
+from typing import Annotated
+
+from pydantic import Field, StringConstraints, field_validator
 
 from app.api.schemas.base import ApiModel
 from app.services.notifications.rules import NOTIFICATION_RULE_METHODS
 from app.services.severity import normalize_severity_list
 
 
+PrioritySlug = Annotated[str, StringConstraints(to_lower=True, pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
+
+
 NOTIFICATION_RULE_EVENT_TYPES = {
+    "responder_requested",
     "notification",
     "reminder",
     "escalation",
@@ -18,9 +24,10 @@ class NotificationRuleBaseSchema(ApiModel):
     """Validate user notification rule input."""
 
     method: str = Field(
-        description="Notification method: browser_push, email or voice_call."
+        description="Notification method: push, email, voice call or personal messenger."
     )
     delay_seconds: int = Field(default=0, ge=0)
+    priorities: list[PrioritySlug] = Field(default_factory=list, max_length=100)
     severities: list[str] = Field(default_factory=list)
     event_types: list[str] = Field(default_factory=list)
     enabled: bool = True
@@ -62,6 +69,7 @@ class NotificationRuleUpdateSchema(ApiModel):
 
     method: str | None = None
     delay_seconds: int | None = Field(default=None, ge=0)
+    priorities: list[PrioritySlug] | None = Field(default=None, max_length=100)
     severities: list[str] | None = None
     event_types: list[str] | None = None
     enabled: bool | None = None

@@ -1,10 +1,11 @@
-const IR_PWA_VERSION = "incidentrelay-pwa-v1.0.8";
+const IR_PWA_VERSION = "incidentrelay-pwa-v1.0.12";
 const IR_STATIC_CACHE = IR_PWA_VERSION + "-static";
 const IR_OFFLINE_CACHE = IR_PWA_VERSION + "-offline";
 const OFFLINE_URL = "/static/offline.html";
 
 const PRECACHE_URLS = [
     OFFLINE_URL,
+    "/static/themes/classic/theme.css",
     "/manifest.webmanifest",
     "/static/images/pwa/icon-192.png",
     "/static/images/pwa/icon-512.png",
@@ -72,6 +73,27 @@ async function staleWhileRevalidateStatic(request) {
     return cached || networkPromise;
 }
 
+// Keep the last fetched version under its stable path for the static offline page.
+async function themeStylesheet(request, pathname) {
+    const cache = await caches.open(IR_OFFLINE_CACHE);
+    let response;
+    try {
+        response = await fetch(request);
+    } catch (error) {
+        const cached = await cache.match(pathname);
+        if (cached) {
+            return cached;
+        }
+        throw error;
+    }
+    if (isCacheableStaticResponse(response)) {
+        await cache.put(pathname, response.clone());
+    } else if (response.status === 404) {
+        await cache.delete(pathname);
+    }
+    return response;
+}
+
 async function networkOnlyWithOfflineFallback(request) {
     try {
         return await fetch(request);
@@ -133,6 +155,7 @@ const IR_SW_MESSAGES = {
         alert: "Alert",
         action_failed: "Action failed: {error}",
         unknown_error: "unknown error",
+        classification_required: "Open the alert group in IncidentRelay and classify it before resolving it.",
         network_error: "network error",
         acknowledged: "{alert} acknowledged",
         resolved: "{alert} resolved",
@@ -147,6 +170,7 @@ const IR_SW_MESSAGES = {
         alert: "Алерт",
         action_failed: "Не удалось выполнить действие: {error}",
         unknown_error: "неизвестная ошибка",
+        classification_required: "Откройте группу алертов в IncidentRelay и сохраните классификацию перед закрытием.",
         network_error: "ошибка сети",
         acknowledged: "{alert} подтверждён",
         resolved: "{alert} закрыт",
@@ -161,6 +185,7 @@ const IR_SW_MESSAGES = {
         alert: "Alarm",
         action_failed: "Aktion fehlgeschlagen: {error}",
         unknown_error: "unbekannter Fehler",
+        classification_required: "Öffnen Sie die Alarmgruppe in IncidentRelay und klassifizieren Sie sie vor dem Schließen.",
         network_error: "Netzwerkfehler",
         acknowledged: "{alert} bestätigt",
         resolved: "{alert} gelöst",
@@ -175,6 +200,7 @@ const IR_SW_MESSAGES = {
         alert: "Alerte",
         action_failed: "Échec de l’action : {error}",
         unknown_error: "erreur inconnue",
+        classification_required: "Ouvrez le groupe d’alertes dans IncidentRelay et classez-le avant de le résoudre.",
         network_error: "erreur réseau",
         acknowledged: "{alert} acquittée",
         resolved: "{alert} résolue",
@@ -189,6 +215,7 @@ const IR_SW_MESSAGES = {
         alert: "Alerta",
         action_failed: "La acción falló: {error}",
         unknown_error: "error desconocido",
+        classification_required: "Abra el grupo de alertas en IncidentRelay y clasifíquelo antes de resolverlo.",
         network_error: "error de red",
         acknowledged: "{alert} reconocida",
         resolved: "{alert} resuelta",
@@ -203,6 +230,7 @@ const IR_SW_MESSAGES = {
         alert: "告警",
         action_failed: "操作失败：{error}",
         unknown_error: "未知错误",
+        classification_required: "请在 IncidentRelay 中打开告警组并进行分类，然后再解决。",
         network_error: "网络错误",
         acknowledged: "已确认 {alert}",
         resolved: "已解决 {alert}",
@@ -319,6 +347,11 @@ self.addEventListener("fetch", function (event) {
 
     if (request.mode === "navigate") {
         event.respondWith(networkOnlyWithOfflineFallback(request));
+        return;
+    }
+
+    if (/^\/static\/themes\/[a-z][a-z0-9-]{0,31}\/theme\.css$/.test(url.pathname)) {
+        event.respondWith(themeStylesheet(request, url.pathname));
         return;
     }
 
@@ -566,17 +599,11 @@ self.addEventListener("notificationclick", function (event) {
             });
 
             if (!response.ok || result.ok === false) {
+                const error = result.error === "classification_required"
+                    ? incidentRelaySwText(locale, "classification_required")
+                    : result.error || incidentRelaySwText(locale, "unknown_error");
                 return self.registration.showNotification("IncidentRelay", {
-                    body: incidentRelaySwText(
-                        locale,
-                        "action_failed",
-                        {
-                            error: (
-                                result.error
-                                || incidentRelaySwText(locale, "unknown_error")
-                            )
-                        }
-                    ),
+                    body: incidentRelaySwText(locale, "action_failed", {error}),
                     tag: `incidentrelay-action-error-${Date.now()}`,
                     data: {url, locale}
                 });

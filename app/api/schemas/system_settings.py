@@ -5,6 +5,7 @@ from typing import Annotated
 from pydantic import Field, StrictBool, model_validator
 
 from app.api.schemas.base import ApiModel
+from app.notifiers.types import PersonalMessenger
 
 
 PositiveSetting = Annotated[int, Field(strict=True, ge=1, le=2_147_483_647)]
@@ -13,6 +14,8 @@ PositiveSetting = Annotated[int, Field(strict=True, ge=1, le=2_147_483_647)]
 class SystemSettingsUpdate(ApiModel):
     """Accept only explicitly supplied, non-null settings."""
 
+    # A zero clears a selection. Each PATCH changes only the named messengers.
+    personal_channels: dict[PersonalMessenger, Annotated[int, Field(strict=True, ge=0)]] | None = None
     change_intake_enabled: StrictBool | None = None
     change_worker_enabled: StrictBool | None = None
     change_max_future_seconds: int | None = Field(default=None, strict=True, ge=0, le=2_147_483_647)
@@ -39,7 +42,15 @@ class SystemSettingsUpdate(ApiModel):
 
 def settings_properties():
     """Return the non-null field types and bounds accepted by a partial edit."""
-    return {
+    properties = {
         name: next(item for item in field["anyOf"] if item["type"] != "null")
         for name, field in SystemSettingsUpdate.model_json_schema()["properties"].items()
     }
+    # OpenAPI 3.0 represents a finite set of dictionary keys as named properties.
+    channels = properties["personal_channels"]
+    properties["personal_channels"] = {
+        "type": "object",
+        "properties": {name: channels["additionalProperties"] for name in channels["propertyNames"]["enum"]},
+        "additionalProperties": False,
+    }
+    return properties

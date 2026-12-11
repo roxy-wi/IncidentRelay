@@ -52,6 +52,11 @@ function renderAlertComment(comment) {
         : formatDateTimeMinutes(comment.created_at);
 
     meta.append($("<span>").text(timeText));
+    if (comment.source === "max") {
+        meta.append($("<span>").addClass("muted").text(comment.author_is_fallback
+            ? i18n.t("alert_details.comments.max_unknown_author")
+            : "MAX"));
+    }
 
     const body = $("<div>")
         .addClass("alert-comment-body")

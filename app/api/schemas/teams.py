@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field
 
 from app.api.schemas.base import ApiModel
@@ -12,6 +14,9 @@ from app.api.schemas.limits import (
 from app.api.schemas.roles import TEAM_ROLE_PATTERN, TEAM_VIEWER_ROLE
 
 
+ClassificationPolicy = Literal["off", "optional", "required_before_manual_close"]
+
+
 class TeamBaseSchema(ApiModel):
     """Base schema for team input."""
 
@@ -24,6 +29,7 @@ class TeamBaseSchema(ApiModel):
     name: str = Field(min_length=NAME_MIN_LENGTH, max_length=NAME_MAX_LENGTH)
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX_LENGTH)
     escalation_enabled: bool = True
+    classification_policy: ClassificationPolicy = "optional"
     escalation_after_reminders: int = Field(default=2, ge=0, le=100)
     active: bool = True
 

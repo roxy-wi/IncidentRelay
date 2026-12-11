@@ -38,6 +38,14 @@ team: infra
 
 Teams define ownership and escalation behavior. Users must be active team members before they can be added to rotation layers.
 
+## Incident coordinator
+
+In **Groups**, open the group and select a team and on-call role under **Incident coordinator**. The team can be different from the one responding to the alert. In the service editor, keep **Use CMDB or group coordinator** or select another duty from the same group.
+
+When declaring an incident from an alert group, the last explicit `set_coordinator` action takes precedence. Next come the service setting, the team imported from Jira CMDB and the group default, in that order. Manual declarations use the same order starting with the service setting. If a duty is unavailable, IncidentRelay tries the next setting. An incident can also be declared without a coordinator. The incident records the selected team and role at declaration. Subsequent changes apply to future declarations.
+
+API clients can list team duties with `GET /api/groups/{group_id}/coordinator-roles`. Send the chosen `id` as `coordinator_role_id` when updating a group or creating or updating a service. On update, omit the field to keep its value or send `null` to clear it.
+
 ## Service
 
 A service is a logical affected system owned by a team.
@@ -68,6 +76,19 @@ optional default rotation or escalation policy.
 A rotation is the route-facing schedule object. Routes point to rotations, and rotations produce the final on-call user.
 
 A rotation belongs to one team and can contain one or more layers.
+
+Each rotation has one on-call role. Several rotations in the same team can cover the same role.
+In **Rotations**, open the create or edit form, choose the team and select **On-call role**.
+Every team starts with `primary`, `secondary`, `incident_responder`, `incident_commander`,
+`customer_communications` and `ticket_responder`. A team manager can use **Add team role**
+to create a duty with its own name and stable identifier.
+
+Upgrading to 2.7 assigns `primary` to existing rotations, including imported and archived schedules.
+New rotations also default to `primary`. Directory sync preserves locally assigned roles.
+API clients can list roles with `GET /api/on-call-roles?team_id=<id>` and send the slug in
+`on_call_role` when creating or updating a rotation. Omitting it during an edit preserves
+the current role within the same team. When moving a rotation, choose a role from the
+destination team or omit it to use `primary`.
 
 Example:
 
@@ -174,6 +195,8 @@ Window: 2026-05-25 12:00 -> 2026-05-26 12:00
 A route can have a default service. This is useful when all alerts entering the route belong to the same logical system.
 
 If one route receives alerts for multiple systems, configure service match rules. A service match rule can use alert labels, annotations or payload fields to attach the alert to the right service.
+
+Unless a service was explicitly selected, IncidentRelay checks the route's rules first, then the team's rules, and uses the route's default service if none match. Within each scope, the first matching rule in position order wins. To make a rule handle all remaining alerts in its scope, select **Match all** and place it after the specific rules.
 
 Example:
 

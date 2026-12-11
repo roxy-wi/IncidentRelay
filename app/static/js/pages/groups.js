@@ -169,6 +169,7 @@ function openNewGroupModal() {
   selectedGroupNameForMembers = "";
   groupMembersCache = [];
   clearGroupForm();
+  applyGroupFormPermissions(null);
   resetGroupMemberForm();
   resetGroupScopedUserCreateForm();
   setGroupMemberControlsEnabled(false);
@@ -200,12 +201,13 @@ function openExistingGroupModal(group) {
   loadGroupMembers(group.id, selectedGroupNameForMembers);
 }
 function applyGroupFormPermissions(group) {
-    const canEdit = canEditGroup(group);
-    const canManageUsers = canManageGroupUsers(group);
+    const canEdit = group ? canEditGroup(group) : isGlobalAdminUser();
+    const canManageUsers = group && canManageGroupUsers(group);
 
     $("#group-slug").prop("disabled", !canEdit);
     $("#group-name").prop("disabled", !canEdit);
     $("#group-description").prop("disabled", !canEdit);
+    $("#group-interface-style").prop("disabled", !canEdit);
     $("#group-active").prop("disabled", !canEdit);
     $("#save-group").prop("disabled", !canEdit);
 
@@ -216,10 +218,13 @@ function fillGroupForm(group) {
   /*
    * Fill group form with existing group data.
    */
+  fillCoordinatorSelect("#group-coordinator", group.id, group.coordinator_role_id,
+      "shared.coordinator.none", canEditGroup(group));
   $("#group-id").val(group.id);
   $("#group-slug").val(group.slug || "");
   $("#group-name").val(group.name || "");
   $("#group-description").val(group.description || "");
+  $("#group-interface-style").val(group.default_interface_style || "");
   $("#group-active").prop("checked", !!group.active);
 }
 
@@ -229,6 +234,8 @@ function buildGroupPayload(activeOverride) {
    */
   const active = typeof activeOverride === "boolean" ? activeOverride : $("#group-active").is(":checked");
   return {
+    ...coordinatorPayload("#group-coordinator"),
+    default_interface_style: $("#group-interface-style").val() || null,
     slug: $("#group-slug").val().trim(),
     name: $("#group-name").val().trim(),
     description: $("#group-description").val().trim(),
@@ -247,15 +254,19 @@ function saveGroup() {
         return;
     }
     if (groupId) {
-        const group = groupsCache.find(function (item) {
+        const previousGroup = groupsCache.find(function (item) {
             return Number(item.id) === Number(groupId);
         });
 
-        if (group && !canEditGroup(group)) {
+        if (previousGroup && !canEditGroup(previousGroup)) {
             showAppError(i18n.t("groups.permissions.edit"));
             return;
         }
 
+        if (previousGroup && previousGroup.default_interface_style &&
+                $("#group-interface-style").val() === null) {
+            delete data.default_interface_style;
+        }
         apiPut("/api/groups/" + groupId, data, function (group) {
             const updatedGroup = group || {
                 id: Number(groupId),
@@ -266,6 +277,12 @@ function saveGroup() {
             };
 
             selectedGroupForMembers = updatedGroup.id;
+            if (Number(currentUser?.active_group_id) === updatedGroup.id &&
+                    updatedGroup.default_interface_style !== previousGroup?.default_interface_style) {
+                apiGet("/api/profile", function (profile) {
+                    if (profile.interface_style !== document.documentElement.dataset.interfaceStyle) window.location.reload();
+                });
+            }
             selectedGroupNameForMembers = updatedGroup.name || updatedGroup.slug;
 
             $("#group-modal-subtitle").text(selectedGroupNameForMembers);
@@ -280,6 +297,7 @@ function saveGroup() {
         return;
     }
     apiPost("/api/groups", data, function (group) {
+        fillCoordinatorSelect("#group-coordinator", group.id, null, "shared.coordinator.none", true);
         $("#group-id").val(group.id);
         selectedGroupForMembers = group.id;
         selectedGroupNameForMembers = group.name || group.slug || i18n.t("groups.row.fallback", {id: group.id});
@@ -326,10 +344,12 @@ function clearGroupForm() {
   /*
    * Clear group form.
    */
+  fillCoordinatorSelect("#group-coordinator", null, null, "shared.coordinator.none", false);
   $("#group-id").val("");
   $("#group-slug").val("");
   $("#group-name").val("");
   $("#group-description").val("");
+  $("#group-interface-style").val("");
   $("#group-active").prop("checked", true);
 }
 

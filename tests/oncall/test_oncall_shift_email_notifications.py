@@ -312,16 +312,16 @@ def test_mattermost_shift_start_receives_full_slot(db, monkeypatch):
     add_user_to_team(team, alice)
     add_user_to_team(team, bob)
     create_rotation(team, users=[alice, bob], start_at=start, duration_seconds=3600)
+    alice.mattermost_user_id = "alice"
+    alice.shift_messengers = ["mattermost"]
+    alice.save()
     delivered = []
-    monkeypatch.setattr(
-        shift_email_service,
-        "_send_shift_event_to_mattermost",
-        lambda event, event_type: delivered.append((event, event_type)) or True,
-    )
+    monkeypatch.setattr(shift_email_service.personal, "send_message",
+                        lambda method, user, body: delivered.append((method, user.id, body)))
     assert shift_email_service.send_due_oncall_shift_mattermost_notifications(
         now=start + timedelta(seconds=10), lookback_seconds=60
     ) == 1
-    event, event_type = delivered[0]
-    assert event_type == "shift_start"
-    assert event["start"].startswith("2026-05-30T09:00:00")
-    assert event["end"].startswith("2026-05-30T10:00:00")
+    method, user_id, body = delivered[0]
+    assert (method, user_id) == ("mattermost", alice.id)
+    assert "09:00:00 UTC" in body
+    assert "10:00:00 UTC" in body

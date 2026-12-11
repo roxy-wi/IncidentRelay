@@ -67,6 +67,8 @@ CHANNEL_SCHEMA = {
     "type": "object",
     "required": ["team_id", "name", "channel_type", "config"],
     "properties": {
+        "template_id": {"type": "integer", "minimum": 1, "nullable": True,
+                        "description": "Reusable template in the owner team. Null selects the built-in format."},
         "team_id": {
             "type": "integer",
             "minimum": 1,
@@ -91,7 +93,12 @@ CHANNEL_SCHEMA = {
                 "team-level external delivery targets attached to alert routes. "
                 "All channel types support notify_on_severities as an optional "
                 "channel-level severity filter. Telegram requires bot_token and "
-                "chat_id. Slack supports webhook mode or Bot API mode. Slack "
+                "chat_id. MAX requires bot_token and numeric chat_id; "
+                "connection_mode is polling (default) or webhook. Webhook mode "
+                "requires webhook_secret (32-256 letters/digits/_/-). "
+                "actions_enabled controls signed ACK/Resolve/Shelve/Unshelve buttons. "
+                "comments_enabled (default false) enables two-way text comments on MAX channel posts. "
+                "Slack supports webhook mode or Bot API mode. Slack "
                 "Bot API actions can use connection_mode=http with a signing "
                 "secret, or connection_mode=socket_mode with an xapp app token. "
                 "Webhook/Discord/Teams require webhook_url. Feishu/Lark requires "
@@ -221,9 +228,114 @@ def tags():
     ]
 
 
+def template_paths():
+    team = query_param("team_id", "Owner team id.", {"type": "integer", "minimum": 1}, required=True)
+    key = path_param("template_id", "Notification template id.")
+    draft = {
+        "type": "object",
+        "required": ["team_id", "body"],
+        "properties": {
+            "team_id": {"type": "integer", "minimum": 1},
+            "kind": {"type": "string", "enum": ["message", "json"]},
+            "subject": {"type": "string"},
+            "body": {"oneOf": [{"type": "string"}, {"type": "object"}, {"type": "array", "items": {}}]},
+        },
+    }
+    definition = {
+        **draft,
+        "required": ["team_id", "name", "body"],
+        "properties": {
+            **draft["properties"],
+            "name": {"type": "string", "maxLength": 120},
+            "enabled": {"type": "boolean"},
+            "version": {"type": "integer", "minimum": 0},
+        },
+    }
+    item = {
+        **definition,
+        "properties": {
+            **definition["properties"],
+            "id": {"type": "integer"},
+            "team_name": {"type": "string", "description": "Owner name in the cross-team list."},
+            "can_edit": {"type": "boolean", "description": "Edit permission in the cross-team list."},
+            "channel_types": {
+                "type": "array",
+                "items": {"type": "string", "enum": list(CHANNEL_TYPE_VALUES)},
+            },
+        },
+    }
+    preview = {
+        **draft,
+        "properties": {
+            **draft["properties"],
+            "event_type": {"type": "string"},
+            "channel_type": {"type": "string", "enum": list(CHANNEL_TYPE_VALUES)},
+            "email_recipient_mode": {"type": "string", "enum": ["assignee", "fixed", "fallback"]},
+            "alert_group_id": {"type": "integer", "nullable": True},
+            "channel_id": {"type": "integer", "nullable": True},
+        },
+    }
+    errors = {
+        "400": response("Invalid template or request.", ERROR_SCHEMA),
+        "403": response("Access denied.", ERROR_SCHEMA),
+        "404": response("Resource unavailable.", ERROR_SCHEMA),
+        "409": response("Revision, name or assignment conflict.", ERROR_SCHEMA),
+    }
+    return {
+        "/api/channels/templates": {
+            "get": {
+                "tags": ["channels"],
+                "summary": "List reusable templates across accessible teams or filter by owner team",
+                "parameters": [{**team, "required": False}],
+                "responses": {"200": response("Templates.", {"type": "array", "items": item}), **errors},
+            },
+            "post": {
+                "tags": ["channels"],
+                "summary": "Create a team template",
+                "requestBody": json_body("Definition.", definition),
+                "responses": {"201": response("Created.", item), **errors},
+            },
+        },
+        "/api/channels/templates/{template_id}": {
+            "put": {
+                "tags": ["channels"],
+                "summary": "Update a shared template",
+                "parameters": [key],
+                "requestBody": json_body("Definition and last seen version.", definition),
+                "responses": {"200": response("Updated.", item), **errors},
+            },
+            "delete": {
+                "tags": ["channels"],
+                "summary": "Delete an unused template",
+                "parameters": [
+                    key,
+                    team,
+                    query_param("version", "Last seen revision.", {"type": "integer"}, required=True),
+                ],
+                "responses": {"200": response("Deleted.", {"type": "object"}), **errors},
+            },
+        },
+        "/api/channels/templates/preview": {
+            "post": {
+                "tags": ["channels"],
+                "summary": "Preview a draft using a sample or a readable AlertGroup",
+                "requestBody": json_body("Draft and optional preview source.", preview),
+                "responses": {
+                    "200": response(
+                        "Rendered subject/body or JSON payload.",
+                        {"type": "object", "properties": {"kind": {"type": "string"}, "result": {}}},
+                    ),
+                    **errors,
+                },
+            },
+        },
+    }
+
+
 def paths():
     """Return OpenAPI paths for channel endpoints."""
     return {
+        **template_paths(),
         "/api/channels/types": {
             "get": {
                 "tags": ["channels"],

@@ -1,6 +1,7 @@
 """Manual episode decisions, authorized snapshots and atomic audit history."""
 
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 import hashlib
 import json
 
@@ -11,21 +12,24 @@ from app.modules.db import incident_core_repo
 from app.modules.db.models import (
     AlertGroup,
     AlertGroupEpisode,
+    ApiToken,
     Change,
     ChangeAlertGroupCorrelation,
     ChangeIntegration,
+    User,
 )
 from app.modules.redaction import redact_secrets
-from app.services.audit import write_audit
+from app.services.audit import record_audit
+from app.services.authorization import (
+    AuthorizationContext,
+    filter_team_ids,
+    token_allows_operation,
+    token_allows_owner,
+)
 from app.services.change_intelligence import correlation, reading
 from app.services.change_intelligence.administration import ChangeConflict, lock_catalog
 from app.services.change_intelligence.authorization import lock_row
-from app.services.rbac import (
-    can_respond_team,
-    current_api_token,
-    current_user,
-    is_admin_user,
-)
+from app.services.rbac import can_respond_team, get_allowed_team_ids
 from app.services.serializers.common import serialize_utc_datetime as timestamp
 
 
@@ -41,26 +45,53 @@ class ReviewConflict(ChangeConflict):
         self.reason = reason
 
 
-def visible_teams(field, teams):
-    """Keep token boundaries even when its owner is a global administrator."""
-    allowed = field.in_(teams)
-    token = current_api_token()
-    if is_admin_user() and not (token and (token.group_id or token.team_id)):
-        allowed |= field.is_null(True)
-    return allowed
+@dataclass(frozen=True)
+class ReviewAccess:
+    """The human actor and effective team visibility for a Change review."""
+
+    actor: AuthorizationContext
+    team_ids: list[int]
+
+    @classmethod
+    def for_actor(cls, actor):
+        """Resolve team visibility using the actor's current roles and credential."""
+        if not actor.user or not actor.user.active or actor.user.deleted:
+            raise ReviewDenied("An active user is required for Change review")
+        teams = get_allowed_team_ids(actor.user, use_active_group=False)
+        if actor.token is not None:
+            teams = filter_team_ids(teams, token=actor.token)
+        return cls(actor, teams)
+
+    @property
+    def unrestricted_admin(self):
+        """Only an unbounded administrator can access targets without a team."""
+        return self.actor.user.is_admin and token_allows_owner(token=self.actor.token)
+
+    def visible_teams(self, field):
+        """Build the visibility predicate before counting or paginating targets."""
+        allowed = field.in_(self.team_ids)
+        return allowed | field.is_null(True) if self.unrestricted_admin else allowed
+
+    def can_respond(self, target):
+        """Check the target team's responder role independently of Change visibility."""
+        if target.team_id is None:
+            return self.unrestricted_admin
+        return target.team_id in self.team_ids and can_respond_team(
+            self.actor.user, target.team_id,
+        )
+
+    def audit_actor(self):
+        """Forward the same identity to both kinds of audit records."""
+        return {
+            "user_id": self.actor.user.id,
+            "api_token_id": self.actor.token.id if self.actor.token is not None else None,
+            "transport": "system" if self.actor.kind == "internal" else "api",
+        }
 
 
-def can_respond(target, teams):
-    """Reading the Change never grants permission to operate its target."""
-    if target.team_id is None:
-        token = current_api_token()
-        return is_admin_user() and not (token and (token.group_id or token.team_id))
-    return target.team_id in teams and can_respond_team(current_user(), target.team_id)
-
-
-def require_response(target, teams):
+def require_response(target, access):
     """Reject readers without the target resource's operational role."""
-    if not can_respond(target, teams):
+    if not access.can_respond(target):
         raise ReviewDenied("Responder permission is required for the target")
 
 
@@ -69,7 +100,7 @@ def visible_change(uid, teams):
 
 
 @contextmanager
-def change_transaction(uid):
+def change_transaction(uid, actor, target_scope):
     """Use the worker's lock order before checking current Change visibility."""
     with incident_core_repo.write_transaction():
         lock_catalog()
@@ -80,16 +111,26 @@ def change_transaction(uid):
             )
         )
         change = lock_row(Change.select().where(Change.id == initial.id))
-        teams = reading.reader_teams()
-        visible_change(uid, teams)
-        yield change, teams
+        user = lock_row(User.select().where(User.id == actor.user.id)) if actor.user else None
+        token = None
+        if actor.token is not None:
+            token = lock_row(ApiToken.select().where(ApiToken.id == actor.token.id))
+            if (
+                not token_allows_operation(token, ["changes:write", target_scope])
+                or user is None
+                or token.user_id != user.id
+            ):
+                raise ReviewDenied("Change review token access denied")
+        access = ReviewAccess.for_actor(replace(actor, user=user, token=token))
+        visible_change(uid, access.team_ids)
+        yield change, access
 
 
-def episode_query(teams):
+def episode_query(access):
     return (
         AlertGroupEpisode.select(AlertGroupEpisode)
         .join(AlertGroup)
-        .where(visible_teams(AlertGroup.team, teams))
+        .where(access.visible_teams(AlertGroup.team))
     )
 
 
@@ -106,16 +147,16 @@ def episode_data(episode):
     }
 
 
-def lock_episode(episode_id, teams):
-    initial = episode_query(teams).where(AlertGroupEpisode.id == episode_id).get()
+def lock_episode(episode_id, access):
+    initial = episode_query(access).where(AlertGroupEpisode.id == episode_id).get()
     incident_core_repo.lock_alert_group(initial.alert_group_id)
     episode = lock_row(
         AlertGroupEpisode.select().where(AlertGroupEpisode.id == episode_id)
     )
     if episode is None:
         raise DoesNotExist()
-    episode_query(teams).where(AlertGroupEpisode.id == episode.id).get()
-    require_response(episode.alert_group, teams)
+    episode_query(access).where(AlertGroupEpisode.id == episode.id).get()
+    require_response(episode.alert_group, access)
     return episode
 
 
@@ -172,14 +213,14 @@ def snapshot(row, change, episode, teams, note):
     }
 
 
-def review_data(row, teams):
+def review_data(row, access):
     """Full snapshots never become a way for safe readers to recover private data."""
     evidence = row.review_evidence
     if evidence:
         evidence = dict(evidence)
         stored_change = evidence.get("change", {})
         if (
-            row.change.owner_team_id not in teams
+            row.change.owner_team_id not in access.team_ids
             and stored_change.get("projection") == "full"
         ):
             evidence["change"] = {
@@ -207,28 +248,29 @@ def review_data(row, teams):
         "reviewed_by": row.reviewed_by_id,
         "reviewed_at": timestamp(row.reviewed_at),
         "review_evidence": evidence,
-        "can_review": can_respond(row.episode.alert_group, teams),
+        "can_review": access.can_respond(row.episode.alert_group),
     }
 
 
-def correlation_query(change, teams):
+def correlation_query(change, access):
     """Apply target visibility in SQL before pagination and counts."""
     return (
         ChangeAlertGroupCorrelation.select()
         .where(
             ChangeAlertGroupCorrelation.change == change.id,
             ChangeAlertGroupCorrelation.episode.in_(
-                episode_query(teams).select(AlertGroupEpisode.id)
+                episode_query(access).select(AlertGroupEpisode.id)
             ),
         )
         .order_by(ChangeAlertGroupCorrelation.id.desc())
     )
 
 
-def audit_review(action, row, before):
+def audit_review(action, row, before, access):
     group = row.episode.alert_group
-    write_audit(
+    record_audit(
         action,
+        **access.audit_actor(),
         object_type="change_correlation",
         object_id=row.id,
         group_id=group.team.group_id if group.team_id else None,
@@ -249,10 +291,10 @@ def audit_review(action, row, before):
     )
 
 
-def create_correlation(uid, payload):
+def create_correlation(uid, payload, *, actor):
     """Allow manual mitigation/context outside policy and automatic time windows."""
-    with change_transaction(uid) as (change, teams):
-        episode = lock_episode(payload.episode_id, teams)
+    with change_transaction(uid, actor, "alerts:write") as (change, access):
+        episode = lock_episode(payload.episode_id, access)
         existing = ChangeAlertGroupCorrelation.get_or_none(
             ChangeAlertGroupCorrelation.change == change.id,
             ChangeAlertGroupCorrelation.episode == episode.id,
@@ -271,23 +313,23 @@ def create_correlation(uid, payload):
             active=False,
             review_status="confirmed",
             relation_type=payload.relation_type,
-            reviewed_by=current_user().id,
+            reviewed_by=access.actor.user.id,
             reviewed_at=utc_now(),
-            review_evidence=snapshot(None, change, episode, teams, payload.note),
+            review_evidence=snapshot(None, change, episode, access.team_ids, payload.note),
         )
-        audit_review("change.correlation.create", row, None)
-        return review_data(row, teams)
+        audit_review("change.correlation.create", row, None, access)
+        return review_data(row, access)
 
 
-def review_correlation(uid, correlation_id, payload):
+def review_correlation(uid, correlation_id, payload, *, actor):
     """CAS, evidence and audit commit together; workers never overwrite reviews."""
-    with change_transaction(uid) as (change, teams):
+    with change_transaction(uid, actor, "alerts:write") as (change, access):
         row = (
-            correlation_query(change, teams)
+            correlation_query(change, access)
             .where(ChangeAlertGroupCorrelation.id == correlation_id)
             .get()
         )
-        episode = lock_episode(row.episode_id, teams)
+        episode = lock_episode(row.episode_id, access)
         row = lock_row(
             ChangeAlertGroupCorrelation.select().where(
                 ChangeAlertGroupCorrelation.id == row.id
@@ -321,7 +363,7 @@ def review_correlation(uid, correlation_id, payload):
             "relation_type": row.relation_type,
             "evidence": row.review_evidence,
         }
-        evidence = snapshot(row, change, episode, teams, payload.note)
+        evidence = snapshot(row, change, episode, access.team_ids, payload.note)
         # Reconsidering a decision preserves the evidence originally reviewed.
         if row.review_evidence:
             evidence = {**row.review_evidence, "note": redact_secrets(payload.note)}
@@ -329,7 +371,7 @@ def review_correlation(uid, correlation_id, payload):
             ChangeAlertGroupCorrelation.update(
                 review_status=payload.decision,
                 relation_type=payload.relation_type,
-                reviewed_by=current_user().id,
+                reviewed_by=access.actor.user.id,
                 reviewed_at=utc_now(),
                 review_evidence=evidence,
                 updated_at=utc_now(),
@@ -347,5 +389,5 @@ def review_correlation(uid, correlation_id, payload):
                 "This relation was modified; reload before reviewing",
             )
         row = ChangeAlertGroupCorrelation.get_by_id(row.id)
-        audit_review("change.correlation.review", row, before)
-        return review_data(row, teams)
+        audit_review("change.correlation.review", row, before, access)
+        return review_data(row, access)

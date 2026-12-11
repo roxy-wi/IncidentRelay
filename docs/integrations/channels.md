@@ -18,6 +18,51 @@ A route can have one or more channels. When an alert is created or updated, Inci
 
     Browser push does not need a route-channel binding. Read more: [Browser Push](../usage/browser-push.md).
 
+## Shared notification templates
+
+Open **Channels → Notification templates** to see templates from the teams you can access.
+Choose **New template** or select a template by name to edit it. Choose the owning team and
+output format. The editor includes examples for message and JSON templates.
+Use **Preview** with sample data or enter an AlertGroup ID from the owning team. You can
+choose an event and a channel to preview. After saving the template, edit a channel,
+select it in **Notification template** and save the channel.
+
+For a message subject, try `[{{ priority }}] {{ title }}`. This body adds a host and a runbook link.
+
+```text
+{{ annotations.description | default('No description') }}
+Host {{ labels.instance | default('unknown') }}
+Runbook {{ annotations.runbook_url | default('—') }}
+```
+
+| Reference | Value at delivery |
+| --- | --- |
+| `title`, `message`, `priority`, `severity`, `status`, `source` | AlertGroup fields. `event.type` is the notification reason, such as `reminder` or `resolved`. |
+| `group.id`, `group.url`, `group.event_url`, `group.common_labels.*`, `group.alert_count` | Group identity, links and aggregate metadata. `group.first_seen_at`, `last_seen_at`, `acknowledged_at` and `resolved_at` use ISO 8601 UTC. |
+| `alert.*`, `labels.*`, `annotations.*` | The most recently seen child in the group's current team. Equal timestamps use the largest child ID. Both metadata maps come from this child. Use `group.common_labels` for shared labels. |
+| `team.*`, `route.*`, `service.*`, `incident.*` | IDs and names for routing and service ownership. `incident.id`, `incident.title` and `incident.workflow_status` refer to the active linked Incident in the same team. |
+| `assignee.*`, `recipient.*` | The group's assignee has an ID, username and display name. A route channel has no individual recipient. Email also provides the recipient source in `recipient.kind` and the user ID and username when delivering to the assignee. |
+
+The restricted filters are `default`, `upper`, `lower`, `trim`, `replace` and `truncate`.
+Filter arguments are literals. An absent key needs an explicit default. Known empty fields render
+as empty text. The preview reports errors. During delivery an invalid message falls back to the
+built-in message and records a warning. Chat controls remain provider-managed. Email uses
+the subject and body separately. Existing Email channel HTML settings apply to the built-in format.
+
+**Webhook JSON** renders an object or array as the entire request body. An expression occupying
+a whole string retains its JSON type. For example, `{"group_id":"{{ group.id }}","labels":"{{ group.common_labels }}"}`
+produces a number and an object. An invalid JSON template fails delivery before any HTTP request.
+Keep credentials in channel settings. Channel configuration and raw incoming payloads are excluded
+from the context, and recognized secret values are redacted.
+
+Editing a shared template affects all assigned channels. Disabling it prevents new assignments
+and keeps existing ones working. Unassign it from its channels before deletion. Manage templates
+through `/api/channels/templates` or render a draft with `POST /api/channels/templates/preview`.
+
+For a database rollback, first remove assignments and templates. PostgreSQL then removes the
+added schema. SQLite keeps the empty table and nullable column so route and delivery history
+can remain in place when an older release opens the database.
+
 ## Delivery checks
 
 For each channel IncidentRelay checks:
@@ -36,6 +81,7 @@ For each channel IncidentRelay checks:
 |---|---|---|---|
 | `mattermost` | Webhook URL or Bot API settings | Optional Mattermost user ID for user attribution | `public_base_url` for buttons |
 | `telegram` | `bot_token`, `chat_id` | Telegram user ID for actions | Optional Telegram proxy |
+| `max` | `bot_token`, numeric `chat_id`; webhook mode also needs `webhook_secret` | Verified MAX profile link for actions | MAX worker, TLS CA bundle if required |
 | `email` | Optional `html_template`; `recipient_mode` and `recipient_email` for fallback/fixed | Profile email only for assignee-only mode | SMTP settings |
 | `slack` | Webhook mode: `webhook_url`; Bot API: `bot_token`, `channel_id`, and either `signing_secret` or `app_token` | Optional Slack user ID for action attribution | Public HTTPS endpoint for HTTP actions, or Slack worker for Socket Mode |
 | `lark` | `webhook_url`, optional `signing_secret` | None | None |
@@ -73,7 +119,7 @@ IncidentRelay normalizes common incoming severity aliases before comparing them 
 
 | Incoming value | Normalized value |
 |---|---|
-| `crit`, `error`, `fatal`, `disaster` | `critical` |
+| `crit`, `error`, `fatal`, `disaster`, `emergency` | `critical` |
 | `avg`, `average` | `medium` |
 | `warn` | `warning` |
 | `information`, `informational`, `not_classified`, `not classified` | `info` |
@@ -99,6 +145,7 @@ Some channels can update an existing notification after ACK, Resolve, Shelve or 
 - [Slack](slack.md)
 - [Feishu / Lark](lark.md)
 - [Telegram](telegram.md)
+- [MAX ChatOps](max.md)
 - [Email](email.md)
 - [Email templates](email-channel-templates.md)
 - [Webhook-based channels](webhook-channels.md)
@@ -138,3 +185,7 @@ Browser push test sends to the current profile user. Real alert push sends to th
 ### Logs show `notification sent`, but the user did not receive it
 
 `notification sent` means IncidentRelay handed the message to the external provider or SMTP relay without an exception. It does not guarantee final mailbox, chat or phone delivery. Check the downstream provider logs as well.
+
+## MAX
+
+Create a MAX channel with its bot token and chat ID. The bot publishes alert cards and updates earlier posts. A custom message template is sent as plain text. If your deployment needs a private CA bundle for the MAX API, set `[max] ca_bundle` to a mounted PEM file. Only the MAX client uses it.

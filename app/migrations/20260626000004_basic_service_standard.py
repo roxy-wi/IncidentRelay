@@ -8,7 +8,7 @@ db = init_database()
 
 
 def upgrade():
-    for group in Group.select():
+    for group in Group.select(Group.id):
         ensure_basic_operational_standard(group)
 
     for service in Service.select().where(Service.deleted == False):

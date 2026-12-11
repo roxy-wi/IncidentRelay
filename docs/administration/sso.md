@@ -451,6 +451,12 @@ For ADFS, URI-style claims can be used if those are the claims actually sent by 
 
 IncidentRelay supports SAML security settings per provider.
 
+Start SAML sign-in from IncidentRelay. The browser has ten minutes to complete the request.
+Configure an HTTPS callback for cross-site identity providers so the browser can send its
+short-lived correlation cookie on the return POST. IncidentRelay accepts each request,
+response and assertion once across all web workers. For an IdP portal tile, use the
+IncidentRelay provider login URL as the launch URL.
+
 For the first setup, recommended settings are:
 
 ```text

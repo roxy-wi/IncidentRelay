@@ -21,6 +21,7 @@ from app.services.orchestration.validation import (
 )
 
 _REFERENCE_ACTIONS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
+    "set_coordinator": ("OnCallRole", ("coordinator_role_id",)),
     "set_team": ("Team", ("team_id", "value")),
     "set_route": ("AlertRoute", ("route_id", "value")),
     "set_service": ("Service", ("service_id", "value")),
@@ -104,6 +105,9 @@ def _validate_action_references(
         model_name, id_keys = reference_spec
         reference_id = _extract_reference_id(node, id_keys)
         if reference_id in (None, ""):
+            if action_type in {"set_team", "set_service"} and "label_key" in node:
+                # Rule validation checks the key. Its value is known only at intake.
+                continue
             errors.append(f"{rule_path}: {action_type} requires a reference id")
             continue
 
@@ -123,6 +127,9 @@ def _validate_action_references(
         entity = model.get_or_none(model.id == reference_id)
         if entity is None:
             errors.append(f"{rule_path}: referenced {model_name} does not exist")
+            continue
+        if action_type == "set_coordinator" and (not entity.team.active or entity.team.deleted):
+            errors.append(f"{rule_path}: referenced coordinator team is inactive")
             continue
         if action_type == "enqueue_webhook" and (
             not bool(getattr(entity, "enabled", False))

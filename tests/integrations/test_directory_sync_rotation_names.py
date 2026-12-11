@@ -83,13 +83,17 @@ def test_cyclic_rename_preserves_shift_links_and_preview(source, fetched, snapsh
 def test_new_schedule_can_take_a_name_vacated_in_same_import(source, fetched, snapshot):
     service.run(source.id)
     old_id = binding(source, "rotation", "s1").local_id
+    assert Rotation.get_by_id(old_id).on_call_role == "primary"
+    Rotation.update(on_call_role="incident_commander").where(Rotation.id == old_id).execute()
     schedules = snapshot["teams"][0]["schedules"]
     schedules[0]["name"] = "Renamed"
     schedules.insert(0, {"id": "new", "name": "Slot 1", "timezone": "UTC"})
     apply_preview(source)
     assert Rotation.get_by_id(old_id).name == "Renamed"
+    assert Rotation.get_by_id(old_id).on_call_role == "incident_commander"
     assert binding(source, "rotation", "s1").local_id == old_id
     assert Rotation.get_by_id(binding(source, "rotation", "new").local_id).name == "Slot 1"
+    assert Rotation.get_by_id(binding(source, "rotation", "new").local_id).on_call_role == "primary"
     assert service.run(source.id)["changes"] == []
 
 

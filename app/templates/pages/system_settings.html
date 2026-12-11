@@ -1,9 +1,10 @@
 <section id="system-settings" class="card" aria-labelledby="system-change-title">
   <div class="card-header">
-    <h2 id="system-change-title">{{ _('system_settings.change_title') }}</h2>
+    <h2 id="system-change-title">{{ _('system_settings.title') }}</h2>
     <button id="system-settings-reload" class="btn btn-reload" type="button">{{ _('common.reload') }}</button>
   </div>
   <div id="system-settings-controls" class="form-body is-hidden">
+    <h3>{{ _('system_settings.change_title') }}</h3>
     <div class="form-grid-2">
       {% for option in ('change_intake_enabled', 'change_worker_enabled') %}
       <div class="form-group">
@@ -13,6 +14,15 @@
           <span>{{ _('system_settings.' ~ option) }}</span>
         </label>
         <small id="system-{{ option }}-hint">{{ _('system_settings.' ~ option ~ '_hint') }}</small>
+      </div>
+      {% endfor %}
+    </div>
+    <h3>{{ _('system_settings.personal_channels') }}</h3>
+    <div class="form-grid-2" id="personal-channel-selectors">
+      {% for method, label in [('telegram', 'Telegram'), ('mattermost', 'Mattermost'), ('slack', 'Slack'), ('max', 'MAX')] %}
+      <div class="form-group">
+        <label for="personal-channel-{{ method }}">{{ label }}</label>
+        <select id="personal-channel-{{ method }}" class="input" data-method="{{ method }}" disabled></select>
       </div>
       {% endfor %}
     </div>

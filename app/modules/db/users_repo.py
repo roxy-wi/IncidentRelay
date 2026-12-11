@@ -1,8 +1,4 @@
-from functools import reduce
-from operator import or_
-
-from peewee import fn
-
+from app.modules.db.catalog_pagination import catalog_search
 from app.modules.db.models import (
     ApiToken,
     SsoIdentity,
@@ -39,27 +35,26 @@ def _normalize_page_size(value):
 
 
 def _build_user_search_condition(search):
-    """Build a simple user search condition."""
+    """Match user or contact text by substring, and numeric user IDs exactly."""
     search = str(search or "").strip()
 
     if not search:
         return None
 
-    pattern = f"%{search.lower()}%"
-    conditions = [
-        fn.LOWER(User.username) % pattern,
-        fn.LOWER(User.display_name) % pattern,
-        fn.LOWER(User.email) % pattern,
-        fn.LOWER(User.phone) % pattern,
-        fn.LOWER(User.telegram_user_id) % pattern,
-        fn.LOWER(User.slack_user_id) % pattern,
-        fn.LOWER(User.mattermost_user_id) % pattern,
-    ]
+    fields = (
+        User.username, User.display_name, User.email, User.phone,
+        User.telegram_user_id, User.slack_user_id, User.mattermost_user_id, User.max_user_id,
+    )
+    matches = catalog_search(fields, search)
 
-    if search.isdigit():
-        conditions.append(User.id == int(search))
+    # Long numeric contact identifiers can exceed the database integer range.
+    digits = search.lstrip("0") or "0"
+    if digits.isdecimal() and len(digits) <= 19:
+        user_id = int(digits)
+        if user_id <= 2**63 - 1:
+            matches |= User.id == user_id
 
-    return reduce(or_, conditions)
+    return matches
 
 
 def apply_user_search(query, search=None):
@@ -278,8 +273,8 @@ def create_user_if_missing(username, **kwargs):
     return create_user(username=username, **kwargs)
 
 
-def update_user(user_id, data):
-    """ Update a user."""
+def update_user(user_id, data, *, verify_max=False):
+    """Update only the supplied fields so independent profile edits can coexist."""
     user = get_user(user_id)
     for field in [
         "username",
@@ -290,20 +285,35 @@ def update_user(user_id, data):
         "timezone",
         "locale",
         "theme",
+        "interface_style",
         "telegram_user_id",
         "slack_user_id",
         "mattermost_user_id",
+        "shift_messengers",
+        "shift_reminder_minutes",
         "notify_oncall_shift_start_email",
         "notify_oncall_shift_end_email",
-        "notify_oncall_shift_start_mattermost",
         "active",
         "is_admin",
         "password_hash",
     ]:
         if field in data:
             setattr(user, field, data[field])
-    user.save()
+    if "max_user_id" in data and data["max_user_id"] != user.max_user_id:
+        user.max_user_id = data["max_user_id"]
+        user.max_user_verified = True if verify_max and user.max_user_id else None
+        user.max_link_token_hash = None
+        user.max_link_expires_at = None
+    if user.dirty_fields:
+        user.save(only=user.dirty_fields)
     return user
+
+
+def clear_max_identity(user_id):
+    """Unlink one MAX account and revoke all outstanding link codes."""
+    return User.update(
+        max_user_id=None, max_user_verified=None, max_link_token_hash=None, max_link_expires_at=None,
+    ).where(User.id == user_id).execute()
 
 
 def get_user_or_none(user_id, include_deleted=False):
@@ -358,6 +368,10 @@ def soft_delete_user(user_id):
         ).execute()
 
         user.active = False
+        user.max_user_id = None
+        user.max_user_verified = None
+        user.max_link_token_hash = None
+        user.max_link_expires_at = None
         user.is_admin = False
         user.deleted = True
         user.deleted_at = now
@@ -469,6 +483,18 @@ def get_user_by_telegram_id(telegram_user_id):
 
     return User.get_or_none(
         (User.telegram_user_id == str(telegram_user_id))
+        & (User.deleted == False)
+        & (User.active == True)
+    )
+
+
+def get_user_by_max_id(max_user_id):
+    """Only active, non-deleted identities can perform MAX ChatOps actions."""
+    if not max_user_id:
+        return None
+    return User.get_or_none(
+        (User.max_user_id == str(max_user_id))
+        & (User.max_user_verified == True)
         & (User.deleted == False)
         & (User.active == True)
     )

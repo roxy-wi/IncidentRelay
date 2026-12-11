@@ -1,11 +1,12 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import EmailStr, Field, field_validator
 
 from app.api.schemas.base import ApiModel
 from app.i18n import normalize_locale
-from app.ui_preferences import normalize_theme
+from app.notifiers.types import PERSONAL_MESSENGERS, PersonalMessenger
+from app.ui_preferences import normalize_theme, validate_interface_style
 from app.api.schemas.limits import (
     CONTACT_ID_MAX_LENGTH,
     DISPLAY_NAME_MAX_LENGTH,
@@ -31,6 +32,7 @@ class ProfileUpdateSchema(ApiModel):
     timezone: Optional[str] = Field(default=None, max_length=64)
     locale: Optional[str] = Field(default=None, max_length=16)
     theme: Optional[str] = Field(default=None, max_length=16)
+    interface_style: str | None = Field(default=None, max_length=32)
     color: str | None = Field(
         default=None, min_length=7, max_length=7, pattern=r"^#[0-9a-fA-F]{6}$",
     )
@@ -46,9 +48,21 @@ class ProfileUpdateSchema(ApiModel):
         default=None,
         max_length=CONTACT_ID_MAX_LENGTH,
     )
+    shift_messengers: list[PersonalMessenger] | None = None
+    shift_reminder_minutes: Literal[0, 15, 30, 60, 1440] | None = None
     notify_oncall_shift_start_email: bool | None = None
     notify_oncall_shift_end_email: bool | None = None
-    notify_oncall_shift_start_mattermost: bool | None = None
+
+    @field_validator("shift_messengers")
+    @classmethod
+    def normalize_shift_messengers(cls, methods):
+        """Store a unique selection in the order shown in the profile."""
+        return [method for method in PERSONAL_MESSENGERS if method in (methods or ())]
+
+    @field_validator("shift_reminder_minutes")
+    @classmethod
+    def clear_reminder(cls, value):
+        return value or 0
 
     @field_validator("phone")
     @classmethod
@@ -103,6 +117,8 @@ class ProfileUpdateSchema(ApiModel):
             raise ValueError("unsupported theme")
 
         return normalized or "system"
+
+    _check_interface_style = field_validator("interface_style")(validate_interface_style)
 
 
 class ProfileTokenCreateSchema(ApiModel):

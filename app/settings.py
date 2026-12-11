@@ -155,6 +155,7 @@ class Config:
     """
 
     SECRET_KEY = settings.get("main", "secret_key", "") or ""
+    MAX_CA_BUNDLE = settings.get("max", "ca_bundle", "")
     DEFAULT_TIMEZONE = settings.get("main", "timezone", "UTC")
 
     # Intentional default for container/reverse-proxy deployments. Operators
@@ -190,6 +191,11 @@ class Config:
         "logging",
         "telegram_worker_file",
         "./logs/incidentrelay-telegram-worker.log",
+    )
+    LOG_MAX_WORKER_FILE = settings.get(
+        "logging",
+        "max_worker_file",
+        "./logs/incidentrelay-max-worker.log",
     )
     LOG_SLACK_WORKER_FILE = settings.get(
         "logging",
@@ -329,6 +335,7 @@ class Config:
         30,
     )
 
+    # Deprecated fallback for existing Mattermost bot channels without a callback_secret.
     MATTERMOST_ACTION_SECRET = settings.get("mattermost", "action_secret", SECRET_KEY) or SECRET_KEY
     MATTERMOST_API_URL = settings.get("mattermost", "api_url", "")
     MATTERMOST_BOT_TOKEN = settings.get("mattermost", "bot_token", "")
@@ -368,6 +375,11 @@ class Config:
     )
 
     TELEGRAM_PROXY_URL = settings.get("telegram", "proxy_url", "")
+    TELEGRAM_SHELVE_DURATIONS = settings.get(
+        "telegram",
+        "shelve_durations",
+        "1h",
+    )
 
     ONCALL_SHIFT_EMAIL_CHECK_INTERVAL_SECONDS = settings.get_int(
         "oncall",

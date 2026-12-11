@@ -1,4 +1,8 @@
 {
+  "orchestrations.rule_editor.reference_mode": "Способ выбора",
+  "orchestrations.rule_editor.from_catalog": "Из каталога",
+  "orchestrations.rule_editor.from_label": "По метке алерта",
+  "orchestrations.rule_editor.label_key": "Имя метки без префикса labels.",
   "nav.event_orchestration": "Оркестрация событий",
   "pages.orchestrations.title": "Оркестрация событий",
   "pages.orchestrations.subtitle": "Маршрутизация, обогащение, подавление и автоматизация входящих событий",
@@ -97,6 +101,7 @@
   "orchestrations.executions.applied": "Применено",
   "orchestrations.executions.not_applied": "Не применено",
   "orchestrations.executions.candidate_actual": "Кандидат → фактическая обработка",
+  "orchestrations.executions.diff_unavailable": "Для сравнения не хватает входных или выходных данных.",
   "orchestrations.webhooks.title": "Webhook-действия",
   "orchestrations.webhooks.help": "Переиспользуемые зашифрованные исходящие действия, выполняемые асинхронно.",
   "orchestrations.webhooks.name": "Название",

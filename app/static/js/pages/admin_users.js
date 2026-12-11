@@ -12,7 +12,8 @@ let adminUsersPagination = {
     has_next: false,
 };
 let adminUsersSearchTimer = null;
-let adminUsersLastAppliedQueryString = null;
+let adminUsersRequest = 0;
+let adminUserMaxRequest = 0;
 
 
 function isCurrentAdminUser(user) {
@@ -52,9 +53,15 @@ function refreshAdminUsers() {
     /*
      * Refresh admin user table.
      */
-    applyAdminUsersQueryParams();
+    clearTimeout(adminUsersSearchTimer);
+    if (normalizeAppRoutePath(location.pathname) !== "/admin/users") return;
+
+    const requestId = ++adminUsersRequest;
+    const isCurrent = () => requestId === adminUsersRequest
+        && normalizeAppRoutePath(location.pathname) === "/admin/users";
 
     apiGet(buildAdminUsersApiUrl(), function (response) {
+        if (!isCurrent()) return;
         adminUsersCache = adminUsersResponseItems(response);
         adminUsersPagination = adminUsersResponsePagination(response);
         adminUsersCurrentPage = adminUsersPagination.page || adminUsersCurrentPage;
@@ -64,6 +71,8 @@ function refreshAdminUsers() {
         renderAdminUsersSummaryFromResponse(response, adminUsersCache);
         renderAdminUsersTable(adminUsersCache);
         renderAdminUsersPagination(adminUsersPagination);
+    }, function (xhr) {
+        if (isCurrent()) showApiError(xhr);
     });
 }
 
@@ -275,6 +284,11 @@ function renderAdminUserMessengers(user) {
             .addClass("details-meta")
             .text(i18n.t("users.row.mattermost", {id: user.mattermost_user_id || "-"}))
     );
+    box.append(
+        $("<div>")
+            .addClass("details-meta")
+            .text(i18n.t("users.row.max", {id: user.max_user_id || "-"}))
+    );
 
     return box;
 }
@@ -447,15 +461,7 @@ function resetAdminUsersPagination() {
 
 
 function applyAdminUsersQueryParams() {
-    const queryString = window.location.search || "";
-
-    if (adminUsersLastAppliedQueryString === queryString) {
-        return;
-    }
-
-    adminUsersLastAppliedQueryString = queryString;
-
-    const params = new URLSearchParams(queryString);
+    const params = new URLSearchParams(window.location.search);
 
     $("#admin-users-search").val(params.get("search") || "");
 
@@ -493,7 +499,6 @@ function writeAdminUsersQueryParams() {
     const nextUrl = window.location.pathname + (query ? "?" + query : "");
 
     history.replaceState({path: nextUrl}, "", nextUrl);
-    adminUsersLastAppliedQueryString = window.location.search || "";
 }
 
 
@@ -558,6 +563,10 @@ function collectAdminUserPayload() {
         active: $("#admin-user-active").is(":checked"),
     };
 
+    const maxId = $("#admin-user-max").val().trim();
+    if (!$("#admin-user-id").val() || maxId !== ($("#admin-user-max").data("storedValue") || "")) {
+        payload.max_user_id = maxId || null;
+    }
     const groupId = $("#admin-user-group").val();
 
     payload.group_id = groupId ? Number(groupId) : null;
@@ -628,6 +637,9 @@ function fillAdminUserForm(user) {
     $("#admin-user-email").val(user.email || "");
     $("#admin-user-phone").val(user.phone || "");
     $("#admin-user-telegram").val(user.telegram_user_id || "");
+    adminUserMaxRequest += 1;
+    $("#admin-user-max").val(user.max_user_id || "").data("storedValue", user.max_user_id || "");
+    $("#admin-user-max-command, #admin-user-max-status").text("");
     $("#admin-user-slack").val(user.slack_user_id || "");
     $("#admin-user-mattermost").val(user.mattermost_user_id || "");
     $("#admin-user-password").val("");
@@ -739,6 +751,10 @@ function resetAdminUserForm() {
     $("#admin-user-email").val("");
     $("#admin-user-phone").val("");
     $("#admin-user-telegram").val("");
+    adminUserMaxRequest += 1;
+    $("#admin-user-max").val("").data("storedValue", "");
+    $("#admin-user-max-command, #admin-user-max-status").text("");
+    $("#admin-user-max-actions").hide().find("button").prop("disabled", true);
     $("#admin-user-slack").val("");
     $("#admin-user-mattermost").val("");
     $("#admin-user-password").val("");
@@ -854,6 +870,10 @@ function canManageGroupId(groupId) {
 function applyAdminUserFormPermissions(user) {
     const isGlobal = isGlobalAdminUser();
     const isSelf = !!(user && isCurrentAdminUser(user));
+    $("#admin-user-max").prop("readonly", !isGlobal);
+    $("#admin-user-max-actions").toggle(!!(isGlobal && user && user.id));
+    $("#admin-user-max-link").prop("disabled", !isGlobal || !user || !user.id || !user.active);
+    $("#admin-user-max-check, #admin-user-max-unlink").prop("disabled", !isGlobal || !user || !user.id);
 
     $("#admin-user-is-admin")
         .prop("disabled", !isGlobal)
@@ -877,17 +897,57 @@ function applyAdminUserFormPermissions(user) {
 }
 
 
+function runAdminUserMaxAction(action) {
+    const userId = String($("#admin-user-id").val() || "");
+    if (!userId || !isGlobalAdminUser()) return;
+    const generation = ++adminUserMaxRequest;
+    const buttons = $("#admin-user-max-actions button");
+    const disabledStates = buttons.map(function () { return this.disabled; }).get();
+    buttons.prop("disabled", true);
+    const complete = function (callback) {
+        return function (data) {
+            if (generation !== adminUserMaxRequest || userId !== String($("#admin-user-id").val())) return;
+            buttons.each(function (index) { this.disabled = disabledStates[index]; });
+            callback(data);
+        };
+    };
+    const failed = complete(function (xhr) { showApiError(xhr); });
+    const endpoint = "/api/admin/users/" + userId;
+    if (action === "link") {
+        apiPost(endpoint + "/max-link", {}, complete(function (data) {
+            $("#admin-user-max-command").text(data.command);
+            $("#admin-user-max-status").text("");
+        }), failed);
+    } else if (action === "unlink") {
+        apiDelete(endpoint + "/max-link", complete(function () {
+            $("#admin-user-max").val("").data("storedValue", "");
+            $("#admin-user-max-command").text("");
+            $("#admin-user-max-status").text(i18n.t("users.max.not_linked"));
+            refreshAdminUsers();
+        }), failed);
+    } else if (action === "check") {
+        apiGet(endpoint, complete(function (user) {
+            const previousId = $("#admin-user-max").data("storedValue") || "";
+            $("#admin-user-max").val(user.max_user_id || "").data("storedValue", user.max_user_id || "");
+            $("#admin-user-max-status").text(user.max_user_verified
+                ? i18n.t("users.max.linked", {id: user.max_user_id})
+                : i18n.t(user.max_user_id ? "profile.max.unverified" : "users.max.not_linked"));
+            $("#admin-user-max-link").prop("disabled", !user.active);
+            if ((user.max_user_id || "") !== previousId) $("#admin-user-max-command").text("");
+        }), failed);
+    }
+}
+
+$(document).on("click", "#admin-user-max-link", function () { runAdminUserMaxAction("link"); });
+$(document).on("click", "#admin-user-max-check", function () { runAdminUserMaxAction("check"); });
+$(document).on("click", "#admin-user-max-unlink", function () { runAdminUserMaxAction("unlink"); });
 $(document).on("click", "#reload-admin-users", refreshAdminUsers);
 $(document).on("input", "#admin-users-search", function () {
-    if (adminUsersSearchTimer) {
-        clearTimeout(adminUsersSearchTimer);
-    }
-
-    adminUsersSearchTimer = setTimeout(function () {
-        resetAdminUsersPagination();
-        writeAdminUsersQueryParams();
-        refreshAdminUsers();
-    }, 250);
+    ++adminUsersRequest;
+    clearTimeout(adminUsersSearchTimer);
+    resetAdminUsersPagination();
+    writeAdminUsersQueryParams();
+    adminUsersSearchTimer = setTimeout(refreshAdminUsers, 250);
 });
 $(document).on("click", "#new-admin-user", openNewAdminUserModal);
 $(document).on("click", "#admin-save-user", saveAdminUser);
@@ -927,9 +987,5 @@ $(document).on("click", "#admin-users-next-page", function () {
 
     adminUsersCurrentPage += 1;
     writeAdminUsersQueryParams();
-    refreshAdminUsers();
-});
-window.addEventListener("popstate", function () {
-    adminUsersLastAppliedQueryString = null;
     refreshAdminUsers();
 });

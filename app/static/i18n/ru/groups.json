@@ -1,4 +1,6 @@
 {
+  "groups.form.default_interface_style": "Оформление группы по умолчанию",
+  "groups.form.application_default": "По умолчанию в приложении",
   "groups.summary.groups": "Группы",
   "groups.summary.groups_hint": "Доступные группы разграничения доступа",
   "groups.summary.active": "Активные",

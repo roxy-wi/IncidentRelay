@@ -1,4 +1,7 @@
 {
+  "system_settings.title": "Paramètres système",
+  "system_settings.personal_channels": "Bots de messagerie privée",
+  "system_settings.no_personal_channel": "Aucun canal sélectionné",
   "pages.system-settings.title": "Paramètres système",
   "system_settings.change_title": "Paramètres de Change Intelligence",
   "system_settings.change_intake_enabled": "Accepter les événements de changement",

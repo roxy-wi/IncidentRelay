@@ -2,8 +2,11 @@ import json
 import secrets
 
 from authlib.integrations.requests_client import OAuth2Session
-from flask import Blueprint, Response, jsonify, redirect, request, session
+from flask import Blueprint, Response, current_app, jsonify, redirect, request, session
+from itsdangerous import BadData, URLSafeTimedSerializer
+from lxml.etree import XMLSyntaxError
 from onelogin.saml2.auth import OneLogin_Saml2_Auth
+from onelogin.saml2.errors import OneLogin_Saml2_Error, OneLogin_Saml2_ValidationError
 from onelogin.saml2.settings import OneLogin_Saml2_Settings
 from authlib.jose import JsonWebKey, JsonWebToken
 from authlib.jose.errors import JoseError as AuthlibJoseError
@@ -12,6 +15,7 @@ from authlib.oidc.core import CodeIDToken
 
 from app.modules.db import sso_repo
 from app.services.audit import write_audit
+from app.services.saml_login import LOGIN_TIMEOUT, RequestBoundSamlResponse, consume_saml_login
 from app.modules.sso.crypto import decrypt_secret
 from app.modules.sso.sso_login import (
     SsoLoginError,
@@ -471,6 +475,15 @@ def _build_saml_settings(provider):
     }
 
 
+def _saml_state_cookie(provider):
+    """Scope the signed correlation cookie to this SP and provider."""
+    secure = (Config.JWT_COOKIE_SECURE or request.is_secure
+              or (provider.saml_sp_acs_url or Config.PUBLIC_BASE_URL).lower().startswith("https://"))
+    name = ("__Host-" if secure else "") + f"ir_saml_login_{provider.id}"
+    signer = URLSafeTimedSerializer(current_app.secret_key, salt=f"saml-login-v1:{provider.id}")
+    return name, secure, signer
+
+
 def _saml_login(provider):
     """Start SAML login flow."""
     if not provider.saml_idp_entity_id or not provider.saml_idp_sso_url:
@@ -492,11 +505,14 @@ def _saml_login(provider):
         old_settings=settings,
     )
 
-    session[f"sso_return_to:{provider.slug}"] = normalize_auth_redirect_target(
-        request.args.get("next")
+    response = redirect(auth.login())
+    name, secure, signer = _saml_state_cookie(provider)
+    # A cross-site IdP POST needs this cookie even when the regular session is Lax.
+    response.set_cookie(
+        name, signer.dumps([auth.get_last_request_id(), normalize_auth_redirect_target(request.args.get("next"))]),
+        max_age=LOGIN_TIMEOUT, secure=secure, httponly=True, samesite="None" if secure else "Lax",
     )
-
-    return redirect(auth.login())
+    return response
 
 
 def _flatten_saml_attributes(provider, attributes, name_id):
@@ -518,6 +534,13 @@ def _flatten_saml_attributes(provider, attributes, name_id):
 
 def _saml_callback(provider):
     """Complete SAML login flow."""
+    name, secure, signer = _saml_state_cookie(provider)
+    try:
+        request_id, redirect_to = signer.loads(request.cookies.get(name, ""), max_age=LOGIN_TIMEOUT)
+    except BadData:
+        return jsonify(error="sso_saml_login_required", message="Start a new SAML login in this browser."), 401
+    if not request.form.get("SAMLResponse"):
+        return jsonify(error="sso_saml_callback_failed", message="A SAML response is required."), 400
     try:
         settings = _build_saml_settings(provider)
     except SsoLoginError as exc:
@@ -531,7 +554,11 @@ def _saml_callback(provider):
         old_settings=settings,
     )
 
-    auth.process_response()
+    auth.response_class = RequestBoundSamlResponse
+    try:
+        auth.process_response(request_id=request_id)
+    except (ValueError, XMLSyntaxError, OneLogin_Saml2_Error, OneLogin_Saml2_ValidationError):
+        return jsonify(error="sso_saml_callback_failed", message="Invalid SAML response."), 400
 
     errors = auth.get_errors()
     if errors:
@@ -547,13 +574,14 @@ def _saml_callback(provider):
             "message": "SAML response was not authenticated",
         }), 401
 
+    if not consume_saml_login(provider.id, request_id, auth):
+        return jsonify(error="sso_saml_login_invalid", message="Start a new SAML login in this browser."), 401
+
     claims = _flatten_saml_attributes(
         provider,
         auth.get_attributes(),
         auth.get_nameid(),
     )
-
-    redirect_to = session.pop(f"sso_return_to:{provider.slug}", "/")
 
     try:
         user = complete_sso_login(provider, claims)
@@ -576,7 +604,9 @@ def _saml_callback(provider):
         transport="sso",
     )
 
-    return build_sso_login_response(user, redirect_to=redirect_to)
+    response = build_sso_login_response(user, redirect_to=redirect_to)
+    response.delete_cookie(name, secure=secure, httponly=True, samesite="None" if secure else "Lax")
+    return response
 
 
 @sso_auth_bp.route("/<slug>/login", methods=["GET"])

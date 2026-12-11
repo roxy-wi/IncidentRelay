@@ -1,3 +1,4 @@
+{% set personal_messengers = [('telegram', 'Telegram'), ('mattermost', 'Mattermost'), ('slack', 'Slack'), ('max', 'MAX')] %}
 <div class="first-div-page-layout page-stack">
     <section class="card">
         <div class="card-header">
@@ -120,6 +121,16 @@
                                 placeholder="123456789"
                             >
 
+                            <label for="profile-max">{{ _('profile.fields.max') }}</label>
+                            <input id="profile-max" class="input" type="text" readonly>
+                            <span id="profile-max-status" class="muted" role="status"></span>
+                            <div class="table-actions">
+                                <button id="profile-max-link" type="button" class="btn btn-secondary">{{ _('profile.max.link') }}</button>
+                                <button id="profile-max-unlink" type="button" class="btn btn-secondary">{{ _('profile.max.unlink') }}</button>
+                            </div>
+                            <p class="muted">{{ _('profile.max.help') }}</p>
+                            <code id="profile-max-command"></code>
+
                             <label for="profile-slack">{{ _('profile.fields.slack') }}</label>
                             <input
                                 id="profile-slack"
@@ -137,6 +148,7 @@
                                 autocomplete="off"
                                 placeholder="9x8y7z6abc"
                             >
+
                         </div>
                     </section>
 
@@ -161,6 +173,16 @@
                                 <span class="field-hint">
                                     {{ _('profile.fields.language_help') }}
                                 </span>
+                            </label>
+
+                            <label class="form-field">
+                                <span>{{ _('profile.fields.interface_style') }}</span>
+                                <select id="profile-interface-style" class="input">
+                                    <option value=""{% if interface_style_override not in interface_styles %} selected{% endif %}>{{ _('profile.fields.follow_group_style') }}</option>
+                                    {% for style in interface_styles.values() %}
+                                    <option value="{{ style.id }}"{% if style.id == interface_style_override %} selected{% endif %}>{{ style.label(current_locale) }}</option>
+                                    {% endfor %}
+                                </select>
                             </label>
 
                             <label class="form-field">
@@ -304,15 +326,19 @@
 
                     <div class="form-divider"></div>
 
-                    <label class="md-switch" for="profile-notify-shift-start-mattermost">
-                        <input id="profile-notify-shift-start-mattermost" type="checkbox">
-                        <span class="md-switch-ui"></span>
-                        <span>
-                            <strong>{{ _('profile.shift_notifications.mm_start') }}</strong>
-                            <small>{{ _('profile.shift_notifications.mm_start_help') }}</small>
-                        </span>
+                    {% for method, label in personal_messengers %}
+                    <label class="md-switch">
+                        <input type="checkbox" class="profile-shift-messenger" value="{{ method }}">
+                        <span class="md-switch-ui"></span><span>{{ _('profile.shift_notifications.start_via') }} {{ label }}</span>
                     </label>
-
+                    {% endfor %}
+                    <label for="profile-shift-reminder">{{ _('profile.shift_notifications.reminder') }}</label>
+                    <select id="profile-shift-reminder" class="input">
+                        <option value="0">{{ _('profile.rules.off') }}</option>
+                        {% for minutes in [15, 30, 60, 1440] %}
+                        <option value="{{ minutes }}">{{ minutes }} {{ _('profile.shift_notifications.minutes') }}</option>
+                        {% endfor %}
+                    </select>
                     <div id="profile-shift-notification-status" class="inline-status"></div>
 
                     <div class="details-list">
@@ -459,6 +485,9 @@
                                 <select id="notification-rule-method" class="input">
                                     <option value="browser_push">{{ _('profile.rules.browser_push') }}</option>
                                     <option value="email">{{ _('profile.fields.email') }}</option>
+                                    {% for method, label in personal_messengers %}
+                                    <option value="{{ method }}">{{ label }}</option>
+                                    {% endfor %}
                                     <option value="voice_call">{{ _('profile.rules.voice_call') }}</option>
                                 </select>
 
@@ -496,6 +525,8 @@
 
                             <div class="form-body">
                                 <div>
+                                    <label for="notification-rule-priorities">{{ _('profile.rules.priorities') }}</label>
+                                    <select multiple id="notification-rule-priorities" class="input"></select>
                                     <label>{{ _('profile.rules.severities') }}</label>
                                     <div class="checkbox-grid">
                                         <label class="md-checkbox">
@@ -542,6 +573,10 @@
                                             <span>{{ _('profile.events.acknowledged') }}</span>
                                         </label>
                                         <label class="md-checkbox">
+                                            <input type="checkbox" class="notification-rule-event-type" value="responder_requested">
+                                            <span>{{ _('profile.events.responder_requested') }}</span>
+                                        </label>
+                                        <label class="md-checkbox">
                                             <input type="checkbox" class="notification-rule-event-type" value="resolved">
                                             <span>{{ _('profile.events.resolved') }}</span>
                                         </label>
@@ -566,7 +601,7 @@
             </div>
         </div>
 
-        <script src="{{ url_for('static', filename='js/components/profile/profile-notification-rules.js') }}"></script>
+        <script src="{{ url_for('static', filename='js/components/profile/profile-notification-rules.js', v='6c17d5de1e97') }}"></script>
     </div>
 
     <section

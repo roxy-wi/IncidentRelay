@@ -335,6 +335,7 @@ function fillRouteSourceFilter(routes) {
         webhook: true,
         sentry: true,
         librenms: true,
+        yandex_monium: true,
         uptime_kuma: true
     };
 
@@ -724,11 +725,11 @@ function renderRouteServiceRuleRow(rule) {
         );
     }
 
-    matchersCell.append(
-        $("<code>")
-            .addClass("inline-code")
-            .text(JSON.stringify(rule.matchers || {}))
-    );
+    if (rule.match_all) {
+        matchersCell.text(i18n.t("routes.rules.match_all"));
+    } else {
+        matchersCell.append($("<code>").addClass("inline-code").text(JSON.stringify(rule.matchers || {})));
+    }
 
     row.append(matchersCell);
 
@@ -774,12 +775,18 @@ function renderRouteServiceRuleRow(rule) {
     return row;
 }
 
+function updateServiceRuleConditions() {
+    $("#service-rule-conditions").toggleClass("is-hidden", $("#service-rule-match-all").is(":checked"));
+}
+
 function resetServiceRuleForm() {
     $("#service-rule-form-title").text(i18n.t("routes.rules.create"));
     $("#service-rule-id").val("");
     $("#service-rule-name").val("");
     $("#service-rule-service").val("");
     $("#service-rule-position").val("0");
+    $("#service-rule-match-all").prop("checked", false);
+    updateServiceRuleConditions();
     $("#service-rule-enabled").prop("checked", true);
 
     fillMatcherPresetSelect("#service-rule-matcher-preset", routeServiceRuleMatcherPresetsCache, null);
@@ -794,6 +801,8 @@ function editRouteServiceRule(rule) {
     $("#service-rule-name").val(rule.name || "");
     $("#service-rule-service").val(rule.service_id || "");
     $("#service-rule-position").val(rule.position || 0);
+    $("#service-rule-match-all").prop("checked", rule.match_all);
+    updateServiceRuleConditions();
     $("#service-rule-enabled").prop("checked", rule.enabled !== false);
 
     const matcherPresetId = rule.matcher_preset_id || (rule.matcher_preset ? rule.matcher_preset.id : null);
@@ -805,6 +814,8 @@ function editRouteServiceRule(rule) {
 }
 
 function collectRouteServiceRulePayload() {
+    const matchAll = $("#service-rule-match-all").is(":checked");
+    const presetId = Number($("#service-rule-matcher-preset").val()) || null;
     return {
         team_id: Number($("#service-rule-team").val()),
         route_id: $("#service-rule-route").val() ? Number($("#service-rule-route").val()) : null,
@@ -812,8 +823,9 @@ function collectRouteServiceRulePayload() {
         position: Number($("#service-rule-position").val() || 0),
         name: $("#service-rule-name").val(),
         description: null,
-        matcher_preset_id: $("#service-rule-matcher-preset").val() ? Number($("#service-rule-matcher-preset").val()) : null,
-        matchers: getMatcherEditorValue("#service-rule-matchers", {}),
+        match_all: matchAll,
+        matcher_preset_id: matchAll ? null : presetId,
+        matchers: matchAll ? {} : getMatcherEditorValue("#service-rule-matchers", {}),
         enabled: $("#service-rule-enabled").is(":checked"),
     };
 }
@@ -827,7 +839,7 @@ function saveRouteServiceRule() {
         return;
     }
 
-    if (!payload.matcher_preset_id && !Object.keys(payload.matchers || {}).length) {
+    if (!payload.match_all && !payload.matcher_preset_id && !Object.keys(payload.matchers || {}).length) {
         showAppError(i18n.t("routes.rules.matcher_required"));
         return;
     }
@@ -1166,6 +1178,7 @@ function updateRouteSourceUi() {
         "is-hidden",
         !isNagios
     );
+    $("#route-yandex-monium-help").toggleClass("is-hidden", source !== "yandex_monium");
     $("#route-uptime-kuma-help").toggleClass(
         "is-hidden",
         !isUptimeKuma
@@ -1240,6 +1253,8 @@ function updateRouteSourceUi() {
             $("#route-group-by").val(
                 '["rmon_check_id","rmon_check_type"]'
             );
+        } else if (source === "yandex_monium") {
+            $("#route-group-by").val("[]");
         } else if (source === "uptime_kuma") {
             $("#route-group-by").val(
                 '["uptime_kuma_monitor_id"]'
@@ -1662,6 +1677,10 @@ function getRouteIntakePath(route) {
         return "/api/integrations/nagios";
     }
 
+    if (source === "yandex_monium") {
+        return "/api/integrations/yandex-monium";
+    }
+
     if (source === "uptime_kuma") {
         return "/api/integrations/uptime-kuma";
     }
@@ -1778,6 +1797,15 @@ function buildRouteIntakeCurl(route, token) {
         ].join("\n");
     }
 
+    if (source === "yandex_monium") {
+        return [
+            `curl -X POST '${url}' \\`,
+            "  -H 'Content-Type: application/json' \\",
+            `  -H 'Authorization: Bearer ${token || "<route-token>"}' \\`,
+            "  -d '{\"external_id\":\"latency\",\"fingerprint\":\"monium:639a28380e7d62084f64b44b8f7a19af7290a7cc33ae87785b8a08fd7eb541f0\",\"status\":\"firing\",\"severity\":\"critical\",\"title\":\"Database latency\",\"labels\":{\"host\":\"db1\"}}'"
+        ].join("\n");
+    }
+
     if (source === "uptime_kuma") {
         return [
             "# " + i18n.t("routes.intake.uptime_kuma_example_comment"),
@@ -1863,6 +1891,9 @@ function showRouteIntakeDetails(route) {
     } else if (isNagios) {
         subtitleKey = "routes.intake.nagios_subtitle";
         helpKey = "routes.intake.nagios_help";
+    } else if (source === "yandex_monium") {
+        subtitleKey = "routes.intake.yandex_monium_subtitle";
+        helpKey = "routes.form.yandex_monium_help";
     } else if (isUptimeKuma) {
         subtitleKey = "routes.intake.uptime_kuma_subtitle";
         helpKey = "routes.intake.uptime_kuma_help";
@@ -2076,3 +2107,4 @@ $(document).on("click", "#copy-route-intake-curl", copyRouteIntakeCurl);
 $(document).on("change", "#route-notification-channel-mode", updateRouteNotificationChannelModeUi);
 $(document).on("change", "#route-matcher-preset", updateRouteMatcherPresetHint);
 $(document).on("change", "#service-rule-matcher-preset", updateServiceRuleMatcherPresetHint);
+$(document).on("change", "#service-rule-match-all", updateServiceRuleConditions);

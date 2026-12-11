@@ -1,5 +1,6 @@
 import json
 
+from app.modules.db.models import IncidentMerge
 from app.modules.user_colors import user_color
 from app.services.serializers.common import serialize_utc_datetime
 
@@ -14,6 +15,7 @@ def serialize_incident(incident, *, current_user=None, include_details=False):
     data = {
         "id": incident.id,
         "type": "incident",
+        "coordinator": incident.coordinator,
         "team_id": incident.team_id,
         "team_name": getattr(team, "name", None),
         "team_slug": getattr(team, "slug", None),
@@ -46,7 +48,12 @@ def serialize_incident(incident, *, current_user=None, include_details=False):
         "updated_at": serialize_utc_datetime(incident.updated_at),
     }
     if include_details:
+        merged_into_id = None
+        if incident.workflow_status == "closed":
+            merged_into_id = (IncidentMerge.select(IncidentMerge.merged_into)
+                              .where(IncidentMerge.source == incident.id).scalar())
         data.update({
+            "merged_into_id": merged_into_id,
             "summary": incident.summary,
             "root_cause": incident.root_cause,
             "resolution_summary": incident.resolution_summary,
@@ -77,18 +84,26 @@ def serialize_alert_group_incident_link(link, *, current_user=None):
 
 
 def serialize_incident_link(link, *, current_user=None):
-    """Include the technical team's permission for removing this link."""
+    """Serialize the link, its Incident revision and available link actions."""
     from app.services.rbac import can_respond_team, is_admin_user
 
     group = link.alert_group
+    incident = link.incident
     can_unlink = bool(current_user and group and (
         can_respond_team(current_user, group.team_id) if group.team_id
         else is_admin_user(current_user)
     ))
     return {
-        "permissions": {"can_unlink": can_unlink},
+        "permissions": {
+            "can_unlink": can_unlink,
+            "can_change_relation_type": bool(
+                can_unlink and link.removed_at is None and group.team_id == incident.team_id
+                and incident.workflow_status not in {"closed", "cancelled"}
+            ),
+        },
         "id": link.id,
         "incident_id": link.incident_id,
+        "incident_row_version": incident.row_version,
         "alert_group_id": link.alert_group_id,
         "relation_type": link.relation_type,
         "active": link.removed_at is None,

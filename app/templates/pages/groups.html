@@ -116,6 +116,17 @@
                 autocomplete="off"
               >
 
+              <label for="group-coordinator">{{ _('shared.coordinator.label') }}</label>
+              <select id="group-coordinator" class="input" disabled></select>
+
+              <label for="group-interface-style">{{ _('groups.form.default_interface_style') }}</label>
+              <select id="group-interface-style" class="input">
+                <option value="">{{ _('groups.form.application_default') }}</option>
+                {% for style in interface_styles.values() %}
+                <option value="{{ style.id }}">{{ style.label(current_locale) }}</option>
+                {% endfor %}
+              </select>
+
               <label for="group-description">{{ _('groups.form.description') }}</label>
               <textarea
                 id="group-description"

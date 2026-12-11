@@ -15,9 +15,11 @@ from app.services.maintenance import (
 )
 from app.services.rbac import (
     current_user,
+    require_group_read,
     require_team_read,
 )
 from app.services.serializers.services import (
+    readable_maintenance_window,
     serialize_maintenance_window,
 )
 from app.services.validation import (
@@ -43,32 +45,21 @@ def _current_user_id():
     return user.id
 
 
-def _check_window_read(window):
-    for scope in window.scopes:
-        if scope.team_id:
-            error = require_team_read(scope.team_id)
-            if error:
-                return error
-
-        if scope.service_id and scope.service:
-            error = require_team_read(scope.service.team_id)
-            if error:
-                return error
-
-        if scope.route_id and scope.route:
-            error = require_team_read(scope.route.team_id)
-            if error:
-                return error
-
-    return None
-
-
 @maintenance_bp.route("", methods=["GET"])
 def list_maintenance_windows():
+    user = _request_user()
+    if not user:
+        return make_error_response("unauthorized", "Authentication is required.", 401)
+
     team_id = request.args.get("team_id", type=int)
     service_id = request.args.get("service_id", type=int)
     route_id = request.args.get("route_id", type=int)
     group_id = request.args.get("group_id", type=int)
+
+    if group_id:
+        error = require_group_read(group_id)
+        if error:
+            return error
 
     if team_id:
         error = require_team_read(team_id)
@@ -84,17 +75,7 @@ def list_maintenance_windows():
         include_finished=request.args.get("include_finished", "1") == "1",
     )
 
-    visible = []
-
-    for window in windows:
-        error = _check_window_read(window)
-        if not error:
-            visible.append(window)
-
-    return jsonify([
-        serialize_maintenance_window(window)
-        for window in visible
-    ])
+    return jsonify([item for window in windows if (item := readable_maintenance_window(window, user)) is not None])
 
 
 @maintenance_bp.route("", methods=["POST"])
@@ -131,6 +112,10 @@ def create_window():
 
 @maintenance_bp.route("/<int:window_id>", methods=["GET"])
 def get_window(window_id):
+    user = _request_user()
+    if not user:
+        return make_error_response("unauthorized", "Authentication is required.", 401)
+
     window = maintenance_repo.get_maintenance_window(window_id)
 
     if not window:
@@ -140,11 +125,10 @@ def get_window(window_id):
             status_code=404,
         )
 
-    error = _check_window_read(window)
-    if error:
-        return error
-
-    return jsonify(serialize_maintenance_window(window))
+    item = readable_maintenance_window(window, user)
+    if item is None:
+        return make_error_response("forbidden", "Access denied.", 403)
+    return jsonify(item)
 
 
 @maintenance_bp.route("/<int:window_id>", methods=["PUT"])

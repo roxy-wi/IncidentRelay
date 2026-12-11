@@ -163,6 +163,9 @@ function navigate(path, pushState) {
     }
 
     safePageLoad(selectedRoute.load);
+    if (window.NotificationCenter && new URLSearchParams(window.location.search).has("responder_request")) {
+        window.NotificationCenter.load();
+    }
     applyRbacUiState();
 }
 
@@ -340,6 +343,10 @@ $(document).ready(function () {
                     const scopedUrl = appUrlWithGlobalTeamScope(currentAppUrl());
                     if (scopedUrl !== currentAppUrl() && window.history && window.history.replaceState) {
                         window.history.replaceState({path: scopedUrl}, "", scopedUrl);
+                    }
+                    if (user.interface_style !== document.documentElement.dataset.interfaceStyle) {
+                        window.location.reload();
+                        return;
                     }
                     navigate(scopedUrl, false);
                 });

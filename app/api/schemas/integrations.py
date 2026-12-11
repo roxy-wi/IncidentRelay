@@ -517,6 +517,19 @@ class UptimeKumaWebhookSchema(ApiModel):
         return self
 
 
+class YandexMoniumWebhookSchema(ApiModel):
+    """Accept the normalized event produced by the Monium Cloud Function."""
+
+    title: str = Field(min_length=1, max_length=255)
+    external_id: str = Field(min_length=1)
+    fingerprint: str = Field(pattern=r"^monium:[0-9a-f]{64}$")
+    status: Literal["firing", "resolved"]
+    severity: Literal["critical", "warning", "info"]
+    message: str = ""
+    labels: StringPayloadMap = Field(default_factory=dict)
+    details: PayloadMap = Field(default_factory=dict)
+
+
 class GenericWebhookSchema(ApiModel):
     """Validate generic or PagerDuty Events API v2-compatible payloads."""
 

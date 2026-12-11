@@ -5,7 +5,8 @@ from flask import Blueprint, jsonify, request
 from app.api.schemas.auth import ChangePasswordSchema
 from app.api.schemas.profile import ActiveGroupSchema, ProfileTokenCreateSchema, ProfileUpdateSchema
 from app.login import hash_password, verify_password
-from app.modules.db import groups_repo, incident_core_repo, teams_repo, tokens_repo, users_repo
+from app.modules.db import incident_core_repo, teams_repo, tokens_repo, users_repo
+from app.services.profile_groups import get_profile_groups
 from app.services.integrations.auth import create_raw_token, hash_token
 from app.services.api_token_scopes import (
     ALLOWED_PROFILE_TOKEN_SCOPES,
@@ -20,47 +21,16 @@ from app.services.serializers.tokens import serialize_api_token
 from app.services.validation import validate_body
 from app.services.user_oncall_status import get_user_oncall_status
 from app.modules.common import utc_now
+from app.ui_preferences import user_interface_style
 
 
 profile_bp = Blueprint("profile_api", __name__)
 
-def get_profile_groups(user):
-    """Return groups visible in the profile page."""
-    memberships = groups_repo.list_user_groups(user.id)
-
-    if not user.is_admin:
-        return memberships
-
-    memberships_by_group_id = {
-        membership.group.id: membership
-        for membership in memberships
-        if membership.active
-    }
-
-    result = []
-
-    for group in groups_repo.list_groups(active_only=True):
-        membership = memberships_by_group_id.get(group.id)
-
-        if membership:
-            result.append(membership)
-            continue
-
-        result.append({
-            "id": None,
-            "group_id": group.id,
-            "group_slug": group.slug,
-            "group_name": group.name,
-            "role": "admin",
-            "active": True,
-        })
-
-    return result
-
-
 def serialize_profile(user):
     """Serialize profile data with token scopes selectable by this user."""
     data = serialize_user(user, groups=get_profile_groups(user))
+    data["interface_style"] = user_interface_style(user)
+    data["interface_style_override"] = user.interface_style
     memberships = teams_repo.list_user_team_memberships([user.id])
     allowed_team_ids = set(filter_team_ids([item.team_id for item in memberships]))
     data["teams"] = [

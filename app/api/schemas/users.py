@@ -3,6 +3,7 @@ from pydantic import EmailStr, Field, field_validator
 from app.api.schemas.base import ApiModel
 from app.api.schemas.limits import (
     CONTACT_ID_MAX_LENGTH,
+    MAX_USER_ID_PATTERN,
     DISPLAY_NAME_MAX_LENGTH,
     PHONE_MAX_LENGTH,
     ROLE_MAX_LENGTH,
@@ -57,6 +58,7 @@ class UserFieldsSchema(ApiModel):
 class UserCreateSchema(UserFieldsSchema):
     """Validate global-admin user creation input."""
 
+    max_user_id: str | None = Field(default=None, pattern=MAX_USER_ID_PATTERN)
     active: bool = True
     is_admin: bool = False
     password: str | None = Field(default=None, min_length=8, max_length=256)
@@ -91,6 +93,7 @@ class UserUpdateSchema(UserFieldsSchema):
     They update the user's active group membership from the Users page.
     """
 
+    max_user_id: str | None = Field(default=None, pattern=MAX_USER_ID_PATTERN)
     active: bool = True
     is_admin: bool = False
     password: str | None = Field(default=None, min_length=8, max_length=256)

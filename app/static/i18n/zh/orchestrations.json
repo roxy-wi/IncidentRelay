@@ -1,4 +1,8 @@
 {
+  "orchestrations.rule_editor.reference_mode": "目标选择方式",
+  "orchestrations.rule_editor.from_catalog": "从目录选择",
+  "orchestrations.rule_editor.from_label": "按告警标签选择",
+  "orchestrations.rule_editor.label_key": "标签名称，无需 labels. 前缀",
   "nav.event_orchestration": "事件编排",
   "pages.orchestrations.title": "事件编排",
   "pages.orchestrations.subtitle": "对传入事件进行路由、信息增强、抑制和自动化处置",
@@ -97,6 +101,7 @@
   "orchestrations.executions.applied": "已应用",
   "orchestrations.executions.not_applied": "未应用",
   "orchestrations.executions.candidate_actual": "候选结果 → 实际处理结果",
+  "orchestrations.executions.diff_unavailable": "缺少用于比较的输入或输出数据。",
   "orchestrations.webhooks.title": "Webhook 操作",
   "orchestrations.webhooks.help": "可复用的加密出站操作，将以异步方式执行。",
   "orchestrations.webhooks.name": "名称",

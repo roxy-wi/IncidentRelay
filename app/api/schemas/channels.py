@@ -1,6 +1,6 @@
-from typing import Any, ClassVar, Dict
+from typing import Annotated, Any, ClassVar, Dict, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from app.api.schemas.base import ApiModel
 from app.notifiers.types import (
@@ -24,6 +24,7 @@ class ChannelBaseSchema(ApiModel):
     allow_secret_placeholders: ClassVar[bool] = False
 
     team_id: int | None = Field(default=None, ge=1)
+    template_id: int | None = Field(default=None, ge=1)
     name: str = Field(min_length=2, max_length=120)
     channel_type: str = Field(pattern=CHANNEL_TYPE_PATTERN)
     config: Dict[str, Any] = Field(default_factory=dict)
@@ -61,6 +62,30 @@ class ChannelBaseSchema(ApiModel):
 
             config["bot_token"] = bot_token
             config["chat_id"] = chat_id
+
+        if self.channel_type == "max":
+            import re
+
+            for key in ("bot_token", "chat_id"):
+                config[key] = str(config.get(key) or "").strip()
+                if not config[key]:
+                    raise ValueError(f"max channel requires {key}")
+            if not re.fullmatch(r"-?[1-9]\d{0,18}", config["chat_id"]):
+                raise ValueError("max chat_id must be a non-zero numeric ID")
+            mode = config.get("connection_mode", "polling")
+            if mode not in {"polling", "webhook"}:
+                raise ValueError("max connection_mode must be polling or webhook")
+            config["connection_mode"] = mode
+            for key in ("actions_enabled", "polling_enabled", "comments_enabled"):
+                if key in config and not isinstance(config[key], bool):
+                    raise ValueError(f"max {key} must be a boolean")
+            if mode == "webhook":
+                secret = str(config.get("webhook_secret") or "").strip()
+                if secret != CHANNEL_SECRET_PLACEHOLDER and not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", secret):
+                    raise ValueError("max webhook_secret requires 32-256 letters, digits, '_' or '-'")
+                config["webhook_secret"] = secret
+            else:
+                config.pop("webhook_secret", None)
 
         if self.channel_type == SLACK_CHANNEL:
             configured_mode = str(config.get("mode") or "").strip()
@@ -181,6 +206,11 @@ class ChannelBaseSchema(ApiModel):
                 config.pop("signing_secret", None)
 
         if self.channel_type == "mattermost":
+            secret = config.get("callback_secret")
+            if secret is not None and not isinstance(secret, str):
+                raise ValueError("mattermost callback_secret must be a string")
+            if not (secret or "").strip():
+                config.pop("callback_secret", None)
             mode = config.get("mode") or ("bot_api" if config.get("api_url") else "webhook")
             if mode == "bot_api":
                 missing = [
@@ -217,6 +247,27 @@ class ChannelBaseSchema(ApiModel):
 
 class ChannelCreateSchema(ChannelBaseSchema):
     """Validate notification channel creation input."""
+
+
+class NotificationTemplateDraft(ApiModel):
+    team_id: int = Field(ge=1)
+    kind: Literal["message", "json"] = "message"
+    subject: str = Field(default="", max_length=8192)
+    body: Annotated[str, StringConstraints(strip_whitespace=False)] | dict | list
+
+
+class NotificationTemplateInput(NotificationTemplateDraft):
+    name: str = Field(min_length=1, max_length=120)
+    enabled: bool = True
+    version: int = Field(default=0, ge=0)
+
+
+class NotificationTemplatePreview(NotificationTemplateDraft):
+    alert_group_id: int | None = Field(default=None, ge=1)
+    channel_id: int | None = Field(default=None, ge=1)
+    channel_type: str | None = Field(default=None, pattern=CHANNEL_TYPE_PATTERN)
+    email_recipient_mode: Literal["assignee", "fixed", "fallback"] | None = None
+    event_type: str = Field(default="notification", min_length=1, max_length=64)
 
 
 class ChannelUpdateSchema(ChannelBaseSchema):

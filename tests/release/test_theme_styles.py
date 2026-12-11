@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-
 CSS_ROOT = Path("app/static/css")
 FIRST_PARTY_STYLES = tuple(
     sorted(
@@ -82,7 +81,8 @@ def test_page_styles_do_not_define_their_own_color_scheme_overrides():
 
 
 def test_dark_theme_is_token_layer_not_page_override_catalog():
-    source = (CSS_ROOT / "theme_dark.css").read_text(encoding="utf-8")
+    source = Path("app/static/themes/classic/theme.css").read_text(encoding="utf-8")
+    vendor = (CSS_ROOT / "theme_dark.css").read_text(encoding="utf-8")
 
     assert "--md-surface: #111827" in source
     assert "--md-text: #e5edf6" in source
@@ -92,8 +92,8 @@ def test_dark_theme_is_token_layer_not_page_override_catalog():
 
     # Vendor controls need compatibility overrides because their bundled CSS
     # uses hard-coded colors. First-party page components should not live here.
-    assert ".select2-container" in source
-    assert ".ts-wrapper" in source
+    assert ".select2-container" in vendor
+    assert ".ts-wrapper" in vendor
     for selector in (
         ".detail-item",
         ".event-item",
@@ -102,7 +102,7 @@ def test_dark_theme_is_token_layer_not_page_override_catalog():
         ".impact-path-node",
         ".orchestration-rule-card",
     ):
-        assert selector not in source
+        assert selector not in source and selector not in vendor
 
 
 def test_shared_component_styles_do_not_restore_known_duplicate_blocks():
@@ -159,11 +159,11 @@ def test_login_and_offline_shells_have_dark_theme_support():
     login = Path("app/templates/login_only.html").read_text(encoding="utf-8")
     offline = Path("app/static/offline.html").read_text(encoding="utf-8")
 
-    assert 'data-theme="system"' in login
-    assert 'js/core/theme.js' in login
+    assert 'data-theme="{{ current_theme }}"' in login
+    assert 'pages/include/interface_theme.html' in login
     assert 'css/theme_dark.css' in login
     assert 'class="md-theme login-shell"' in login
 
     assert "prefers-color-scheme: dark" in offline
-    assert "--offline-surface: #111827" in offline
-    assert "background: var(--offline-surface)" in offline
+    assert "/static/themes/classic/theme.css" in offline
+    assert "background: var(--md-surface)" in offline

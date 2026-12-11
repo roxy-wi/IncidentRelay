@@ -52,6 +52,11 @@ The config file is selected by:
 INCIDENTRELAY_CONFIG_FILE
 ```
 
+Starting with 2.6.0, both Docker configurations require a user session or API
+token for protected API requests. Incoming webhooks and heartbeat pings still
+use their integration credentials. If you mount a config from an earlier
+release, set `api_auth_required = true` in its `[auth]` section.
+
 ## Non-root services (2.3.1 and later)
 
 The Docker image retains **root only for entrypoint initialization**. After
@@ -103,7 +108,10 @@ environment to `/opt/venv` in the runtime image. Compilers and PostgreSQL develo
 headers are not included in the final image. Gunicorn and the PostgreSQL driver
 are installed from `requirements.txt`; the driver's binary wheel bundles `libpq`.
 
+From the repository root, switch to `docker/`. Run the remaining Compose commands from that directory.
+
 ```bash
+cd docker
 docker compose up -d
 ```
 
@@ -183,7 +191,7 @@ Use PostgreSQL for:
 - multiple web workers;
 - longer-term production installations.
 
-Start with PostgreSQL if the repository provides a PostgreSQL Compose override:
+To start with PostgreSQL instead, run this from `docker/`:
 
 ```bash
 docker compose \
