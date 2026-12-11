@@ -237,8 +237,12 @@
           <div class="card-header"><div class="section-heading"><span class="section-icon" aria-hidden="true"><i class="fas fa-user-friends"></i></span><h3>{{ _('incidents.workspace.participants') }}</h3></div></div>
           <div id="incident-participants-list" class="incidents-collection"></div>
           <div class="incidents-inline-form" id="incident-participants-controls">
-            <div class="incidents-form-field"><label for="incident-participant-user">{{ _('incidents.workspace.user') }}</label><select id="incident-participant-user" class="input"></select></div>
             <div class="incidents-form-field"><label for="incident-participant-role">{{ _('incidents.workspace.role_label') }}</label><select id="incident-participant-role" class="input"><option value="responder">{{ _('incidents.workspace.role.responder') }}</option><option value="commander">{{ _('incidents.workspace.role.commander') }}</option><option value="communications">{{ _('incidents.workspace.role.communications') }}</option></select></div>
+            <fieldset id="incident-participant-choices" aria-describedby="incident-participant-duty-status" disabled>
+              <legend>{{ _('incidents.workspace.user') }}</legend>
+              <div id="incident-participant-user"></div>
+              <small id="incident-participant-duty-status" role="status"></small>
+            </fieldset>
             <button id="incident-participant-add" type="button" class="btn btn-primary btn-small">{{ _('incidents.workspace.add_participant') }}</button>
           </div>
           <details id="incident-team-help" class="form-body">

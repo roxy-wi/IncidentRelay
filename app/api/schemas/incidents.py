@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -112,6 +112,19 @@ class IncidentLinkUpdateSchema(ApiModel):
 class IncidentParticipantCreateSchema(ApiModel):
     user_id: int = Field(ge=1)
     role: Literal["commander", "responder", "communications"]
+
+
+class IncidentParticipantsBatchSchema(ApiModel):
+    """Assign a group of responders or communications contacts atomically."""
+
+    user_ids: list[Annotated[int, Field(ge=1)]] = Field(min_length=1, max_length=100)
+    role: Literal["responder", "communications"]
+
+    @model_validator(mode="after")
+    def unique_users(self):
+        if len(set(self.user_ids)) != len(self.user_ids):
+            raise ValueError("Select each participant once")
+        return self
 
 
 class IncidentStakeholderCreateSchema(ApiModel):

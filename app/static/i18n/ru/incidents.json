@@ -1,4 +1,13 @@
 {
+  "incidents.assignment.source.group": "Настройка группы",
+  "incidents.assignment.source.service": "Настройка сервиса",
+  "incidents.assignment.source.orchestration": "Правило оркестрации",
+  "incidents.assignment.source.cmdb": "Импорт из CMDB",
+  "incidents.assignment.on_call": "Сейчас дежурят",
+  "incidents.assignment.others": "Другие участники команды",
+  "incidents.assignment.no_candidates": "Больше некого добавить на эту роль.",
+  "incidents.assignment.commander_assigned": "Координатор уже назначен.",
+  "incidents.assignment.empty": "Сейчас по этой роли нет доступных дежурных.",
   "incidents.merge.action": "Объединить инциденты",
   "incidents.merge.target": "Выберите основной инцидент",
   "incidents.merge.preview": "Предпросмотр объединения",

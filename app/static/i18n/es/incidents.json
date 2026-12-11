@@ -1,4 +1,13 @@
 {
+  "incidents.assignment.source.group": "Configuración del grupo",
+  "incidents.assignment.source.service": "Configuración del servicio",
+  "incidents.assignment.source.orchestration": "Regla de orquestación",
+  "incidents.assignment.source.cmdb": "Importación de CMDB",
+  "incidents.assignment.on_call": "De guardia ahora",
+  "incidents.assignment.others": "Otros miembros del equipo",
+  "incidents.assignment.no_candidates": "No hay personas disponibles para añadir a este rol.",
+  "incidents.assignment.commander_assigned": "Ya hay una persona asignada a la coordinación.",
+  "incidents.assignment.empty": "No hay personas de guardia disponibles para este rol.",
   "incidents.merge.action": "Fusionar incidentes",
   "incidents.merge.target": "Seleccione el incidente principal",
   "incidents.merge.preview": "Vista previa de la fusión",

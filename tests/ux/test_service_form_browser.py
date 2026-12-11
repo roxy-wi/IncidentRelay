@@ -1,5 +1,6 @@
 """Service editor regressions against production HTML, JavaScript and APIs."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -16,6 +17,15 @@ from tests.factories import create_group, create_service, create_team, create_us
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_group_coordinator_script_versions():
+    """Deploying updated coordinator controls must invalidate both cached scripts."""
+    template = (ROOT / "app/templates/index.html").read_text(encoding="utf-8")
+    for script in ("js/core/selects.js", "js/pages/groups.js"):
+        source = (ROOT / "app/static" / script).read_bytes().replace(b"\r\n", b"\n")
+        version = hashlib.sha256(source).hexdigest()[:12]
+        assert f'src="/static/{script}?v={version}"' in template
 
 
 def test_service_form_translations():
@@ -42,7 +52,7 @@ def test_service_form_in_browser(app, db, tmp_path):
     """Preserve metadata, validate edits, retry failures and render responsively."""
     group = create_group()
     team = create_team(group, name="Platform Engineering")
-    coordination = create_team(group, name="Incident Management")
+    coordination = create_team(group, name="МКИ")
     duty = OnCallRole.get(team=coordination, slug="incident_commander")
     admin = create_user(group=group, is_admin=True)
     service = create_service(

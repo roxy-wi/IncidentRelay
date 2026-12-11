@@ -57,6 +57,12 @@ confirms a saved request, not that a recipient has received it. See
 
 ## Assign a participant directly
 
+In the Incident workspace, **On call now** lists people working the relevant duty. The assignee uses the owning team's `primary` schedule. Responders and communications contacts use `incident_responder` and `customer_communications`. The commander uses the coordination team and duty saved at declaration. Overlapping schedules list each person once. You can also select a person manually. A shift change updates the suggestions and preserves existing assignments.
+
+If only one person is available for the role, their name appears automatically. Click **Add participant** to confirm. When several people are available, choose one commander or use the checkboxes to add up to 100 responders or communications contacts together.
+
+API clients can read the suggestions from `GET /api/incidents/17/assignment-options` and submit `{"user_ids":[42,43],"role":"responder"}` to `POST /api/incidents/17/participants/batch`. If any assignment conflicts or a person is ineligible, the entire batch is rolled back.
+
 ```http
 POST /api/incidents/17/participants
 Content-Type: application/json

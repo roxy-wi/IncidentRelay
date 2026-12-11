@@ -181,6 +181,8 @@ def required_scopes_for_path(path, method):
         return ["alerts:read", "incidents:read"] if method in READ_METHODS else None
     if re.fullmatch(r"/api/alert-groups/\d+/create-incident", path):
         return ["alerts:write", "incidents:write"] if method == "POST" else None
+    if re.fullmatch(r"/api/incidents/\d+/assignment-options", path):
+        return ["incidents:read", "teams:read", "rotations:read"] if method in READ_METHODS else None
     if re.fullmatch(r"/api/incidents/\d+/changes(?:/\d+)?", path):
         item = bool(re.fullmatch(r"/api/incidents/\d+/changes/\d+", path))
         if method in READ_METHODS and not item:

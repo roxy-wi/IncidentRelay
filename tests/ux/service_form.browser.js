@@ -156,8 +156,22 @@ async function main() {
     }
     try {
         await page.goto("/groups");
-        await page.locator("#groups-table .name-button").first().click();
-        await page.locator("#group-coordinator").selectOption(String(fixture.coordinatorRoleId));
+        await page.locator("#groups-table .app-action-menu-toggle").first().click();
+        await page.getByRole("menuitem", {name: "Edit", exact: true}).click();
+        const groupPicker = page.locator("#group-coordinator-ts-control");
+        const matches = page.locator("#group-coordinator-ts-dropdown [data-selectable]");
+        await groupPicker.fill("unlisted-team");
+        await page.locator("#group-coordinator-ts-dropdown .no-results").waitFor({state: "visible"});
+        assert.equal(await matches.count(), 0);
+        await groupPicker.fill("мки");
+        await matches.first().waitFor({state: "visible"});
+        const teamRoles = await matches.allTextContents();
+        assert.ok(teamRoles.length > 1 && teamRoles.every(label => label.includes("МКИ")));
+        await groupPicker.fill("мки commander");
+        await page.waitForFunction(() =>
+            document.querySelectorAll("#group-coordinator-ts-dropdown [data-selectable]").length === 1);
+        await groupPicker.press("Enter");
+        assert.equal(await page.locator("#group-coordinator").inputValue(), String(fixture.coordinatorRoleId));
         const groupSaved = page.waitForResponse(r => r.request().method() === "PUT" &&
             new URL(r.url()).pathname === "/api/groups/" + fixture.groupId);
         await page.locator("#save-group").click();

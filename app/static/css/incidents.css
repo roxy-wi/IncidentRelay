@@ -307,3 +307,14 @@ body.md-theme .incidents-service-resources a:hover { text-decoration: underline;
 .incidents-workspace .event-content { min-width: 0; overflow-wrap: anywhere; }
 .incidents-workspace .incidents-service-resources a { overflow-wrap: anywhere; }
 .incidents-workspace .incidents-service-impact { margin-top: 6px; font-size: 13px; }
+
+#incident-participant-choices { min-width: 0; margin: 0; border: 0; padding: 0; }
+#incident-participant-choices legend { padding: 0; margin-bottom: 5px; }
+#incident-participant-user { display: grid; max-height: 15rem; overflow-y: auto; gap: 2px; }
+#incident-participant-user .incident-person-choice {
+    display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; cursor: pointer;
+}
+.incident-person-choice input { flex: none; margin: 0; }
+.incident-person-choice span { overflow-wrap: anywhere; }
+.incident-choice-heading { font-weight: 600; }
+#incident-participant-duty-status:not(:empty) { display: block; margin-top: 4px; }

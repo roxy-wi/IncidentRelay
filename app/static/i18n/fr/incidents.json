@@ -1,4 +1,13 @@
 {
+  "incidents.assignment.source.group": "Paramètre du groupe",
+  "incidents.assignment.source.service": "Paramètre du service",
+  "incidents.assignment.source.orchestration": "Règle d’orchestration",
+  "incidents.assignment.source.cmdb": "Import CMDB",
+  "incidents.assignment.on_call": "D’astreinte actuellement",
+  "incidents.assignment.others": "Autres membres de l’équipe",
+  "incidents.assignment.no_candidates": "Aucune personne disponible à ajouter à ce rôle.",
+  "incidents.assignment.commander_assigned": "La coordination est déjà attribuée.",
+  "incidents.assignment.empty": "Aucune personne d’astreinte disponible pour ce rôle.",
   "incidents.merge.action": "Fusionner les incidents",
   "incidents.merge.target": "Choisir l’incident principal",
   "incidents.merge.preview": "Aperçu de la fusion",

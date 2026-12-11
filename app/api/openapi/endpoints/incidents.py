@@ -1056,6 +1056,53 @@ def paths():
                 },
             },
         },
+        "/api/incidents/{incident_id}/assignment-options": {
+            "get": {
+                "tags": ["incidents"],
+                "summary": "Suggest people for an explicit Incident assignment",
+                "description": (
+                    "Returns current on-call people for each position and visible team members for manual selection. "
+                    "The commander uses the duty saved at declaration. API tokens require incidents:read, "
+                    "teams:read and rotations:read."
+                ),
+                "security": auth,
+                "parameters": [path_param("incident_id", "Incident id.")],
+                "responses": {
+                    "200": response("Assignment options.", {
+                        "type": "object",
+                        "properties": {
+                            "on_call": {"type": "object", "properties": {
+                                key: {"type": "array", "items": INCIDENT_ACTOR_SCHEMA}
+                                for key in ("assignee", "commander", "responder", "communications")
+                            }},
+                            "members": {"type": "array", "items": INCIDENT_ACTOR_SCHEMA},
+                            "coordinator_members": {"type": "array", "items": INCIDENT_ACTOR_SCHEMA},
+                        },
+                    }),
+                    **standard_errors,
+                },
+            },
+        },
+        "/api/incidents/{incident_id}/participants/batch": {
+            "post": {
+                "tags": ["incidents"],
+                "summary": "Assign multiple Incident participants atomically",
+                "security": auth,
+                "parameters": [path_param("incident_id", "Incident id.")],
+                "requestBody": json_body("People to assign the same role.", {
+                    "type": "object", "required": ["role", "user_ids"], "additionalProperties": False,
+                    "properties": {
+                        "role": {"type": "string", "enum": ["responder", "communications"]},
+                        "user_ids": {"type": "array", "minItems": 1, "maxItems": 100,
+                                     "uniqueItems": True, "items": {"type": "integer", "minimum": 1}},
+                    },
+                }),
+                "responses": {
+                    "201": response("Assignments created.", {"type": "array", "items": INCIDENT_PARTICIPANT_SCHEMA}),
+                    **standard_errors,
+                },
+            },
+        },
         "/api/incidents/{incident_id}/participants": {
             "get": {
                 "tags": ["incidents"],

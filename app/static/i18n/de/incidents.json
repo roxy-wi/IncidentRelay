@@ -1,4 +1,13 @@
 {
+  "incidents.assignment.source.group": "Gruppenvorgabe",
+  "incidents.assignment.source.service": "Diensteinstellung",
+  "incidents.assignment.source.orchestration": "Orchestrierungsregel",
+  "incidents.assignment.source.cmdb": "CMDB-Import",
+  "incidents.assignment.on_call": "Jetzt im Bereitschaftsdienst",
+  "incidents.assignment.others": "Weitere Teammitglieder",
+  "incidents.assignment.no_candidates": "Für diese Rolle können keine weiteren Personen hinzugefügt werden.",
+  "incidents.assignment.commander_assigned": "Die Einsatzleitung ist bereits besetzt.",
+  "incidents.assignment.empty": "Für diese Rolle ist derzeit niemand im Bereitschaftsdienst verfügbar.",
   "incidents.merge.action": "Incidents zusammenführen",
   "incidents.merge.target": "Ziel-Incident auswählen",
   "incidents.merge.preview": "Vorschau anzeigen",

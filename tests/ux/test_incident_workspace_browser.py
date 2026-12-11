@@ -17,9 +17,10 @@ import pytest
 from werkzeug.serving import make_server
 
 from app.login import create_access_token
-from app.modules.db.models import Incident, IncidentAlertGroupLink, IncidentEvent
+from app.modules.db.models import Incident, IncidentAlertGroupLink, IncidentEvent, OnCallRole, Rotation
+from app.services.incidents.coordinator import resolve_coordinator, set_coordinator
 from tests.factories import (
-    add_user_to_team, create_group, create_impact_alert_group, create_service,
+    add_user_to_team, create_group, create_impact_alert_group, create_rotation, create_service,
     create_team, create_user,
 )
 
@@ -38,12 +39,19 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
     add_user_to_team(team, user, role="responder")
     reader = create_user(group=group, group_role="viewer")
     add_user_to_team(team, reader, role="viewer")
+    for person in (user, reader):
+        duty = create_rotation(team, users=[person])
+        duty.on_call_role = "incident_responder"
+        duty.save(only=[Rotation.on_call_role])
     help_team = create_team(group, name="Database response")
     helper = create_user(group=group, group_role="viewer", email=None)
     add_user_to_team(help_team, helper, role="responder")
+    create_rotation(help_team, users=[helper])
+    set_coordinator(group, OnCallRole.get(team=help_team, slug="primary").id)
     helper_token, _ = create_access_token(helper)
     service = create_service(team, name="Workspace service")
-    incident = Incident.create(team=team, title="Workspace browser regression")
+    incident = Incident.create(team=team, title="Workspace browser regression",
+                               coordinator=resolve_coordinator(group.id, None))
     alert_group = create_impact_alert_group(team=team, service=service)
     declaration_group = create_impact_alert_group(team=team, service=service, summary="Capacity exhausted")
     related_group = create_impact_alert_group(team=team, service=service, summary="Requests timing out")
@@ -66,8 +74,8 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
     root = Path(__file__).resolve().parents[2]
     env = {**os.environ, "INCIDENT_WORKSPACE_FIXTURE": json.dumps({
         "baseUrl": f"http://127.0.0.1:{server.server_port}", "token": token,
-        "readerToken": reader_token, "incidentId": incident.id, "userId": user.id,
-        "helpTeamId": help_team.id, "helperToken": helper_token,
+        "readerToken": reader_token, "incidentId": incident.id, "userId": user.id, "readerId": reader.id,
+        "helpTeamId": help_team.id, "helperToken": helper_token, "helperId": helper.id,
         "serviceId": service.id, "groupId": alert_group.id, "actorName": admin.display_name or admin.username,
         "declarationGroupId": declaration_group.id, "relatedGroupId": related_group.id,
         "mergeSource": merge_source.id, "mergeTarget": merge_target.id,

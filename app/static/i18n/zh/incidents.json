@@ -1,4 +1,13 @@
 {
+  "incidents.assignment.source.group": "组默认设置",
+  "incidents.assignment.source.service": "服务设置",
+  "incidents.assignment.source.orchestration": "编排规则",
+  "incidents.assignment.source.cmdb": "CMDB 导入",
+  "incidents.assignment.on_call": "当前值班人员",
+  "incidents.assignment.others": "其他团队成员",
+  "incidents.assignment.no_candidates": "没有可以添加到此角色的人员。",
+  "incidents.assignment.commander_assigned": "已指定事件指挥人员。",
+  "incidents.assignment.empty": "此角色当前没有可选的值班人员。",
   "incidents.merge.action": "合并事件",
   "incidents.merge.target": "选择主事件",
   "incidents.merge.preview": "预览合并",

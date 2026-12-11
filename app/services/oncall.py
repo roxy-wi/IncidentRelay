@@ -150,6 +150,20 @@ def get_current_oncall_user(rotation, now=None):
     return get_scheduled_oncall_user(rotation, now)
 
 
+def current_users_by_role(team_id, roles, at=None):
+    """Resolve each requested duty at one instant across the team's active rotations."""
+    at = as_utc_naive(at or utc_now())
+    users = {role: set() for role in roles}
+    if not team_id or not users:
+        return users
+    for rotation in rotations_repo.list_rotations(team_id=team_id, enabled_only=True):
+        if rotation.on_call_role in users:
+            user = get_current_oncall_user(rotation, at)
+            if user and user.active and not user.deleted:
+                users[rotation.on_call_role].add(user.id)
+    return users
+
+
 def get_next_rotation_user(rotation, current_user=None, now=None):
     """Return next user in the active layer."""
 

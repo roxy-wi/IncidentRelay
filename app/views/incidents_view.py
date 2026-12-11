@@ -6,6 +6,7 @@ from app.modules.user_colors import user_color
 from app.api.schemas.incidents import (
     IncidentAssignmentSchema,
     IncidentParticipantCreateSchema,
+    IncidentParticipantsBatchSchema,
     IncidentResponderCreateSchema,
     IncidentResponderUpdateSchema,
     IncidentStakeholderCreateSchema,
@@ -69,6 +70,7 @@ from app.services.incidents.responders import (
     team_help_options,
 )
 from app.services.incidents.merge import merge_incidents
+from app.services.incidents.participants import assignment_options, assign_participants
 
 incidents_bp = Blueprint("incidents_api", __name__)
 
@@ -750,51 +752,37 @@ def list_incident_participants(incident_id):
     return jsonify([_participant_json(row) for row in rows])
 
 
-@incidents_bp.route("/<int:incident_id>/participants", methods=["POST"])
-def add_incident_participant(incident_id):
+@incidents_bp.get("/<int:incident_id>/assignment-options")
+def incident_assignment_options(incident_id):
     incident, error = _get_incident_or_error(incident_id, respond=True)
     if error:
         return error
-    actor_id = _request_user_id()
-    if actor_id is None:
-        return make_error_response("forbidden", "Authenticated user required", 403)
-    payload, error = validate_body(IncidentParticipantCreateSchema)
+    return jsonify(assignment_options(incident, _request_user()))
+
+
+@incidents_bp.post("/<int:incident_id>/participants", defaults={"batch": False})
+@incidents_bp.post("/<int:incident_id>/participants/batch", defaults={"batch": True})
+def add_incident_participant(incident_id, batch):
+    _, error = _get_incident_or_error(incident_id, respond=True)
     if error:
         return error
-    user = User.get_or_none(User.id == payload.user_id, User.active == True, User.deleted == False)  # noqa: E712
-    if user is None:
-        return make_error_response("not_found", "User not found", 404)
-    # Assignment requires membership in the Incident's owning group, not
-    # membership in the actor's team. An Incident can span multiple teams.
-    if incident.team_id:
-        from app.modules.db.models import UserGroup
-        in_group = UserGroup.select().where(
-            UserGroup.user == user.id,
-            UserGroup.group == incident.team.group_id,
-            UserGroup.active == True,  # noqa: E712
-        ).exists()
-        if not in_group:
-            return make_error_response("validation_error", "User is outside Incident group", 400)
-    with mutable_incident(incident.id):
-        if incidents_repo.has_participant_conflict(incident.id, user.id, payload.role):
-            return make_error_response("conflict", "Participant role already assigned", 409)
-        try:
-            with db.atomic():
-                row = IncidentResponder.create(
-                    incident=incident, target_user=user, target_type="user",
-                    role=payload.role, status="accepted", requested_by=actor_id,
-                    accepted_by=actor_id, responded_at=utc_now(),
-                )
-        except IntegrityError:
-            if incidents_repo.has_participant_conflict(incident.id, user.id, payload.role):
-                return make_error_response("conflict", "Participant role already assigned", 409)
-            raise
-        incident_core_repo.create_event(incident.id, "participant_added", user_id=actor_id,
-                                        data={"participant_id": row.id, "user_id": user.id, "role": payload.role})
-        _audit("incident.participant_add", incident, user_id=actor_id,
-               api_token_id=current_api_token_id(), source="api",
-               data={"participant_id": row.id, "user_id": user.id, "role": payload.role})
-    return jsonify(_participant_json(row)), 201
+    if _request_user_id() is None:
+        return make_error_response("forbidden", "Authenticated user required", 403)
+    payload, error = validate_body(IncidentParticipantsBatchSchema if batch else IncidentParticipantCreateSchema)
+    if error:
+        return error
+    try:
+        rows = assign_participants(
+            incident_id, payload.user_ids if batch else [payload.user_id], payload.role,
+            actor=_request_user(), api_token_id=current_api_token_id(),
+        )
+    except LookupError as exc:
+        return make_error_response("not_found", str(exc), 404)
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
+    except IncidentValidationError as exc:
+        return _service_error(exc)
+    return jsonify([_participant_json(row) for row in rows] if batch else _participant_json(rows[0])), 201
 
 
 @incidents_bp.route("/<int:incident_id>/participants/<int:participant_id>", methods=["DELETE"])

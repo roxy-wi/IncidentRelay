@@ -1,4 +1,13 @@
 {
+  "incidents.assignment.source.group": "Group default",
+  "incidents.assignment.source.service": "Service setting",
+  "incidents.assignment.source.orchestration": "Orchestration rule",
+  "incidents.assignment.source.cmdb": "CMDB import",
+  "incidents.assignment.on_call": "On call now",
+  "incidents.assignment.others": "Other team members",
+  "incidents.assignment.no_candidates": "No participants available to add for this role.",
+  "incidents.assignment.commander_assigned": "A commander is already assigned.",
+  "incidents.assignment.empty": "No eligible on-call users for this role.",
   "incidents.merge.action": "Merge incidents",
   "incidents.merge.target": "Choose the canonical incident",
   "incidents.merge.preview": "Preview merge",

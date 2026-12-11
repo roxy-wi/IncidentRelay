@@ -297,10 +297,57 @@ async function main() {
         await ready();
         await page.locator("#incident-team-help summary").click();
         await waitForText("#incident-help-requests", "Database response · Accepted");
-        await page.locator("#incident-participant-user").selectOption(String(fixture.userId));
-        await page.locator("#incident-participant-role").selectOption("commander");
+        const participant = page.locator("#incident-participant-user");
+        const addParticipant = page.locator("#incident-participant-add");
+        const role = page.locator("#incident-participant-role");
+        const checkboxes = participant.getByRole("checkbox");
+        await checkboxes.first().waitFor();
+        assert.deepEqual((await checkboxes.evaluateAll(items => items.map(item => Number(item.value)))).sort(),
+            [fixture.userId, fixture.readerId].sort());
+        assert.equal(await addParticipant.isDisabled(), true);
+        await checkboxes.first().check();
+        await checkboxes.first().uncheck();
+        assert.equal(await addParticipant.isDisabled(), true);
+        await checkboxes.first().check();
+        await checkboxes.last().check();
+        const assigned = page.waitForResponse(response =>
+            response.url().endsWith("/participants/batch") && response.request().method() === "POST");
+        const refreshedChoices = page.waitForResponse(response =>
+            response.url().endsWith("/assignment-options") && response.request().method() === "GET");
         await page.locator("#incident-participant-add").click();
+        assert.equal((await assigned).status(), 201);
+        await refreshedChoices;
+        await waitForText("#incident-participants-list", "Responder");
+        await waitForText("#incident-participant-duty-status", "No participants available");
+        assert.equal(await addParticipant.isDisabled(), true);
+        await role.selectOption("communications");
+        assert.equal(await participant.locator(".incident-choice-heading").count(), 0);
+        await participant.locator(`input[value="${fixture.readerId}"]`).check();
+        await addParticipant.click();
+        const soleChoice = participant.locator("input[type=hidden]");
+        await soleChoice.waitFor({state: "attached"});
+        assert.equal(await soleChoice.inputValue(), String(fixture.userId));
+        assert.equal(await checkboxes.count(), 0);
+        const soleSaved = page.waitForResponse(response =>
+            response.url().endsWith("/participants") && response.request().method() === "POST");
+        await addParticipant.click();
+        const soleResponse = await soleSaved;
+        assert.equal(soleResponse.status(), 201);
+        assert.equal((await soleResponse.json()).user_id, fixture.userId);
+        await waitForText("#incident-participant-duty-status", "No participants available");
+        await role.selectOption("commander");
+        assert.equal(await participant.getByRole("radio").count(), 3);
+        assert.equal(await addParticipant.isDisabled(), true);
+        await waitForText("#incident-participant-user", "On call now");
+        await waitForText("#incident-details-summary", "Group default");
+        await participant.locator(`input[value="${fixture.helperId}"]`).check();
+        const commanderSaved = page.waitForResponse(response =>
+            response.url().endsWith("/participants") && response.request().method() === "POST");
+        await page.locator("#incident-participant-add").click();
+        assert.equal((await commanderSaved).status(), 201);
         await waitForText("#incident-participants-list", "Commander");
+        await waitForText("#incident-participant-duty-status", "A commander is already assigned");
+        assert.equal(await addParticipant.isDisabled(), true);
         await page.locator("#incident-workspace-stakeholder-email").fill("external@example.org");
         await page.locator("#incident-stakeholder-add").click();
         await waitForText("#incident-stakeholders-list", "external@example.org");

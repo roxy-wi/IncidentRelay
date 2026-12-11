@@ -164,6 +164,7 @@ function fillTeamSelect(selector, includeAll, callback, permission) {
 function fillCoordinatorSelect(selector, groupId, roleId, emptyKey, editable) {
     const select = $(selector);
     const requestId = (select.data("coordinatorRequest") || 0) + 1;
+    destroyTomSelectIfExists(select[0]);
     select.data("coordinatorRequest", requestId).prop("disabled", true).empty();
     select.append($("<option>").val("").text(i18n.t(emptyKey)));
     if (!groupId) return;
@@ -178,6 +179,9 @@ function fillCoordinatorSelect(selector, groupId, roleId, emptyKey, editable) {
                 .text(i18n.t("shared.coordinator.unavailable")));
         }
         select.val(roleId || "").prop("disabled", !editable);
+        if (editable && select.is("[data-searchable]")) {
+            initSearchableSelect(select);
+        }
     }, function (xhr) {
         if (select.data("coordinatorRequest") === requestId) showApiError(xhr);
     });
