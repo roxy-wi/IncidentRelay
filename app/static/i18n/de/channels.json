@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "Titel und Priorität der Alarmgruppe können im Betreff stehen.",
   "channels.templates.help_metadata": "Labels und Anmerkungen stammen aus dem neuesten Alarm der Gruppe.",
   "channels.templates.help_default": "Für leere oder fehlende Felder einen Standardwert angeben.",
-  "channels.templates.help_links": "Ein Runbook lässt sich über die URL in den Anmerkungen verlinken.",
+  "channels.templates.help_links": "Schreiben Sie einen Link als [Bezeichnung](url), z. B. die Runbook-URL aus den Anmerkungen. Links funktionieren nur im Textkörper.",
   "channels.templates.help_json": "Besteht ein Wert vollständig aus einem Ausdruck, behält er seinen JSON-Typ, etwa Zahl oder Objekt.",
   "channels.templates.kind": "Ausgabe",
   "channels.templates.message": "Nachricht",

@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "Puedes usar el título y la prioridad del grupo de alertas en el asunto.",
   "channels.templates.help_metadata": "Las etiquetas y anotaciones corresponden a la alerta más reciente del grupo.",
   "channels.templates.help_default": "Usa un valor predeterminado si un campo puede estar vacío o faltar.",
-  "channels.templates.help_links": "Puedes enlazar el runbook desde las anotaciones de la alerta.",
+  "channels.templates.help_links": "Escribe un enlace como [etiqueta](url), por ejemplo la URL del runbook de las anotaciones. Los enlaces solo funcionan en el cuerpo.",
   "channels.templates.help_json": "Si una expresión ocupa todo el valor, conserva su tipo JSON, por ejemplo, número u objeto.",
   "channels.templates.kind": "Formato",
   "channels.templates.message": "Mensaje",

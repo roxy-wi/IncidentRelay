@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "В заголовок можно подставить название группы алертов и её приоритет.",
   "channels.templates.help_metadata": "Метки и аннотации берутся из последнего алерта в группе.",
   "channels.templates.help_default": "Если поле пустое или может отсутствовать, задайте значение по умолчанию.",
-  "channels.templates.help_links": "Ссылку на ранбук можно взять из аннотаций алерта.",
+  "channels.templates.help_links": "Ссылку записывайте как [подпись](url), например адрес ранбука из аннотаций алерта. Ссылки работают только в теле.",
   "channels.templates.help_json": "Если значение целиком состоит из выражения, оно сохраняет свой тип JSON, например число или объект.",
   "channels.templates.kind": "Формат",
   "channels.templates.message": "Сообщение",

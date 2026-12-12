@@ -27,12 +27,12 @@ Use **Preview** with sample data or enter an AlertGroup ID from the owning team.
 choose an event and a channel to preview. After saving the template, edit a channel,
 select it in **Notification template** and save the channel.
 
-For a message subject, try `[{{ priority }}] {{ title }}`. This body adds a host and a runbook link.
+For a message subject, try `[{{ priority }}] {{ title }}`. This body adds a host and two labeled links.
 
 ```text
 {{ annotations.description | default('No description') }}
 Host {{ labels.instance | default('unknown') }}
-Runbook {{ annotations.runbook_url | default('—') }}
+[Runbook]({{ annotations.runbook_url | default('') }}) · [Panel]({{ labels.panel_url | default('') }})
 ```
 
 | Reference | Value at delivery |
@@ -48,6 +48,17 @@ Filter arguments are literals. An absent key needs an explicit default. Known em
 as empty text. The preview reports errors. During delivery an invalid message falls back to the
 built-in message and records a warning. Chat controls remain provider-managed. Email uses
 the subject and body separately. Existing Email channel HTML settings apply to the built-in format.
+
+**Links.** Write `[label](url)` in the message body to show a label instead of the address.
+The label and the URL may contain `{{ }}` expressions. A link is recognized only when the URL part
+starts with `{{` or `http://`/`https://`, and only in the template text itself: a value that
+contains `[x](https://example.org)` or `<https://example.org|x>` is never turned into a link.
+The rendered URL must be an `http(s)` address without spaces or `<>"'|\`. If it is empty
+or invalid, only the label is shown, so `default('')` hides a missing runbook link. Links are not
+allowed in the subject. Slack shows `<url|label>`, Telegram and the HTML part of an email show
+`<a href>`, Mattermost, Teams and Discord show Markdown `[label](url)`. Lark, MAX, the plain part
+of an email and the preview show `label: url`. Bare URLs in the text are still linked as before.
+Webhook JSON templates are not affected.
 
 **Webhook JSON** renders an object or array as the entire request body. An expression occupying
 a whole string retains its JSON type. For example, `{"group_id":"{{ group.id }}","labels":"{{ group.common_labels }}"}`

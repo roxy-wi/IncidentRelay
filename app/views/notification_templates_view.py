@@ -1,6 +1,5 @@
 """Manage shared notification templates and preview drafts without sending."""
 
-from dataclasses import asdict
 from types import SimpleNamespace
 
 from flask import Blueprint, jsonify, request
@@ -155,5 +154,5 @@ def preview():
     except ValueError as exc:
         return make_error_response("invalid_template", str(exc), 400)
     return jsonify(
-        {"kind": draft.kind, "result": asdict(result) if isinstance(result, RenderedMessage) else result}
+        {"kind": draft.kind, "result": {"subject": result.subject, "body": result.body} if isinstance(result, RenderedMessage) else result}
     )
