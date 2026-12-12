@@ -1,5 +1,11 @@
 from app.modules.user_colors import user_color
-from app.modules.db import maintenance_repo, business_services_repo, notification_policies_repo
+from app.modules.db import (
+    business_services_repo,
+    maintenance_repo,
+    notification_policies_repo,
+    orchestrations_repo,
+)
+from app.modules.db.models import EventOrchestrationVersion, OrchestrationExecution
 from app.services.incidents.responder_display import responder_target_label
 from app.services.serializers.business_services import serialize_business_service_incident_impact, \
     serialize_alert_group_business_impact_summary
@@ -841,9 +847,56 @@ def serialize_alert_explain_step(row):
     }
 
 
+def _include_historical_execution_metadata(steps):
+    """Fill older Explain snapshots from their original execution records."""
+    missing = {}
+    for step in steps:
+        if step["stage"] != "orchestration":
+            continue
+        runtime = step["data"].get("orchestration")
+        if not isinstance(runtime, dict):
+            continue
+        key = "executions" if runtime.get("executions") else "steps"
+        runs = runtime.get(key) or []
+        historical = [
+            index for index, run in enumerate(runs)
+            if isinstance(run, dict) and run.get("execution_id")
+            and (run.get("version_number") is None or not run.get("created_at"))
+        ]
+        if not historical:
+            continue
+        runs = list(runs)
+        step["data"] = {**step["data"], "orchestration": {**runtime, key: runs}}
+        for index in historical:
+            run = runs[index] = dict(runs[index])
+            missing.setdefault(run["execution_id"], []).append(run)
+
+    if not missing:
+        return
+    rows = orchestrations_repo.executions_with_versions(
+        OrchestrationExecution.id, OrchestrationExecution.version, OrchestrationExecution.created_at,
+    ).where(OrchestrationExecution.id.in_(list(missing)))
+    for row in rows:
+        for run in missing.pop(row.id):
+            run["version_number"] = row.version.version_number
+            run["created_at"] = serialize_utc_datetime(row.created_at)
+
+    # A retained Explain trace can outlive its execution audit row.
+    if missing:
+        retained = [run for runs in missing.values() for run in runs if run.get("version_id")]
+        version_ids = {run["version_id"] for run in retained}
+        versions = dict(EventOrchestrationVersion.select(
+            EventOrchestrationVersion.id, EventOrchestrationVersion.version_number,
+        ).where(EventOrchestrationVersion.id.in_(version_ids)).tuples())
+        for run in retained:
+            run["version_number"] = versions.get(run["version_id"])
+
+
 def serialize_alert_explain_trace(row, steps=None):
     started_at = serialize_utc_datetime(getattr(row, "started_at", None))
     finished_at = serialize_utc_datetime(getattr(row, "finished_at", None))
+    serialized_steps = [serialize_alert_explain_step(step) for step in steps or ()]
+    _include_historical_execution_metadata(serialized_steps)
 
     return {
         "id": row.id,
@@ -861,10 +914,7 @@ def serialize_alert_explain_trace(row, steps=None):
         "result": row.result or {},
         "started_at": started_at,
         "finished_at": finished_at,
-        "steps": [
-            serialize_alert_explain_step(step)
-            for step in (steps or [])
-        ],
+        "steps": serialized_steps,
     }
 
 

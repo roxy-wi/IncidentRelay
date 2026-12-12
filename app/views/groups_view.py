@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request
 from peewee import DoesNotExist, IntegrityError
 
-from app.modules.user_colors import user_color
+from app.modules.db.catalog_pagination import catalog_page
 from app.modules.db.common import integrity_conflict, unique_field_conflict
 from app.api.schemas.groups import (
     GroupCreateSchema,
@@ -14,7 +14,6 @@ from app.api.schemas.users import GroupUserCreateSchema
 from app.db import database_proxy as db
 from app.login import hash_password
 from app.modules.db import groups_repo, users_repo
-from app.modules.db.models import UserGroup
 from app.services.incidents.coordinator import InvalidCoordinator, configured_roles, role_options
 from app.services.audit import write_audit
 from app.services.rbac import (
@@ -26,7 +25,7 @@ from app.services.rbac import (
     require_group_write,
     require_assign_group_role,
 )
-from app.services.serializers.users import serialize_user, serialize_user_group
+from app.services.serializers.users import serialize_group_member, serialize_user, serialize_user_group
 from app.services.serializers.teams import serialize_group
 from app.services.validation import validate_body
 from app.services import group_management
@@ -134,17 +133,12 @@ def list_group_users(group_id):
     if not can_read_group(user, group_id):
         return jsonify({"error": "Access to this group is denied"}), 403
 
-    result = []
-    for membership in UserGroup.select().where(UserGroup.group == group_id).order_by(UserGroup.id.asc()):
-        result.append({
-            "id": membership.id,
-            "user_id": membership.user.id,
-            "username": membership.user.username,
-            "display_name": membership.user.display_name,
-            "color": user_color(membership.user),
-            "role": membership.role,
-            "active": membership.active,
-        })
+    query = groups_repo.group_members_query(group_id)
+    if "page" not in request.args and "page_size" not in request.args:
+        return jsonify([serialize_group_member(member) for member in query])
+    result = catalog_page(query, request.args.get("page", 1, type=int),
+                          request.args.get("page_size", 25, type=int))
+    result["items"] = [serialize_group_member(member) for member in result["items"]]
     return jsonify(result)
 
 
@@ -278,15 +272,7 @@ def update_group_user(membership_id):
             group_id=membership.group.id,
             data={"membership_id": membership.id, **payload.model_dump()},
         )
-    return jsonify({
-        "id": membership.id,
-        "user_id": membership.user.id,
-        "username": membership.user.username,
-        "display_name": membership.user.display_name,
-        "color": user_color(membership.user),
-        "role": membership.role,
-        "active": membership.active,
-    })
+    return jsonify(serialize_group_member(membership))
 
 
 @groups_bp.route("/users/<int:membership_id>", methods=["DELETE"])

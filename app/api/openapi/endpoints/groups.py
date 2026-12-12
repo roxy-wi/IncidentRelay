@@ -16,7 +16,7 @@ from app.api.schemas.roles import (
     GROUP_ROLE_VALUES,
     GROUP_VIEWER_ROLE,
 )
-from app.api.openapi.common import response, path_param, json_body
+from app.api.openapi.common import catalog_list_schema, json_body, page_parameters, path_param, response
 from app.api.openapi.endpoints.users import MAX_USER_ID_SCHEMA
 
 
@@ -247,10 +247,10 @@ def paths():
             "get": {
                 "tags": ["groups"],
                 "summary": "List group users",
-                "description": "Returns users that belong to the group.",
+                "description": "Returns users that belong to the group. Supply page or page_size for a paged response.",
                 "operationId": "listGroupUsers",
-                "parameters": [path_param("group_id", "Group id.")],
-                "responses": {"200": response("List of group users.", {"type": "array", "items": GROUP_MEMBER_SCHEMA})},
+                "parameters": [path_param("group_id", "Group id."), *page_parameters()],
+                "responses": {"200": response("Group memberships.", catalog_list_schema(GROUP_MEMBER_SCHEMA, ["total"]))},
             },
             "post": {
                 "tags": ["groups"],

@@ -1,6 +1,8 @@
 """OpenAPI documentation for Event Orchestration control-plane APIs."""
 
-from app.api.openapi.common import ERROR_SCHEMA, json_body, path_param, query_param, response
+from app.api.openapi.common import (
+    ERROR_SCHEMA, catalog_page_schema, json_body, page_parameters, path_param, query_param, response,
+)
 from app.services.integrations.normalizers.registry import SUPPORTED_NORMALIZER_SOURCES
 from app.services.alerts.event_history import ALERT_EVENT_HISTORY_LEVELS
 from app.services.orchestration.actions import (
@@ -697,10 +699,10 @@ def paths():
                 "summary": "List orchestration executions",
                 "operationId": "listEventOrchestrationExecutions",
                 "parameters": _orchestration_id_params() + [
-                    query_param("limit", "Maximum execution rows.", {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}),
+                    *page_parameters(),
                     query_param("include_trace", "Set to 1 to include full explain traces.", {"type": "string", "enum": ["1"]}),
                 ],
-                "responses": {"200": response("Execution history.", GENERIC_OBJECT_SCHEMA), **_standard_errors(401, 403, 404)},
+                "responses": {"200": response("Execution history.", catalog_page_schema(GENERIC_OBJECT_SCHEMA, ["total"])), **_standard_errors(401, 403, 404)},
             }),
         },
         "/api/event-orchestrations/{orchestration_id}/shadow-metrics": {

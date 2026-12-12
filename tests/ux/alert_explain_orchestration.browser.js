@@ -29,6 +29,12 @@ async function main() {
             await authReady;
             await route.continue();
         }, {times: 1});
+        // The second delivery becomes visible after the operator first opens Explain.
+        await page.route("**/api/alert-groups/" + fixture.alertId + "/explain", async route => {
+            const response = await route.fetch();
+            const traces = await response.json();
+            await route.fulfill({json: traces.filter(trace => trace.trace_id === fixture.firstTrace)});
+        }, {times: 1});
         await page.goto("/alerts/" + fixture.alertId, {waitUntil: "domcontentloaded"});
         const tabs = page.locator("#alert-details-tabs");
         assert.ok(await tabs.evaluate(el => el.inert && el.getAttribute("aria-busy") === "true"));
@@ -51,6 +57,11 @@ async function main() {
         await openRules.click();
         const rules = details.locator("#orchestration-execution-rules");
         await rules.waitFor();
+        const run = saved.orchestration.executions[0];
+        const processedAt = await page.evaluate(value => formatDateTime(value), run.created_at);
+        const subtitle = details.locator("#orchestration-execution-modal-subtitle");
+        assert.equal(await subtitle.innerText(), "#" + run.execution_id + " · Version v1 · Processed at " + processedAt);
+        assert.ok((await shadow.innerText()).includes("Processed at " + processedAt));
         const skipped = rules.locator("article").filter({hasText: "Stage only"});
         assert.match(await skipped.innerText(), /Not matched/i);
         assert.match(await skipped.innerText(), /labels.environment.*stage.*actual.*prod/);
@@ -70,6 +81,18 @@ async function main() {
         assert.match(await rules.innerText(), /set_severity.*critical/);
         assert.ok(await rules.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
         await details.locator(".app-modal-close").click();
+        const summary = page.locator("#alert-explain-summary");
+        await page.locator('[data-alert-details-tab="summary"]').click();
+        await page.locator('[data-alert-details-tab="explain"]').click();
+        await summary.getByText(fixture.latestTrace, {exact: true}).waitFor();
+        assert.equal(await runs.count(), 0);
+
+        await page.goto("/alerts?trace_id=" + fixture.firstTrace);
+        await summary.getByText(fixture.firstTrace, {exact: true}).waitFor();
+        await page.locator('[data-alert-details-tab="summary"]').click();
+        await page.locator('[data-alert-details-tab="explain"]').click();
+        assert.match(await shadow.innerText(), /Production <API>/);
+
         await page.goto("/alerts/" + fixture.compactId);
         await page.locator('[data-alert-details-tab="explain"]').click();
         await page.locator("#alert-explain-steps .event-item").first().waitFor();
@@ -91,6 +114,45 @@ async function main() {
         assert.equal(await runs.getByRole("button").count(), 0);
         assert.match(await page.locator("#alert-explain-steps .event-item").last().innerText(), /No rules were evaluated/);
         assert.deepEqual(orchestrationRequests, []);
+        await page.setViewportSize({width: 1280, height: 900});
+        const workspace = "/event-orchestration?orchestration_id=" + fixture.orchestrationId;
+        await page.goto(workspace);
+        await page.locator('[data-orchestration-tab="versions"]').click();
+        const versionMenu = page.locator("#orchestration-version-table .app-action-menu-toggle").first();
+        await versionMenu.click();
+        assert.equal(await page.getByRole("menuitem", {name: "Rollback"}).count(), 0);
+        await page.getByRole("menuitem", {name: "View", exact: true}).click();
+        await page.locator("#orchestration-version-definition").getByText(/Production <API>/).waitFor();
+
+        await page.locator('[data-orchestration-tab="executions"]').click();
+        const href = "/alerts/" + fixture.alertId + "#alert-" + fixture.childId;
+        const alertLink = page.locator("#orchestration-execution-table a").filter({hasText: "#" + fixture.childId + " ·"}).first();
+        await alertLink.waitFor();
+        assert.equal(await alertLink.innerText(), "#" + fixture.childId + " · original");
+        const orphan = page.getByRole("cell", {name: "orphan-resolve · original", exact: true});
+        await orphan.waitFor();
+        assert.equal(await orphan.locator("a").count(), 0);
+        assert.equal(await alertLink.getAttribute("href"), href);
+        const executionMenu = alertLink.locator("..").locator("..").getByRole("button", {name: "Actions"});
+        await executionMenu.click();
+        await page.getByRole("menuitem", {name: "Trace", exact: true}).click();
+        assert.match(await subtitle.innerText(), /Version v1 · Processed at/);
+        await details.locator(".app-modal-close").click();
+        assert.ok(await executionMenu.evaluate(el => el === document.activeElement));
+        await alertLink.click();
+        await page.locator('.alert-child-item.is-highlighted[data-child-alert-id="' + fixture.childId + '"]').waitFor();
+
+        await context.addCookies([{name: "incidentrelay_jwt", value: fixture.adminToken, url: fixture.baseUrl}]);
+        await page.goto(workspace);
+        await page.locator('[data-orchestration-tab="versions"]').click();
+        await versionMenu.click();
+        await page.getByRole("menuitem", {name: "Rollback"}).waitFor();
+        await versionMenu.click();
+        await page.locator('[data-orchestration-tab="webhooks"]').click();
+        await page.locator("#orchestration-webhook-table .app-action-menu-toggle").click();
+        await page.getByRole("menuitem", {name: "Delete", exact: true}).waitFor();
+        await page.getByRole("menuitem", {name: "Edit", exact: true}).click();
+        assert.equal(await page.locator("#orchestration-webhook-name").inputValue(), "Page responder");
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

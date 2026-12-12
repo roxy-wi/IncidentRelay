@@ -13,6 +13,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 
+SMN_CERTIFICATE_HOST = "smn.ru-moscow-1.hc.cloud.ru"
 SMN_MESSAGE_TYPES = {
     "Notification",
     "SubscriptionConfirmation",
@@ -50,10 +51,6 @@ def _validated_cloud_ru_url(url, *, purpose):
             403,
         )
 
-    # Cloud.ru SMN documentation requires certificate-server identity
-    # validation. Restrict all provider-controlled callback URLs to Cloud.ru
-    # DNS names so a signed message cannot turn IncidentRelay into an SSRF
-    # client for an arbitrary host.
     if host != "cloud.ru" and not host.endswith(".cloud.ru"):
         raise CloudRuSmnError(
             f"cloud_ru_smn_invalid_{purpose}_url",
@@ -79,7 +76,16 @@ def _validated_cloud_ru_url(url, *, purpose):
 
 
 def validate_cloud_ru_signing_cert_url(url):
+    """Return a PEM URL on the trusted SMN signing certificate server."""
     parsed = _validated_cloud_ru_url(url, purpose="certificate")
+    # Other Cloud.ru services, including object storage, can serve tenant content.
+    authority = parsed.netloc.lower().removesuffix(":443").removesuffix(".")
+    if authority != SMN_CERTIFICATE_HOST:
+        raise CloudRuSmnError(
+            "cloud_ru_smn_invalid_certificate_url",
+            "Cloud.ru SMN certificate URL host is not allowed.",
+            403,
+        )
     if parsed.query or parsed.fragment:
         raise CloudRuSmnError(
             "cloud_ru_smn_invalid_certificate_url",
@@ -92,15 +98,15 @@ def validate_cloud_ru_signing_cert_url(url):
             "Cloud.ru SMN certificate URL must reference a PEM certificate.",
             403,
         )
-    return parsed
+    return parsed._replace(netloc=SMN_CERTIFICATE_HOST)
 
 
 @lru_cache(maxsize=32)
 def _load_signing_certificate(url):
-    validate_cloud_ru_signing_cert_url(url)
+    certificate_url = validate_cloud_ru_signing_cert_url(url).geturl()
 
     try:
-        response = requests.get(url, timeout=10, allow_redirects=False)
+        response = requests.get(certificate_url, timeout=10, allow_redirects=False)
         response.raise_for_status()
     except requests.RequestException as exc:
         raise CloudRuSmnError(

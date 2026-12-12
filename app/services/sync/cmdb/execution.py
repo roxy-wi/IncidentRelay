@@ -8,6 +8,7 @@ from app.modules.common import utc_now
 from app.modules.crypto import decrypt_json, encrypt_json
 from app.modules.db.models import DirectorySyncSource as Source
 from app.modules.db.transactions import write_transaction
+from app.services.sync.audit import audit_applied_changes
 from app.services.sync.cmdb.config import CmdbConfig
 from app.services.sync.cmdb.fetch import fetch_snapshot
 from app.services.sync.cmdb.reconcile import reconcile
@@ -83,9 +84,7 @@ def run(source_id, *, mode="run", preview_token=None, scheduled=False):
             source.preview_token = source.preview_until = source.preview_encrypted = None
             source.preview_result = {**summary, **result, "inspection": False}
             source.save()
-            from app.services.audit import record_audit
-            record_audit("directory_sync.apply", object_type="directory_sync", object_id=source.id,
-                         group_id=source.group_id, user_id=source.created_by_id, data=source.last_result, transport="system")
+            audit_applied_changes(source, result["changes"], scheduled=scheduled)
             return {**source.last_result, "changes": result["changes"]}
     except Exception as error:
         message = error_message(error, "Catalog synchronization failed")

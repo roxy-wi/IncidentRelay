@@ -6,11 +6,13 @@ from datetime import timedelta
 import pytest
 from peewee import SqliteDatabase
 
+from app.login import create_access_token
 from app.modules.common import utc_now
-from app.modules.db.models import DirectorySyncSource as Source
+from app.modules.db.models import AuditLog, DirectorySyncSource as Source
 from app.services.sync.directory import service
 from app.services.sync.directory.config import SyncBusy, SyncError
 from app.views import directory_sync_view as view
+from tests.factories import create_team, create_user
 from tests.integrations.test_directory_sync import (
     fetched as fetched,
     snapshot as snapshot,
@@ -56,6 +58,63 @@ def queue(client, headers, source_id, action):
     })
     assert response.status_code == 202, response.json
     return response.json
+
+
+def test_scheduled_directory_audit_counts_applied_changes_only(source, fetched):
+    create_team(group=source.group, name="Platform")  # The import skips this unmanaged team.
+    source.enabled = True
+    source.approved_revision = source.revision
+    source.save()
+    events = AuditLog.select().where(
+        AuditLog.action == "directory_sync.apply", AuditLog.object_id == source.id,
+    )
+
+    assert service.process_due_sources() == 1
+    entry = events.get()
+    assert events.count() == 1
+    assert entry.user_id is None and entry.group_id == source.group_id
+    assert entry.data["transport"] == "system" and entry.data["trigger"] == "scheduled"
+    assert entry.data["breakdown"] == [
+        {"kind": "group_member", "action": "create", "count": 2},
+        {"kind": "user", "action": "create", "count": 2},
+    ]
+    assert entry.data["changes"] == 4
+    assert entry.message
+
+    due = utc_now() - timedelta(minutes=5)
+    Source.update(
+        next_run_at=due, last_success_at=due, last_error="previous failure",
+    ).where(Source.id == source.id).execute()
+    assert service.process_due_sources() == 1
+    assert events.count() == 1
+    after = Source.get_by_id(source.id)
+    assert after.last_success_at > due and after.next_run_at > after.last_success_at
+    assert after.last_error is None
+
+
+def test_manual_directory_run_attributes_the_request_to_its_operator(client, source, fetched):
+    service.run(source.id)
+    operator = create_user(is_admin=True)
+    headers = {"Authorization": f"Bearer {create_access_token(operator)[0]}"}
+    events = AuditLog.select().where(
+        AuditLog.object_type == "directory_sync", AuditLog.object_id == source.id,
+    )
+    apply_events = events.where(AuditLog.action == "directory_sync.apply")
+    save(client, headers, source.id, interval_seconds=7200)
+    assert events.where(AuditLog.action == "directory_sync.save").get().user_id == operator.id
+    queue(client, headers, source.id, "run")
+    assert service.process_due_sources() == 1
+    queued = events.where(AuditLog.action == "directory_sync.queue").get()
+    assert queued.user_id == operator.id and queued.data["action"] == "run"
+    assert apply_events.count() == 1
+
+    fetched["teams"][0]["description"] = "Updated description"
+    queue(client, headers, source.id, "run")
+    assert service.process_due_sources() == 1
+    assert apply_events.count() == 2
+    applied = apply_events.order_by(AuditLog.id.desc()).get()
+    assert applied.user_id is None and applied.data["trigger"] == "manual"
+    assert applied.data["breakdown"] == [{"kind": "team", "action": "update", "count": 1}]
 
 
 @pytest.mark.parametrize("enabled", [False, True])

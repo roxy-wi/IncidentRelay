@@ -66,7 +66,7 @@ IncidentRelay validates:
 - `X-SMN-MESSAGE-*` headers when present;
 - SMN V1 RSA signature;
 - signing certificate validity;
-- HTTPS certificate URLs restricted to Cloud.ru DNS names;
+- signing certificates fetched over HTTPS only from `smn.ru-moscow-1.hc.cloud.ru`;
 - HTTPS subscription confirmation URLs restricted to Cloud.ru DNS names.
 
 Redirects are disabled for signing-certificate and confirmation requests. This prevents signed SMN messages from being used as a generic SSRF primitive.
@@ -79,6 +79,6 @@ Redirects are disabled for signing-certificate and confirmation requests. This p
 
 `403 cloud_ru_smn_invalid_signature` means signature verification failed.
 
-`403 cloud_ru_smn_invalid_certificate_url` means the signing certificate URL is not an allowed Cloud.ru HTTPS URL.
+`403 cloud_ru_smn_invalid_certificate_url` means the signing certificate URL was rejected before download. Check that `signing_cert_url` points to a PEM file on `https://smn.ru-moscow-1.hc.cloud.ru` and contains no credentials, query string or fragment.
 
 `502 cloud_ru_smn_certificate_unavailable` means IncidentRelay could not download the provider signing certificate.

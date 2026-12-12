@@ -721,13 +721,13 @@ def list_orchestration_executions(orchestration_id):
     orchestration, error = _require_permission(orchestration_id, VIEW_EXECUTIONS)
     if error:
         return error
-    limit = request.args.get("limit", default=50, type=int)
     include_trace = request.args.get("include_trace") == "1"
     return jsonify(
         simulator.list_executions(
             orchestration.id,
-            limit=limit,
             include_trace=include_trace,
+            page=request.args.get("page", 1, type=int),
+            page_size=request.args.get("page_size", 25, type=int),
         )
     )
 

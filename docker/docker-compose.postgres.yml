@@ -21,6 +21,9 @@ services:
   incidentrelay-telegram:
     volumes: *postgres_config
 
+  incidentrelay-max:
+    volumes: *postgres_config
+
   incidentrelay-slack:
     volumes: *postgres_config
 

@@ -92,6 +92,7 @@
   "orchestrations.executions.matches": "Matched rules",
   "orchestrations.executions.duration": "Duration",
   "orchestrations.executions.created": "Created",
+  "orchestrations.executions.processed_at": "Processed at",
   "orchestrations.executions.notes": "Notes",
   "orchestrations.executions.trace_views": "Execution trace views",
   "orchestrations.executions.candidate_event": "Evaluated event (candidate)",

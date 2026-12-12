@@ -115,6 +115,11 @@ function orchestrationExecutionTraceCandidate(context, selected) {
     };
 }
 
+function orchestrationVersionLabel(row) {
+    if (row.version_number != null) return "v" + row.version_number;
+    return row.version_id ? "ID " + row.version_id : "—";
+}
+
 function orchestrationExecutionTracePresentation(row, trace) {
     const execution = trace && trace.result && typeof trace.result === "object" ? trace.result : null;
     const context = (execution && execution.context) || {};
@@ -136,6 +141,7 @@ function orchestrationExecutionTracePresentation(row, trace) {
             pause_seconds: state.pause_seconds,
         },
         version_id: row.version_id,
+        version_number: row.version_number,
         duration_ms: row.duration_ms == null ? undefined : row.duration_ms,
         selected_normalizer: row.integration_name || row.source,
         input_output_diff: trace.initial_context && typeof trace.initial_context === "object" &&
@@ -211,7 +217,13 @@ function openOrchestrationExecutionTrace(row, tab, opener) {
     notes.forEach(note => list.append($("<li>").text(note)));
     $("#orchestration-execution-notes").toggleClass("is-hidden", !notes.length);
     const id = row.execution_id ?? row.id;
-    $("#orchestration-execution-modal-subtitle").text(id == null ? "" : "#" + id);
+    const metadata = [];
+    if (id != null) metadata.push("#" + id);
+    metadata.push(i18n.t("orchestrations.table.version") + " " + orchestrationVersionLabel(row));
+    if (row.created_at) {
+        metadata.push(i18n.t("orchestrations.executions.processed_at") + " " + formatDateTime(row.created_at));
+    }
+    $("#orchestration-execution-modal-subtitle").text(metadata.join(" · "));
     $("#orchestration-execution-trace").text(orchestrationJson(trace));
     renderOrchestrationExecutionTraceDetails(row, trace);
     switchOrchestrationExecutionTraceTab(tab);

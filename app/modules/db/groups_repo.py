@@ -14,6 +14,7 @@ from app.modules.db.models import (
     RotationOverride,
     Team,
     TeamUser,
+    User,
     UserGroup,
 )
 
@@ -125,6 +126,16 @@ def get_user_group_role(user_id, group_id):
 def get_group_membership(membership_id):
     """Return a group membership by id."""
     return UserGroup.get_by_id(membership_id)
+
+
+def group_members_query(group_id):
+    """Select memberships with their users, including inactive memberships."""
+    return (
+        UserGroup.select(UserGroup, User.id, User.username, User.display_name, User.color)
+        .join(User)
+        .where(UserGroup.group == group_id)
+        .order_by(UserGroup.id)
+    )
 
 
 def update_group_membership(membership_id, role, active=True):

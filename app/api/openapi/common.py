@@ -52,35 +52,48 @@ def response(description, schema=None):
     return item
 
 
-def catalog_page_parameters():
-    """Query options shared by paged catalogs."""
+def page_parameters():
+    """Query options for endpoints supporting server-side pagination."""
     return [
-        query_param("page", "Request a page instead of the full list (1-based).",
+        query_param("page", "Page number (1-based).",
                     {"type": "integer", "minimum": 1, "default": 1}),
-        query_param("page_size", "Rows per page. Also enables the paged response.",
+        query_param("page_size", "Rows per page.",
                     {"type": "integer", "minimum": 1, "maximum": 100, "default": 25}),
+    ]
+
+
+def catalog_page_parameters():
+    """Query options shared by searchable catalogs."""
+    return page_parameters() + [
         query_param("search", "Case-insensitive substring search over the scoped catalog (paged mode)."),
     ]
 
 
-def catalog_list_schema(item, summary_fields, *, page_fields=None):
-    """Describe the legacy array and the opt-in paged catalog response."""
-    items = {"type": "array", "items": item}
+def catalog_page_schema(item, summary_fields, *, page_fields=None):
+    """Describe a single page of catalog rows with totals."""
     count = {"type": "integer", "minimum": 0}
     pagination = {
         name: count for name in ("page", "page_size", "total_items", "total_pages", "from", "to")
     }
     pagination.update({name: {"type": "boolean"} for name in ("has_prev", "has_next")})
-    return {"oneOf": [items, {
+    return {
         "type": "object",
         "required": ["items", "pagination", "summary", *(page_fields or {})],
         "properties": {
             **(page_fields or {}),
-            "items": items,
+            "items": {"type": "array", "items": item},
             "pagination": {"type": "object", "properties": pagination, "required": list(pagination)},
             "summary": {
                 "type": "object", "description": "Totals before applying table filters.",
                 "properties": {name: count for name in summary_fields}, "required": list(summary_fields),
             },
         },
-    }]}
+    }
+
+
+def catalog_list_schema(item, summary_fields, *, page_fields=None):
+    """Describe the full list and the opt-in paged catalog response."""
+    return {"oneOf": [
+        {"type": "array", "items": item},
+        catalog_page_schema(item, summary_fields, page_fields=page_fields),
+    ]}

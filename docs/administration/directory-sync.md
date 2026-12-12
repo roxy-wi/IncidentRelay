@@ -112,6 +112,8 @@ Inspect, Preview, Apply and Run now show a spinner on the active button and an o
 
 The source's three-dot menu includes **Enable schedule**, **Disable schedule** and **Delete source**, alongside **Configure**. Schedule changes preserve the import approval and do not require a new preview. The schedule can be selected before the first preview, but automatic execution starts only after Apply succeeds. Wait for queued or running operations to finish before changing the source.
 
+The audit log identifies the operator who changed a source (`directory_sync.save`) or manually queued a job (`directory_sync.queue`). The worker writes one system event (`directory_sync.apply`) only when a directory or Jira CMDB import changes data. The event lists the trigger and counts by object type and operation. A run with no changes still updates the last successful sync time. Errors appear on the source and in the application log.
+
 Deleting a source offers two choices:
 
 - **Keep teams and schedules** (the default): teams and existing concrete shifts remain editable. Rotations use the saved shifts and replacements for assignment; no further API data is fetched, so the calendar horizon is not extended. Source-controlled memberships become locally managed.

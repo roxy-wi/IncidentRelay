@@ -92,6 +92,7 @@
   "orchestrations.executions.matches": "Совпавшие правила",
   "orchestrations.executions.duration": "Длительность",
   "orchestrations.executions.created": "Создано",
+  "orchestrations.executions.processed_at": "Время обработки",
   "orchestrations.executions.notes": "Примечания",
   "orchestrations.executions.trace_views": "Представления трассировки",
   "orchestrations.executions.candidate_event": "Результат вычисления события",

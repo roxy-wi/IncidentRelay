@@ -92,6 +92,7 @@
   "orchestrations.executions.matches": "命中的规则",
   "orchestrations.executions.duration": "耗时",
   "orchestrations.executions.created": "创建时间",
+  "orchestrations.executions.processed_at": "处理时间",
   "orchestrations.executions.notes": "备注",
   "orchestrations.executions.trace_views": "执行轨迹视图",
   "orchestrations.executions.candidate_event": "已评估事件（候选）",

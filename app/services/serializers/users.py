@@ -13,6 +13,20 @@ def serialize_user_identity(user):
     }
 
 
+def serialize_group_member(membership):
+    """Serialize a user's membership for the group administration table."""
+    user = membership.user
+    return {
+        "id": membership.id,
+        "user_id": user.id,
+        "username": user.username,
+        "display_name": user.display_name,
+        "color": user_color(user),
+        "role": membership.role,
+        "active": membership.active,
+    }
+
+
 def serialize_user_group(membership):
     """
     Serialize a group membership.

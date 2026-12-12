@@ -28,6 +28,7 @@ from app.services.orchestration.engine import execute_rule_tree
 from app.services.orchestration.fields import build_context
 from app.services.orchestration.safety import safe_trace_value
 from app.services.routing.service_resolution import resolve_alert_service
+from app.services.serializers.common import serialize_utc_datetime
 from app.services.alerts.event_history import ALERT_EVENT_HISTORY_LEVELS
 
 logger = logging.getLogger("oncall.orchestration.runtime")
@@ -772,7 +773,7 @@ def _runtime_explain_payload(result: RuntimeResult) -> Dict[str, Any]:
 
     rows = {
         row.id: row
-        for row in OrchestrationExecution.select().where(
+        for row in orchestrations_repo.executions_with_versions().where(
             OrchestrationExecution.id.in_(execution_ids)
         )
     }
@@ -786,6 +787,8 @@ def _runtime_explain_payload(result: RuntimeResult) -> Dict[str, Any]:
                 "execution_id": row.id,
                 "orchestration_id": row.orchestration_id,
                 "version_id": row.version_id,
+                "version_number": row.version.version_number,
+                "created_at": serialize_utc_datetime(row.created_at),
                 "duration_ms": row.duration_ms,
                 "matched_rule_count": row.matched_rule_count,
                 "disposition": row.disposition,

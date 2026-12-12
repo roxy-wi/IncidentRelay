@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from app.modules.common import parse_datetime, utc_now
 from app.modules.db import orchestrations_repo
+from app.modules.db.catalog_pagination import catalog_page
 from app.modules.db.models import (
     Alert,
     EventOrchestration,
@@ -42,6 +43,7 @@ from app.services.orchestration.safety import (
 )
 from app.settings import Config
 from app.services.orchestration import publication
+from app.services.serializers.common import serialize_utc_datetime
 
 
 SUPPORTED_SIMULATION_SOURCES = SUPPORTED_NORMALIZER_SOURCES
@@ -839,7 +841,6 @@ def serialize_execution(
     *,
     include_trace: bool = False,
 ) -> Dict[str, Any]:
-    created_at = execution.created_at
     expires_at = execution.expires_at
     trace = execution.trace_json or {}
     result = {
@@ -848,6 +849,7 @@ def serialize_execution(
         "group_id": execution.group_id,
         "orchestration_id": execution.orchestration_id,
         "version_id": execution.version_id,
+        "version_number": execution.version.version_number,
         "source": execution.source,
         "integration_name": execution.integration_name,
         "event_fingerprint": execution.event_fingerprint,
@@ -861,7 +863,7 @@ def serialize_execution(
         "duration_ms": execution.duration_ms,
         "alert_id": execution.alert_id,
         "alert_group_id": execution.alert_group_id,
-        "created_at": _iso_datetime(created_at),
+        "created_at": serialize_utc_datetime(execution.created_at),
         "expires_at": _iso_datetime(expires_at),
     }
     if include_trace:
@@ -872,21 +874,19 @@ def serialize_execution(
 def list_executions(
     orchestration_id: int,
     *,
-    limit: int = 50,
     include_trace: bool = False,
-) -> List[Dict[str, Any]]:
+    page: int = 1,
+    page_size: int = 25,
+) -> Dict[str, Any]:
     orchestration = get_orchestration(orchestration_id)
-    maximum = min(max(int(limit), 1), 200)
     rows = (
-        OrchestrationExecution.select()
+        orchestrations_repo.executions_with_versions()
         .where(OrchestrationExecution.orchestration == orchestration.id)
         .order_by(OrchestrationExecution.id.desc())
-        .limit(maximum)
     )
-    return [
-        serialize_execution(row, include_trace=include_trace)
-        for row in rows
-    ]
+    result = catalog_page(rows, page, page_size)
+    result["items"] = [serialize_execution(row, include_trace=include_trace) for row in result["items"]]
+    return result
 
 
 def _candidate_actual_values(trace: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:

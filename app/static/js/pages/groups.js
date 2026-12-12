@@ -1,7 +1,12 @@
 let selectedGroupForMembers = null;
 let selectedGroupNameForMembers = "";
 let groupsCache = [];
-let groupMembersCache = [];
+let groupMembersRequest = 0;
+const groupMembersPagination = createServerTablePagination({
+  id: "group-members-pagination",
+  tableSelector: "#group-members-table",
+  onChange: loadGroupMembers,
+});
 
 
 function loadGroups() {
@@ -16,7 +21,7 @@ function loadGroups() {
     renderGroupsSummary(groupsCache);
     fillGroupMemberUserSelect();
     if (selectedGroupForMembers) {
-      loadGroupMembers(selectedGroupForMembers, selectedGroupNameForMembers);
+      loadGroupMembers();
     }
   });
 }
@@ -165,9 +170,6 @@ function openNewGroupModal() {
   /*
    * Open modal for a new group.
    */
-  selectedGroupForMembers = null;
-  selectedGroupNameForMembers = "";
-  groupMembersCache = [];
   clearGroupForm();
   applyGroupFormPermissions(null);
   resetGroupMemberForm();
@@ -194,11 +196,13 @@ function openExistingGroupModal(group) {
   setGroupScopedUserCreateControlsEnabled(true);
   selectedGroupForMembers = group.id;
   selectedGroupNameForMembers = group.name || group.slug || i18n.t("groups.row.fallback", {id: group.id});
+  groupMembersPagination.reset();
+  $("#group-members-pagination").hide();
   $("#group-modal-title").text(i18n.t("groups.modal.details"));
   $("#group-modal-subtitle").text(selectedGroupNameForMembers);
   $("#group-members-title").text(i18n.t("groups.members.title_named", {name: selectedGroupNameForMembers}));
   openAppModal("#group-modal");
-  loadGroupMembers(group.id, selectedGroupNameForMembers);
+  loadGroupMembers();
 }
 function applyGroupFormPermissions(group) {
     const canEdit = group ? canEditGroup(group) : isGlobalAdminUser();
@@ -307,7 +311,7 @@ function saveGroup() {
         setGroupMemberControlsEnabled(true);
         setGroupScopedUserCreateControlsEnabled(true);
         loadGroups();
-        loadGroupMembers(group.id, selectedGroupNameForMembers);
+        loadGroupMembers();
     });
 }
 
@@ -344,6 +348,10 @@ function clearGroupForm() {
   /*
    * Clear group form.
    */
+  selectedGroupForMembers = null;
+  selectedGroupNameForMembers = "";
+  groupMembersPagination.reset();
+  $("#group-members-pagination").hide();
   fillCoordinatorSelect("#group-coordinator", null, null, "shared.coordinator.none", false);
   $("#group-id").val("");
   $("#group-slug").val("");
@@ -377,22 +385,20 @@ function setGroupMemberControlsEnabled(enabled) {
     RbacRoles.fillGroupSelect("#group-member-role", $("#group-member-role").val());
 }
 
-function loadGroupMembers(groupId, groupName) {
-  /*
-   * Load members for one group.
-   */
-  selectedGroupForMembers = groupId;
-  selectedGroupNameForMembers = groupName;
-  $("#group-members-title").text(i18n.t("groups.members.title_named", {name: groupName}));
-  const tbody = $("#group-members-table");
-  tbody.empty();
-  apiGet("/api/groups/" + groupId + "/users", function (members) {
-    groupMembersCache = asArray(members);
-    if (!groupMembersCache.length) {
+function loadGroupMembers() {
+  const groupId = selectedGroupForMembers;
+  if (!groupId) return;
+  const request = ++groupMembersRequest;
+  const tbody = $("#group-members-table").empty();
+  const url = catalogPageUrl("/api/groups/" + groupId + "/users", {}, groupMembersPagination);
+  apiGet(url, function ({items, pagination}) {
+    if (request !== groupMembersRequest || groupId !== selectedGroupForMembers) return;
+    groupMembersPagination.render(pagination);
+    if (!items.length) {
       renderEmptyGroupMembers(i18n.t("groups.empty.members"));
       return;
     }
-    groupMembersCache.forEach(function (member) {
+    items.forEach(function (member) {
       tbody.append(renderGroupMemberRow(member));
     });
   });
@@ -535,7 +541,7 @@ function saveGroupMember() {
         },
         function () {
           resetGroupMemberForm();
-          loadGroupMembers(groupId, selectedGroupNameForMembers);
+          loadGroupMembers();
         }
     );
     return;
@@ -554,7 +560,7 @@ function saveGroupMember() {
       },
       function () {
         resetGroupMemberForm();
-        loadGroupMembers(groupId, selectedGroupNameForMembers);
+        loadGroupMembers();
       }
   );
 }
@@ -573,7 +579,7 @@ function deleteGroupMember(member) {
   }).done(function () {
     apiDelete("/api/groups/users/" + member.id, function () {
       resetGroupMemberForm();
-      loadGroupMembers(selectedGroupForMembers, selectedGroupNameForMembers);
+      loadGroupMembers();
       loadGroups();
     });
   });
@@ -597,7 +603,7 @@ function setGroupMemberActive(member, active) {
         },
         function () {
           resetGroupMemberForm();
-          loadGroupMembers(selectedGroupForMembers, selectedGroupNameForMembers);
+          loadGroupMembers();
         }
     );
   });
@@ -669,7 +675,7 @@ function saveGroupScopedUser() {
   apiPost("/api/groups/" + groupId + "/users/create", payload, function () {
     resetGroupScopedUserCreateForm();
     fillGroupMemberUserSelect();
-    loadGroupMembers(groupId, selectedGroupNameForMembers);
+    loadGroupMembers();
   });
 }
 
@@ -687,12 +693,7 @@ $(document).on("click", "#save-group-member", saveGroupMember);
 $(document).on("click", "#reset-group-member-form", resetGroupMemberForm);
 $(document).on("click", "#save-group-created-user", saveGroupScopedUser);
 $(document).on("click", "#reset-group-created-user", resetGroupScopedUserCreateForm);
-$(document).on("click", "#reload-group-members", function () {
-  if (!selectedGroupForMembers) {
-    return;
-  }
-  loadGroupMembers(selectedGroupForMembers, selectedGroupNameForMembers);
-});
+$(document).on("click", "#reload-group-members", loadGroupMembers);
 $(document).on("click", "#close-group-modal, #close-group-modal-footer", closeAppModal);
 $(document).on("click", "#group-modal", function (event) {
   if (event.target === this) {

@@ -92,6 +92,7 @@
   "orchestrations.executions.matches": "Reglas coincidentes",
   "orchestrations.executions.duration": "Duración",
   "orchestrations.executions.created": "Creado",
+  "orchestrations.executions.processed_at": "Procesado el",
   "orchestrations.executions.notes": "Notas",
   "orchestrations.executions.trace_views": "Vistas de la traza",
   "orchestrations.executions.candidate_event": "Evento evaluado (candidato)",

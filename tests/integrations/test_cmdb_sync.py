@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from app.modules.common import utc_now
 from app.modules.crypto import encrypt_json
 from app.modules.db.models import (
-    BusinessService, BusinessServiceComponent, CmdbCoordinatorTeam, DirectorySyncBinding as Binding,
+    AuditLog, BusinessService, BusinessServiceComponent, CmdbCoordinatorTeam, DirectorySyncBinding as Binding,
     DirectorySyncSource as Source, Incident, OnCallRole, Service, ServiceDependency, Team,
 )
 from app.services.sync.cmdb.config import CmdbConfig, jira_assets_preset
@@ -109,6 +109,47 @@ def coordinator_field(cmdb_source, pages):
     field = {"objectTypeAttributeId": 18, "objectAttributeValues": [ref(13, "Incident management")]}
     systems["objectEntries"][0]["attributes"].append(field)
     return field
+
+
+def test_scheduled_catalog_audit_survives_retry_and_ignores_warnings_only(
+    cmdb_source, upstream, pages, coordinator_field, monkeypatch,
+):
+    cmdb_source.enabled = True
+    cmdb_source.save()
+    events = AuditLog.select().where(
+        AuditLog.action == "directory_sync.apply", AuditLog.object_id == cmdb_source.id,
+    )
+    preview = service.run(cmdb_source.id, mode="preview")
+    assert preview["warnings"] and not events.exists()
+    service.run(cmdb_source.id, mode="apply", preview_token=preview["preview_token"])
+    assert events.count() == 1
+
+    def run_due():
+        Source.update(next_run_at=utc_now()).where(Source.id == cmdb_source.id).execute()
+        return service.process_due_sources()
+
+    assert run_due() == 1
+    last_result = Source.get_by_id(cmdb_source.id).last_result
+    assert last_result["changes"] == 0 and last_result["warnings"]
+    assert events.count() == 1
+
+    pages["services"]["objectEntries"][0]["label"] = "Renamed service"
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("Audit unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.services.sync.audit.record_audit", fail_audit)
+        assert run_due() == 0
+    assert Source.get_by_id(cmdb_source.id).last_error
+    assert Service.get().name == "Compute" and events.count() == 1
+
+    assert run_due() == 1
+    assert Service.get().name == "Renamed service" and events.count() == 2
+    entry = events.order_by(AuditLog.id.desc()).get()
+    assert entry.user_id is None and entry.data["trigger"] == "scheduled"
+    assert entry.data["transport"] == "system" and entry.data["changes"] == 1
+    assert entry.data["breakdown"] == [{"kind": "service", "action": "update", "count": 1}]
 
 
 def test_import_coordinator_preview_apply_and_precedence(cmdb_source, upstream, coordinator_field):

@@ -10,6 +10,7 @@ from app.modules.db.models import (
     EventOrchestration,
     EventOrchestrationRule,
     EventOrchestrationVersion,
+    OrchestrationExecution,
     OrchestrationIntakeToken,
     Service,
 )
@@ -566,6 +567,15 @@ def list_runtime_orchestrations(
     if scope == "service":
         query = query.where(EventOrchestration.service == service_id)
     return list(query.order_by(EventOrchestration.id.asc()))
+
+
+def executions_with_versions(*fields):
+    """Load execution records with the number of the version they evaluated."""
+    return OrchestrationExecution.select(
+        *(fields or (OrchestrationExecution,)),
+        EventOrchestrationVersion.id,
+        EventOrchestrationVersion.version_number,
+    ).join(EventOrchestrationVersion)
 
 
 def get_published_runtime_version(orchestration: EventOrchestration) -> EventOrchestrationVersion:

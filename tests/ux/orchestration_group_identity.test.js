@@ -134,4 +134,92 @@ for (const waitingForCatalog of [false, true]) {
     assert.equal(context.orchestrationCurrent, null);
 }
 
+// Drive both pickers through their registered change handlers.
+const changes = new Map();
+const fields = new Map();
+function field(selector) {
+    if (!fields.has(selector)) {
+        fields.set(selector, {
+            val(value) {
+                if (!arguments.length) { return this.value; }
+                this.value = value;
+                return this;
+            },
+            on(event, target, handler) {
+                if (event === "change") { changes.set(target, handler); }
+            },
+            append() { return this; }, empty() { return this; }, text() { return this; },
+            prop() { return this; }, toggleClass() {}, addClass() {}, removeClass() {},
+        });
+    }
+    return fields.get(selector);
+}
+field.extend = Object.assign;
+const ui = vm.createContext({
+    window: {}, document: {}, $: field, currentUser: {...multi, active_group_id: 1},
+    asArray: value => Array.isArray(value) ? value : [], i18n: {t: key => key},
+});
+vm.runInContext(fs.readFileSync(path.join(root, "app/static/js/core/table_pagination.js"), "utf8"), ui);
+vm.runInContext(fs.readFileSync(path.join(root, page), "utf8"), ui);
+ui.loadOrchestrationCreateGroup = () => {};
+ui.setOrchestrationRulesView = () => {};
+const loadList = ui.loadOrchestrations;
+ui.loadOrchestrations = () => {};
+ui.finishOrchestrationEditor = () => {};
+ui.apiGet = () => {};
+const createPicker = "#orchestration-create-group";
+const listPicker = "#orchestration-group";
+
+// Cancelling a manual choice and then submitting an untouched default must follow the profile.
+ui.configureOrchestrationEditor(null);
+field(createPicker).val(2);
+changes.get(createPicker).call(field(createPicker));
+ui.configureOrchestrationEditor(null);
+ui.apiPost = (url, data, done) => {
+    assert.equal(data.group_id, Number(field(createPicker).val()));
+    done({id: 10});
+};
+ui.submitOrchestrationCreate();
+ui.currentUser.active_group_id = 2;
+assert.equal(ui.orchestrationGroupId(), 2);
+
+// A manual choice in a successfully submitted form still takes precedence.
+ui.configureOrchestrationEditor(null);
+field(createPicker).val(1);
+changes.get(createPicker).call(field(createPicker));
+ui.submitOrchestrationCreate();
+assert.equal(ui.orchestrationGroupId(), 1);
+
+// Changing the list filter invalidates an outstanding detail or catalog response.
+for (const waitingForCatalog of [false, true]) {
+    let respond;
+    let linkedId;
+    ui.updateOrchestrationLocation = id => { linkedId = id; };
+    changes.get(listPicker).call({value: "1"});
+    linkedId = 10;
+    ui.apiGet = (url, done) => { respond = done; };
+    const item = {id: 10, group_id: 1};
+    ui.openOrchestration(10);
+    if (waitingForCatalog) { respond(item); }
+    const lateResponse = respond;
+    changes.get(listPicker).call({value: "2"});
+    ui.apiGet = () => assert.fail("A stale detail must not request its catalog");
+    lateResponse(waitingForCatalog ? {group: {id: 1}} : item);
+    assert.equal(vm.runInContext("orchestrationCurrent", ui), null);
+    assert.equal(vm.runInContext("orchestrationCatalogCache", ui), null);
+    assert.equal(linkedId, null);
+}
+
+// Opening the newly created item supersedes a pending refresh of the list's catalog.
+ui.renderOrchestrationTable = () => {};
+ui.renderOrchestrationSummary = () => {};
+const pending = [];
+ui.apiGet = (url, done) => pending.push({url, done});
+loadList();
+ui.openOrchestration(10);
+assert.equal(pending[0].url, "/api/event-orchestrations/catalog?group_id=2");
+pending[0].done({group: {id: 2}});
+assert.equal(vm.runInContext("orchestrationCatalogCache", ui), null);
+assert.equal(pending.length, 2);
+
 console.log("Orchestration group ID and group role identity regression passed");

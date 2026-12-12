@@ -12,6 +12,7 @@ from werkzeug.serving import make_server
 
 from app.login import create_access_token
 from app.services.alerts.lifecycle import upsert_alert
+from app.services.orchestration.webhooks import create_webhook_action
 from app.settings import Config
 from tests.factories import add_user_to_team, create_group, create_route, create_service, create_team, create_user
 from tests.orchestration.test_orchestration_runtime import _publish
@@ -25,8 +26,9 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
     service = create_service(team)
     route = create_route(team, service=service)
     viewer = create_user(group=group, group_role="viewer")
+    admin = create_user(group=group, is_admin=True)
     add_user_to_team(team, viewer)
-    _publish(group, [
+    orchestration = _publish(group, [
         {"name": "Stage only", "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "stage"},
          "actions": [{"type": "set_title", "value": "Staging"}]},
         {"name": "Production <API>", "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "prod"},
@@ -37,7 +39,12 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
     ], scope="service", service=service)
     full = upsert_alert(_event(route, dedup="explain-full"))
     monkeypatch.setattr(Config, "ALERT_EXPLAIN_TRACE_LEVEL", "compact")
+    repeated = upsert_alert(_event(route, dedup="explain-full"))
+    assert repeated.group_id == full.group_id
     compact = upsert_alert(_event(route, dedup="explain-compact"))
+    orphan = upsert_alert({**_event(route, dedup="orphan-resolve"), "status": "resolved"})
+    assert orphan.alert_id is None
+    create_webhook_action(group_id=group.id, name="Page responder", url="https://example.com/oncall")
 
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -48,6 +55,11 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
             "token": create_access_token(viewer)[0],
             "compactId": compact.group_id,
             "alertId": full.group_id,
+            "firstTrace": full.trace_id,
+            "latestTrace": repeated.trace_id,
+            "childId": repeated.alert_id,
+            "orchestrationId": orchestration.id,
+            "adminToken": create_access_token(admin)[0],
         }
         result = subprocess.run(
             [shutil.which("node") or "node", "tests/ux/alert_explain_orchestration.browser.js"],

@@ -13,6 +13,7 @@ from app.modules.db.models import (
     DirectorySyncSource as Source, Group, User, UserGroup,
 )
 from app.modules.db.transactions import lock_row, write_transaction
+from app.services.sync.audit import audit_applied_changes
 from app.services.sync.directory.client import ApiClient
 from app.services.sync.directory.config import SyncBusy, SyncConfig, SyncError, current_api_enabled
 from app.services.sync.directory.diagnostics import error_message, log_failure, logged_operation
@@ -175,10 +176,7 @@ def run(source_id, *, mode="run", preview_token=None, scheduled=False):
             source.save(only=[Source.last_success_at, Source.approved_revision, Source.last_error, Source.last_result,
                               Source.next_run_at, Source.next_current_at, Source.preview_encrypted,
                               Source.preview_token, Source.preview_until])
-            from app.services.audit import record_audit
-            record_audit("directory_sync.apply", object_type="directory_sync", object_id=source.id,
-                         group_id=source.group_id, user_id=source.created_by_id,
-                         data=source.last_result, transport="system")
+            audit_applied_changes(source, changes, scheduled=scheduled)
             return {**source.last_result, "changes": changes}
     except Exception as error:
         # Exceptions may embed credentials/URLs/response bodies; store only our

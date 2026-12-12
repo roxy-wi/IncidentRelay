@@ -181,6 +181,12 @@
     white-space: nowrap;
 }
 
+:is(#view-groups, #view-orchestrations) .data-table :is(.actions-th, .actions-cell) {
+    width: 1%;
+    text-align: right;
+    white-space: nowrap;
+}
+
 .table-empty-cell,
 .empty-table-cell {
     text-align: center;
