@@ -57,7 +57,7 @@ The rendered URL must be an `http(s)` address without spaces or `<>"'|\`. If it 
 or invalid, only the label is shown, so `default('')` hides a missing runbook link. Links are not
 allowed in the subject. Slack shows `<url|label>`, Telegram and the HTML part of an email show
 `<a href>`, Mattermost, Teams and Discord show Markdown `[label](url)`. Lark, MAX, the plain part
-of an email and the preview show `label: url`. Bare URLs in the text are still linked as before.
+of an email and the preview show `label: url`. Bare URLs in the text are still linked as before. Chat-formatted output (Slack section, Telegram, Discord, Teams and Mattermost Markdown) never splits a link when it is truncated; plain-text projections keep the existing truncation.
 Webhook JSON templates are not affected.
 
 **Webhook JSON** renders an object or array as the entire request body. An expression occupying

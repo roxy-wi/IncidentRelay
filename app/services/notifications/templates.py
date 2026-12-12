@@ -71,13 +71,17 @@ class RenderedMessage:
 
 
 def html_message(message, limit=None):
-    """Return provider-safe HTML with clickable HTTP(S) URLs and labeled links."""
+    """Return provider-safe HTML with clickable HTTP(S) URLs and labeled links.
+
+    The limit counts visible characters, as Telegram does after parsing entities.
+    """
     return _format_segments(
         message,
         escape,
         lambda url: f'<a href="{escape(url)}">{escape(url)}</a>',
         lambda link: f'<a href="{escape(link.url)}">{escape(link.label)}</a>',
         limit,
+        visible=True,
     )
 
 
@@ -110,39 +114,41 @@ def markdown_message(message, limit=None):
     return _format_segments(message, literal, lambda url: f"<{url}>", labeled, limit)
 
 
-def _format_segments(message, literal, autolink, labeled, limit):
+def _format_segments(message, literal, autolink, labeled, limit, visible=False):
     """Format text segments and links; a link is never cut, only dropped when it does not fit."""
     segments = (message,) if isinstance(message, str) else message
     output = []
     room = [limit]
 
-    def add(piece):
+    def add(piece, shown):
+        size = shown if visible else len(piece)
         if room[0] is not None:
-            if len(piece) > room[0]:
+            if size > room[0]:
                 return False
-            room[0] -= len(piece)
+            room[0] -= size
         output.append(piece)
         return True
 
     def add_text(raw):
-        if add(literal(raw)):
+        if add(literal(raw), len(raw)):
             return True
         for char in raw:  # the literal text does not fit: keep the longest escaped prefix
-            if not add(literal(char)):
+            if not add(literal(char), 1):
                 break
         return False
 
     for segment in segments:
         if isinstance(segment, Link) and segment.url:
-            if add(labeled(segment)):
+            if add(labeled(segment), len(segment.label)):
                 continue
-            if not add_text(segment.label):  # never cut a link: show its label as text instead
+            # never cut a link: show its label as text, but never print a cut url
+            if segment.label == segment.url or not add_text(segment.label):
                 break
             continue
         text = segment.label if isinstance(segment, Link) else segment
         start = 0
         for match in URL.finditer(text):
-            if not add_text(text[start : match.start()]) or not add(autolink(match.group())):
+            if not add_text(text[start : match.start()]) or not add(autolink(match.group()), len(match.group())):
                 return "".join(output)
             start = match.end()
         if not add_text(text[start:]):

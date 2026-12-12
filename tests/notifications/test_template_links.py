@@ -127,13 +127,13 @@ def test_plain_text_input_format_functions_still_accept_strings():
 
 def test_truncation_never_splits_a_link():
     segments = ("abcdef ", Link("Runbook", RUNBOOK), " tail")
-    full = html_message(segments)
-    link = '<a href="https://example.org/run?a=1&amp;b=2">Runbook</a>'
+    link = "<https://example.org/run?a=1&amp;b=2|Runbook>"
+    full = slack_message(segments)
     assert full == f"abcdef {link} tail"
     for limit in range(len(full) + 1):
-        cut = html_message(segments, limit)
+        cut = slack_message(segments, limit)
         assert len(cut) <= limit
-        assert cut.count("<a ") == cut.count("</a>") <= 1
+        assert cut.count("<") == cut.count(">") <= 1
         assert "&amp" not in cut.replace("&amp;", "")
 
 
@@ -230,3 +230,24 @@ def test_link_that_does_not_fit_degrades_to_its_label_text():
 def test_empty_label_with_valid_url_shows_the_url_once():
     message = render("[{{ annotations.note }}]({{ annotations.runbook_url }})", note="")
     assert message.body == RUNBOOK
+
+
+@pytest.mark.parametrize("formatter", [markdown_message, slack_message, html_message])
+def test_cut_link_without_label_never_prints_a_url_prefix(formatter):
+    message = render("[{{ annotations.n }}]({{ annotations.u }})", n="", u="https://example.org/" + "a" * 100)
+    assert formatter(message.segments, 20) == ""
+
+
+def test_html_limit_counts_visible_characters():
+    urls = " ".join(f"https://example.org/p?a={i}&b=2" for i in range(60))
+    cut = html_message(urls, 4096)
+    assert cut.count("<a ") == 60 and len(cut) > 4096
+    visible = " ".join(f"https://example.org/p?a={i}&b=2" for i in range(200))
+    out = html_message(visible, 100)
+    assert out.count("<a ") == out.count("</a>") and out.count("<a ") <= 3
+
+
+def test_html_limit_counts_label_length_of_labeled_links():
+    segments = (Link("Run", RUNBOOK), " ", Link("Run", RUNBOOK))
+    assert html_message(segments, 7).count("<a ") == 2
+    assert html_message(segments, 6).count("<a ") == 1
