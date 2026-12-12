@@ -97,7 +97,7 @@
         <code>{% raw %}{{ service.name | default('—') }}{% endraw %}</code>
         <div id="template-help-message">
           <p>{{ _('channels.templates.help_links') }}</p>
-          <code>{% raw %}{{ annotations.runbook_url | default('') }}{% endraw %}</code>
+          <code>{% raw %}[Runbook]({{ annotations.runbook_url | default('') }}){% endraw %}</code>
         </div>
         <div id="template-help-json" hidden>
           <p>{{ _('channels.templates.help_json') }}</p>

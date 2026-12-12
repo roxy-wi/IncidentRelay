@@ -391,7 +391,15 @@ Event-specific resolution is intentionally deferred.
 
 The common renderer should not scan arbitrary rendered text and automatically convert URLs into links.
 
-Templates should express links according to their format.
+Templates should express links according to their format. In a message body, write a link as
+`[label](url)`. The source is scanned with `{{ }}` expressions masked, and a link is recognized
+only when the URL part starts with an expression or `http(s)://`. The label and the URL are
+rendered separately, so substituted data can never create a link. The rendered URL must be an
+`http(s)` address without whitespace or `<>"'|\`; otherwise only the escaped label is shown.
+Links are not allowed in the subject. Each provider adaptation layer receives text and link
+segments: Slack `<url|label>`, Telegram and email HTML `<a href>`, Mattermost, Teams and Discord
+Markdown, and `label: url` for plain-text projections. Bare URLs in plain segments keep the
+existing automatic link behavior.
 
 Markdown example:
 

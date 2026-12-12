@@ -172,7 +172,7 @@ class MattermostNotifier(IncomingWebhookNotifier):
             attachment = {
                 "fallback": custom.text,
                 "color": self._color_for_alert(alert, event_type),
-                "text": markdown_message(custom.text),
+                "text": markdown_message(custom.text_segments),
             }
         else:
             attachment = {
