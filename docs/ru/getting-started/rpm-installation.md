@@ -196,7 +196,7 @@ sudo systemctl edit incidentrelay
 ```ini
 [Service]
 ExecStart=
-ExecStart=/var/www/incidentrelay/venv/bin/python -m gunicorn --workers 1 --threads 4 --timeout 120 --bind 127.0.0.1:8080 --access-logfile /var/log/incidentrelay/gun-incidentrelay.log --error-logfile /var/log/incidentrelay/gun-incidentrelay_error.log --capture-output app:create_app()
+ExecStart=/var/www/incidentrelay/venv/bin/python -m gunicorn --workers 1 --threads 4 --timeout 120 --bind 127.0.0.1:8080 --access-logfile /var/log/incidentrelay/gun-incidentrelay.log --logger-class app.modules.gunicorn_logger.WebhookSafeLogger --error-logfile /var/log/incidentrelay/gun-incidentrelay_error.log --capture-output app:create_app()
 UMask=0027
 ```
 

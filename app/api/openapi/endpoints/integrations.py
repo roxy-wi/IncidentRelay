@@ -2472,13 +2472,25 @@ def paths():
         },
     }
 
+    slack_webhook_body = {
+        "type": "object",
+        "description": "Slack Incoming Webhooks message with readable text.",
+        "properties": {
+            "text": {"type": "string"},
+            "attachments": {"type": "array", "items": {"type": "object"}},
+            "blocks": {"type": "array", "items": {"type": "object"}},
+        },
+        "anyOf": [{"required": [key]} for key in ("text", "attachments", "blocks")],
+    }
+
     webhook_body = {
-        "oneOf": [
+        "anyOf": [
             generic_webhook_body,
             pagerduty_events_v2_body,
+            slack_webhook_body
         ],
         "description": (
-            "IncidentRelay generic webhook payload or a PagerDuty Events API "
+            "IncidentRelay generic webhook, Slack Incoming Webhooks message or a PagerDuty Events API "
             "v2-compatible alert event."
         ),
     }
@@ -3077,9 +3089,32 @@ def paths():
                 ),
                 "operationId": "receiveGenericWebhookAlerts",
                 "security": [{"bearerAuth": []}],
-                "requestBody": json_body("Generic or PagerDuty Events API v2-compatible payload.", webhook_body),
+                "requestBody": json_body("Generic, Slack or PagerDuty Events API v2-compatible payload.", webhook_body),
                 "responses": incoming_alert_responses("Generic webhook alert accepted."),
             }
+        },
+        "/api/integrations/webhook/{route_token}": {
+            "post": {
+                "tags": ["integrations"],
+                "summary": "Receive webhook alerts using a secret URL",
+                "description": (
+                    "Use the route intake token in the URL when the sender cannot set headers. "
+                    "If a routing_key is supplied, it must match the path token. "
+                    "Configure proxy access logs to mask the token."
+                ),
+                "operationId": "receiveWebhookAlertsByRouteToken",
+                "security": [],
+                "parameters": [{
+                    "name": "route_token", "in": "path", "required": True,
+                    "description": "Secret route intake token.",
+                    "schema": {"type": "string"},
+                }],
+                "requestBody": json_body("Generic, Slack or PagerDuty Events API v2-compatible payload.", webhook_body),
+                "responses": {
+                    **incoming_alert_responses("Webhook alert accepted."),
+                    "401": response("Invalid or conflicting route intake token."),
+                },
+            },
         },
         "/api/integrations/mattermost/actions": {
             "post": {

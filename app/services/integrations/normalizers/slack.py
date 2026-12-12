@@ -1,0 +1,102 @@
+import re
+from collections.abc import Mapping
+
+from app.services.integrations.normalizers.common import canonical_label_key
+from app.services.urls import external_url
+
+
+MESSAGE_LINK = re.compile(r"<(https?://[^|<>\s]+)(?:\|[^<>]*)?>|\]\((https?://[^\s)]+)\)")
+COLOR_SEVERITY = {"danger": "critical", "warning": "warning", "good": "info"}
+
+
+def _objects(value):
+    if isinstance(value, list):
+        yield from (item for item in value if isinstance(item, Mapping))
+
+
+def _text(value):
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _block_text(value):
+    if isinstance(value, Mapping):
+        return _text(value.get("text"))
+    return ""
+
+
+def _text_urls(text):
+    if isinstance(text, str):
+        for slack_url, markdown_url in MESSAGE_LINK.findall(text):
+            yield slack_url.replace("&amp;", "&") or markdown_url
+
+
+def _link_candidates(payload):
+    """Prefer attachment title links, then buttons, then links in message text."""
+    attachments = list(_objects(payload.get("attachments")))
+    for attachment in attachments:
+        title_link = attachment.get("title_link")
+        if isinstance(title_link, str):
+            yield from _text_urls(title_link)
+            yield title_link
+
+    texts = [section.get("activitySubtitle") for section in _objects(payload.get("sections"))]
+    for container in [*attachments, payload]:
+        for block in _objects(container.get("blocks")):
+            for element in _objects(block.get("elements")):
+                if element.get("type") == "button":
+                    yield element.get("url")
+            texts.append(_block_text(block.get("text")))
+        texts.append(container.get("text"))
+
+    for text in texts:
+        yield from _text_urls(text)
+
+
+def slack_source_event_url(payload):
+    if isinstance(payload, Mapping):
+        for candidate in _link_candidates(payload):
+            if url := external_url(candidate):
+                return url
+    return ""
+
+
+def slack_webhook_fields(data):
+    """Extract generic alert defaults from a single Slack incoming message."""
+    titles = []
+    lines = []
+    labels = {}
+    defaults = {}
+    blocks = list(_objects(data.get("blocks")))
+    for attachment in _objects(data.get("attachments")):
+        titles.append(_text(attachment.get("title")))
+        lines.append(_text(attachment.get("pretext")))
+        lines.append(_text(attachment.get("text")) or _text(attachment.get("fallback")))
+        blocks.extend(_objects(attachment.get("blocks")))
+        severity = COLOR_SEVERITY.get(_text(attachment.get("color")).lower())
+        if severity:
+            defaults.setdefault("severity", severity)
+        for field in _objects(attachment.get("fields")):
+            key = canonical_label_key(_text(field.get("title")))
+            value = _text(field.get("value"))
+            if key and value:
+                labels.setdefault(key, value)
+
+    for block in blocks:
+        text = _block_text(block.get("text"))
+        if block.get("type") == "header":
+            titles.append(text)
+        lines.append(text)
+        for key in ("fields", "elements"):
+            lines.extend(_block_text(item) for item in _objects(block.get(key)))
+
+    message = "\n".join(filter(None, lines)) or _text(data.get("text"))
+    title = next(filter(None, titles), "") or _text(data.get("text")) or message
+    if title:
+        defaults["title"] = title.splitlines()[0][:255]
+    if message:
+        defaults["message"] = message
+    if labels:
+        defaults["labels"] = labels
+    if link := slack_source_event_url(data):
+        defaults["event_link"] = link
+    return defaults

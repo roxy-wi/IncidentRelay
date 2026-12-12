@@ -645,10 +645,26 @@ def _process_pagerduty_events_v2(alert_data):
 @require_alert_token(allow_json_routing_key=True)
 def generic_webhook():
     """Receive generic or PagerDuty Events API v2-compatible alerts."""
+    return _process_generic_webhook()
 
+
+@integrations_bp.post("/webhook/<route_token>")
+def generic_webhook_by_token(route_token):
+    """Receive webhook alerts from senders that can only configure a URL."""
+    if not authenticate_route_token(route_token):
+        return jsonify({"error": "Route intake token is required"}), 401
+
+    return _process_generic_webhook(route_token=route_token)
+
+
+def _process_generic_webhook(*, route_token=None):
     payload, error = validate_body(GenericWebhookSchema)
     if error:
         return error
+
+    if route_token is not None and payload.routing_key is not None:
+        if not hmac.compare_digest(payload.routing_key.encode(), route_token.encode()):
+            return jsonify({"error": "Conflicting route intake tokens"}), 401
 
     raw_payload = payload.model_dump()
     normalized_alerts = normalize_for_source("webhook", raw_payload)

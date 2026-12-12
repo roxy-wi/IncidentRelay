@@ -236,6 +236,7 @@ case "$SERVICE" in
       --threads "${INCIDENTRELAY_WEB_THREADS:-4}" \
       --timeout "${INCIDENTRELAY_WEB_TIMEOUT:-120}" \
       --access-logfile "-" \
+      --logger-class app.modules.gunicorn_logger.WebhookSafeLogger \
       --error-logfile "-" \
       "app:create_app()"
     ;;
