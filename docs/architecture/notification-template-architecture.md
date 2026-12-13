@@ -398,8 +398,8 @@ rendered separately, so substituted data can never create a link. The rendered U
 `http(s)` address without whitespace or `<>"'|\`; otherwise only the escaped label is shown.
 Links are not allowed in the subject. Each provider adaptation layer receives text and link
 segments: Slack `<url|label>`, Telegram and email HTML `<a href>`, Mattermost, Teams and Discord
-Markdown, and `label: url` for plain-text projections. Bare URLs in plain segments keep the
-existing automatic link behavior.
+Markdown, and `label: url` for plain-text projections. Bare URLs written in the template text are linked; a substituted
+value is linked only when it is exactly one URL, and other substituted text stays literal and escaped.
 
 Markdown example:
 
