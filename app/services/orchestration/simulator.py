@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from app.api.schemas.integrations import GenericWebhookSchema
 from app.modules.common import parse_datetime, utc_now
 from app.modules.db import orchestrations_repo
 from app.modules.db.models import (
@@ -25,6 +26,7 @@ from app.services.integrations.normalizers.registry import (
     UnknownNormalizerSource,
     normalize_for_source,
 )
+from app.services.integrations.normalizers.slack import is_slack_webhook
 from app.services.orchestration.actions import EventActionState
 from app.services.incidents.coordinator import resolve_coordinator
 from app.services.orchestration.runtime import (
@@ -199,6 +201,8 @@ def normalize_simulation_payload(
         payload = _prepare_alertmanager_payload(payload)
 
     try:
+        if source == "webhook" and is_slack_webhook(payload):
+            payload = GenericWebhookSchema.model_validate(payload).model_dump(exclude_unset=True)
         events = normalize_for_source(
             source,
             payload,

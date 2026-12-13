@@ -8,6 +8,7 @@ from app.services.integrations.normalizers.common import (
     make_dedup_key,
     normalize_label_value,
 )
+from app.services.integrations.normalizers.slack import is_slack_webhook, slack_webhook_fields
 from app.services.severity import normalize_severity
 
 
@@ -166,10 +167,18 @@ def _normalize_pagerduty_events_v2(payload):
 
 
 def normalize_webhook(payload):
-    """Normalize a generic or PagerDuty Events API v2 webhook payload."""
+    """Normalize a generic, Slack, or PagerDuty Events API v2 webhook payload."""
 
     if is_pagerduty_events_v2(payload):
         return _normalize_pagerduty_events_v2(payload)
+
+    if is_slack_webhook(payload):
+        defaults = slack_webhook_fields(payload)
+        if defaults.get("title"):
+            fields = {**defaults, **payload, "title": defaults["title"]}
+            if isinstance(payload.get("labels"), dict):
+                fields["labels"] = {**defaults.get("labels", {}), **payload["labels"]}
+            return _normalize_generic_webhook(fields, "webhook")
 
     return _normalize_generic_webhook(payload, "webhook")
 

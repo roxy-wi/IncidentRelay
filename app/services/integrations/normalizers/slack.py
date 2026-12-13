@@ -60,6 +60,14 @@ def slack_source_event_url(payload):
     return ""
 
 
+def is_slack_webhook(data):
+    return (
+        data.get("title") is None
+        and not data.get("event_action")
+        and any(key in data for key in ("text", "attachments", "blocks"))
+    )
+
+
 def slack_webhook_fields(data):
     """Extract generic alert defaults from a single Slack incoming message."""
     titles = []

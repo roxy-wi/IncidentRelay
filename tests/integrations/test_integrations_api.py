@@ -1,4 +1,5 @@
 from app.services.integrations.auth import hash_token
+from app.services.orchestration.simulator import normalize_simulation_payload
 from tests.factories import create_group, create_route, create_team
 
 
@@ -118,13 +119,16 @@ def test_slack_webhook_formats(client, db, monkeypatch):
     assert alert["title"] == "Service unavailable"
     assert alert["message"] == text
 
-    alert = client.post(url, json={"text": "GlitchTip Alert", "attachments": [{
+    payload = {"text": "GlitchTip Alert", "team": " sre ", "attachments": [{
         "title": "ZeroDivisionError",
         "title_link": "https://example.com/issue/2",
         "text": "trigger_error",
         "color": "danger",
         "fields": [{"title": "Project", "value": "my-project"}],
-    }]}).get_json()
+    }]}
+    alert = client.post(url, json=payload).get_json()
+    _, simulated, _ = normalize_simulation_payload(source="webhook", payload=payload)
+    assert simulated == alert
     assert alert["title"] == "ZeroDivisionError"
     assert alert["message"] == "trigger_error"
     assert alert["severity"] == "critical"

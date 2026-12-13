@@ -566,20 +566,6 @@ class GenericWebhookSchema(ApiModel):
     client: str | None = None
     client_url: str | None = None
 
-    @model_validator(mode="before")
-    @classmethod
-    def parse_slack_message(cls, data):
-        if not isinstance(data, dict) or data.get("event_action") or data.get("title") is not None:
-            return data
-        if not any(key in data for key in ("text", "attachments", "blocks")):
-            return data
-        defaults = slack_webhook_fields(data)
-        result = {**defaults, **data}
-        result["title"] = defaults.get("title")
-        if "labels" in defaults and isinstance(data.get("labels"), dict):
-            result["labels"] = {**defaults["labels"], **data["labels"]}
-        return result
-
     @model_validator(mode="after")
     def validate_supported_format(self):
         action = str(self.event_action or "").strip().lower()
@@ -621,6 +607,9 @@ class GenericWebhookSchema(ApiModel):
                     "PagerDuty payload.severity must be critical, error, warning or info"
                 )
 
+            return self
+
+        if self.title is None and slack_webhook_fields(self.model_extra or {}).get("title"):
             return self
 
         if not str(self.title or "").strip():
