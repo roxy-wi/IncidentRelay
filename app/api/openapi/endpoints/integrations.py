@@ -3099,7 +3099,9 @@ def paths():
                 "summary": "Receive webhook alerts using a secret URL",
                 "description": (
                     "Use the route intake token in the URL when the sender cannot set headers. "
-                    "If a routing_key is supplied, it must match the path token. "
+                    "PagerDuty Events API v2 payloads must include routing_key in the JSON body "
+                    "even when using this secret URL. For any payload that includes routing_key, "
+                    "its value must match the route_token in the URL. "
                     "Configure proxy access logs to mask the token."
                 ),
                 "operationId": "receiveWebhookAlertsByRouteToken",
