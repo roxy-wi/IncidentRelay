@@ -96,7 +96,7 @@ class IncomingWebhookNotifier(BaseNotifier):
 
         custom = channel_content(channel, alert, event_type)
         if isinstance(custom, RenderedMessage):
-            text = markdown_message(custom.text) if self.name in {"teams", "mattermost"} else custom.text
+            text = markdown_message(custom.text_segments) if self.name in {"teams", "mattermost"} else custom.text
         if custom is not None and not isinstance(custom, RenderedMessage):
             payload = custom
         else:
@@ -171,7 +171,7 @@ class DiscordNotifier(IncomingWebhookNotifier):
 
         custom = channel_content(channel, alert, event_type)
         payload = {"content": text} if custom is None else {
-            "content": markdown_message(custom.text)[:2000], "allowed_mentions": {"parse": []},
+            "content": markdown_message(custom.text_segments, 2000), "allowed_mentions": {"parse": []},
         }
         response = safe_request("POST", webhook_url, json=payload, timeout=10)
         response.raise_for_status()

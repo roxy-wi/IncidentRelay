@@ -42,7 +42,7 @@ class EmailNotifier(BaseNotifier):
         message.set_content(custom.body if custom else text)
 
         if custom:
-            html_body = html_message(custom.body).replace("\n", "<br>")
+            html_body = html_message(custom.body_segments).replace("\n", "<br>")
         else:
             html_body = render_email_html(alert, text, event_type, template=config.get("html_template"))
         message.add_alternative(html_body, subtype="html")

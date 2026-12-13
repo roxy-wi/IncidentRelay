@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "Use the group title and priority in the subject.",
   "channels.templates.help_metadata": "Read labels and annotations from the latest alert in the group.",
   "channels.templates.help_default": "Use a default when a field might be empty or missing.",
-  "channels.templates.help_links": "Include a runbook link from the alert annotations.",
+  "channels.templates.help_links": "Write a link as [label](url), for example the runbook URL from the alert annotations. Links work in the body only.",
   "channels.templates.help_json": "A whole-field expression keeps its JSON type, including numbers and objects.",
   "channels.templates.kind": "Output",
   "channels.templates.message": "Message",

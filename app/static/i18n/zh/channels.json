@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "主题中可以使用告警组的标题和优先级。",
   "channels.templates.help_metadata": "标签和注解来自组内最新的告警。",
   "channels.templates.help_default": "字段可能为空或不存在时，可设置默认值。",
-  "channels.templates.help_links": "可以从告警注解中引用运行手册链接。",
+  "channels.templates.help_links": "链接写成 [标签](url)，例如告警注解中的运行手册地址。链接只能用在正文中。",
   "channels.templates.help_json": "如果整个值都是表达式，结果将保留其 JSON 类型，例如数字或对象。",
   "channels.templates.kind": "输出格式",
   "channels.templates.message": "消息",

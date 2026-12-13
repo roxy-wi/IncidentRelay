@@ -30,7 +30,7 @@ def format_channel_message(channel, alert, event_type):
     """Render a channel post using its configured template or the built-in format."""
     custom = channel_content(channel, alert, event_type)
     if custom is not None:
-        return html_message(custom.text[:MAX_TELEGRAM_MESSAGE_LENGTH])
+        return html_message(custom.text_segments, MAX_TELEGRAM_MESSAGE_LENGTH)
     return format_telegram_alert_message(alert, event_type)
 
 
