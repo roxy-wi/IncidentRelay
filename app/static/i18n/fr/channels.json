@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "Utilisez le titre et la priorité du groupe d’alertes dans l’objet.",
   "channels.templates.help_metadata": "Les libellés et annotations proviennent de la dernière alerte du groupe.",
   "channels.templates.help_default": "Prévoyez une valeur par défaut si un champ peut être vide ou absent.",
-  "channels.templates.help_links": "Ajoutez le lien du runbook à partir des annotations de l’alerte.",
+  "channels.templates.help_links": "Écrivez un lien sous la forme [libellé](url), par exemple l’URL du runbook des annotations. Les liens ne fonctionnent que dans le corps.",
   "channels.templates.help_json": "Une expression qui occupe toute la valeur conserve son type JSON, par exemple un nombre ou un objet.",
   "channels.templates.kind": "Format",
   "channels.templates.message": "Message",

@@ -301,7 +301,7 @@ class SlackNotifier(IncomingWebhookNotifier):
         """Build a Slack Block Kit message."""
         custom = channel_content(channel, alert, event_type)
         if custom:
-            section = {"type": "mrkdwn", "verbatim": True, "text": slack_message(custom.text)[:3000]}
+            section = {"type": "mrkdwn", "verbatim": True, "text": slack_message(custom.text_segments, 3000)}
             blocks = [{"type": "section", "text": section}]
             if include_actions and self._can_show_actions(alert):
                 blocks.append(self._actions(channel, alert))
