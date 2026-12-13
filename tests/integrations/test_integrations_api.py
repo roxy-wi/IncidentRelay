@@ -140,6 +140,20 @@ def test_slack_webhook_formats(client, db, monkeypatch):
     ]}).get_json()
     assert alert["title"] == "Deployment"
     assert alert["message"] == "Deployment\n*Status*: failed"
+    section = {"type": "rich_text_section", "elements": [
+        {"type": "text", "text": "Deployment "},
+        {"type": "text", "text": "failed", "style": {"bold": True}},
+    ]}
+    alert = client.post(url, json={"blocks": [{"type": "rich_text", "elements": [
+        section,
+        {"type": "rich_text_list", "style": "bullet", "elements": [
+            {"type": "rich_text_section", "elements": [
+                {"type": "link", "url": "https://example.com/log"},
+            ]},
+        ]},
+    ]}]}).get_json()
+    assert alert["title"] == "Deployment failed"
+    assert alert["message"] == "Deployment failed\nhttps://example.com/log"
     assert client.post(url, json={"text": " ", "blocks": [None]}).status_code == 400
 
 

@@ -24,6 +24,30 @@ def _block_text(value):
     return ""
 
 
+def _rich_text_lines(block):
+    kind = block.get("type")
+    elements = _objects(block.get("elements"))
+    if kind == "rich_text":
+        for element in elements:
+            if element.get("type") in ("rich_text_section", "rich_text_list", "rich_text_quote", "rich_text_preformatted"):
+                yield from _rich_text_lines(element)
+    elif kind == "rich_text_list":
+        for element in elements:
+            if element.get("type") == "rich_text_section":
+                yield from _rich_text_lines(element)
+    else:
+        fragments = []
+        for element in elements:
+            text = element.get("text")
+            if element.get("type") == "link" and not text:
+                text = element.get("url")
+            if isinstance(text, str):
+                fragments.append(text)
+        line = "".join(fragments)
+        if line.strip():
+            yield line
+
+
 def _text_urls(text):
     if isinstance(text, str):
         for slack_url, markdown_url in MESSAGE_LINK.findall(text):
@@ -90,6 +114,9 @@ def slack_webhook_fields(data):
                 labels.setdefault(key, value)
 
     for block in blocks:
+        if block.get("type") in ("rich_text", "rich_text_section"):
+            lines.extend(_rich_text_lines(block))
+            continue
         text = _block_text(block.get("text"))
         if block.get("type") == "header":
             titles.append(text)
