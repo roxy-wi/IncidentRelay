@@ -666,8 +666,7 @@ def _process_generic_webhook(*, route_token=None):
         if not hmac.compare_digest(payload.routing_key.encode(), route_token.encode()):
             return jsonify({"error": "Conflicting route intake tokens"}), 401
 
-    # Omitted generic fields must not mask defaults derived from a Slack message.
-    raw_payload = payload.model_dump(exclude_unset=payload.title is None and not payload.event_action)
+    raw_payload = payload.normalization_payload()
     normalized_alerts = normalize_for_source("webhook", raw_payload)
 
     if is_pagerduty_events_v2(raw_payload):

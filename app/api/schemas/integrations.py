@@ -566,6 +566,10 @@ class GenericWebhookSchema(ApiModel):
     client: str | None = None
     client_url: str | None = None
 
+    def normalization_payload(self):
+        # A validated message without a title or action gets its defaults from Slack.
+        return self.model_dump(exclude_unset=self.title is None and not self.event_action)
+
     @model_validator(mode="after")
     def validate_supported_format(self):
         action = str(self.event_action or "").strip().lower()

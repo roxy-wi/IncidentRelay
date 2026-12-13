@@ -202,7 +202,7 @@ def normalize_simulation_payload(
 
     try:
         if source == "webhook" and is_slack_webhook(payload):
-            payload = GenericWebhookSchema.model_validate(payload).model_dump(exclude_unset=True)
+            payload = GenericWebhookSchema.model_validate(payload).normalization_payload()
         events = normalize_for_source(
             source,
             payload,

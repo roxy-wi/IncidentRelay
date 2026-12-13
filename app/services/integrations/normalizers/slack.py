@@ -7,6 +7,10 @@ from app.services.urls import external_url
 
 MESSAGE_LINK = re.compile(r"<(https?://[^|<>\s]+)(?:\|[^<>]*)?>|\]\((https?://[^\s)]+)\)")
 COLOR_SEVERITY = {"danger": "critical", "warning": "warning", "good": "info"}
+RICH_TEXT_CHILD_TYPES = {
+    "rich_text": ("rich_text_section", "rich_text_list", "rich_text_quote", "rich_text_preformatted"),
+    "rich_text_list": ("rich_text_section",),
+}
 
 
 def _objects(value):
@@ -25,27 +29,23 @@ def _block_text(value):
 
 
 def _rich_text_lines(block):
-    kind = block.get("type")
-    elements = _objects(block.get("elements"))
-    if kind == "rich_text":
-        for element in elements:
-            if element.get("type") in ("rich_text_section", "rich_text_list", "rich_text_quote", "rich_text_preformatted"):
+    child_types = RICH_TEXT_CHILD_TYPES.get(block.get("type"))
+    if child_types:
+        for element in _objects(block.get("elements")):
+            if element.get("type") in child_types:
                 yield from _rich_text_lines(element)
-    elif kind == "rich_text_list":
-        for element in elements:
-            if element.get("type") == "rich_text_section":
-                yield from _rich_text_lines(element)
-    else:
-        fragments = []
-        for element in elements:
-            text = element.get("text")
-            if element.get("type") == "link" and not text:
-                text = element.get("url")
-            if isinstance(text, str):
-                fragments.append(text)
-        line = "".join(fragments)
-        if line.strip():
-            yield line
+        return
+
+    fragments = []
+    for element in _objects(block.get("elements")):
+        text = element.get("text")
+        if element.get("type") == "link" and not text:
+            text = element.get("url")
+        if isinstance(text, str):
+            fragments.append(text)
+    line = "".join(fragments)
+    if line.strip():
+        yield line
 
 
 def _text_urls(text):

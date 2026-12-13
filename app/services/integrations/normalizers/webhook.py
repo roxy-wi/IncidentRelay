@@ -175,10 +175,9 @@ def normalize_webhook(payload):
     if is_slack_webhook(payload):
         defaults = slack_webhook_fields(payload)
         if defaults.get("title"):
-            fields = {**defaults, **payload, "title": defaults["title"]}
-            if isinstance(payload.get("labels"), dict):
-                fields["labels"] = {**defaults.get("labels", {}), **payload["labels"]}
-            return _normalize_generic_webhook(fields, "webhook")
+            payload = {**defaults, **payload, "title": defaults["title"]}
+            if "labels" in defaults and isinstance(payload.get("labels"), dict):
+                payload["labels"] = {**defaults["labels"], **payload["labels"]}
 
     return _normalize_generic_webhook(payload, "webhook")
 
