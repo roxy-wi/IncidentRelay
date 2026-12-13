@@ -36,6 +36,7 @@ def test_directory_sync_browser(app, db, request, monkeypatch):
     group = create_group(name="Operations")
     admin = create_user(group=group, group_role="user_admin")
     data = request.getfixturevalue("snapshot")
+    data["teams"][0]["schedules"][0].update(rotation_id="duty", rotation_name="Support")
     monkeypatch.setattr(service, "fetch_snapshot", lambda _client: data)
     monkeypatch.setattr(service, "fetch_current", lambda _client, ids: [
         {"id": key, "status": "active", "user_id": "u1", "valid_until": iso(utc_now() + timedelta(hours=1))}

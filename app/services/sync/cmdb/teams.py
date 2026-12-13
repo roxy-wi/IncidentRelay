@@ -3,32 +3,65 @@
 from collections import Counter, defaultdict
 
 from app.api.schemas.limits import NAME_MAX_LENGTH, NAME_MIN_LENGTH, SLUG_MAX_LENGTH
-from app.modules.db.models import Team
+from app.modules.db.models import DirectorySyncBinding as Binding, DirectorySyncSource as Source, Team
 from app.modules.db.transactions import lock_row
 from app.services import team_management
+from app.services.sync.cmdb.config import is_cmdb
 from app.services.sync.directory.reconcile import slug
+
+
+def directory_teams(group_id, source_id):
+    """Use only the last applied directory snapshot and its current team bindings."""
+    candidates = defaultdict(set)
+    if not source_id:
+        return candidates
+    directory = Source.get_or_none(Source.id == source_id, Source.group == group_id, Source.deleted == False,
+                                   Source.last_success_at.is_null(False), Source.approved_revision == Source.revision)
+    if not directory or is_cmdb(directory.config):
+        return None
+    object_ids = directory.last_result.get("cmdb_team_ids", {})
+    bindings = Binding.select(Binding.external_id, Binding.local_id).where(
+        Binding.source == source_id, Binding.kind == "team", Binding.present == True,
+    )
+    for scope_id, team_id in bindings.tuples():
+        if scope_id in object_ids:
+            candidates[object_ids[scope_id]].add(team_id)
+    return candidates
 
 
 def resolve_teams(source, config, catalog, changes, issues, warnings):
     """Return local IDs and identify teams whose database IDs are provisional in preview."""
     teams = {}
+    directory = directory_teams(source.group_id, config.directory_source_id)
+    directory_matches = {}
     created = set()
     pending = []
     for external in catalog:
         key = external["id"]
         local_id = config.team_matches.get(key)
+        messages = warnings if external.get("coordinator_only") else issues
+        if local_id is None:
+            if directory is None:
+                messages.append(f"CMDB team {key}: apply the selected directory source or select an IR team")
+                continue
+            if len(directory[key]) > 1:
+                messages.append(f"CMDB team {key}: multiple directory matches. Select an IR team explicitly.")
+                continue
+            if directory[key]:
+                local_id, = directory[key]
         if local_id is None and config.create_missing_teams:
             pending.append(external)
             continue
         team = lock_row(Team.select().where(Team.id == local_id)) if local_id else None
         if team is None or team.deleted or not team.active or team.group_id != source.group_id:
-            messages = warnings if external.get("coordinator_only") else issues
             messages.append(f"CMDB team {key}: select an active existing IR team in the destination group")
         else:
             teams[key] = team.id
+            if key not in config.team_matches:
+                directory_matches[key] = team.id
 
     if not pending:
-        return teams, created
+        return teams, created, directory_matches
     by_name = defaultdict(list)
     for team in Team.select().where(Team.group == source.group_id, Team.deleted == False):
         by_name[team.name.strip().casefold()].append(team)
@@ -69,4 +102,4 @@ def resolve_teams(source, config, catalog, changes, issues, warnings):
             action, fields = "create", {"name": name, "slug": team_slug}
         teams[key] = team.id
         changes.append({"kind": "team", "external_id": key, "label": name, "action": action, "fields": fields})
-    return teams, created
+    return teams, created, directory_matches

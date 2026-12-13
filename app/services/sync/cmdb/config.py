@@ -51,6 +51,10 @@ class CmdbConfig(StrictModel):
         description="Optional reference attribute on a technical service listing the services it depends on.",
     )
     team_matches: dict[str, Annotated[int, Field(strict=True, ge=1)]] = Field(default_factory=dict)
+    directory_source_id: int | None = Field(
+        default=None, ge=1, strict=True,
+        description="Match Jira team object IDs to the selected directory in the same group after manual mappings.",
+    )
     create_missing_teams: bool = Field(default=False, strict=True)
     environment_values: dict[str, Literal["production", "staging", "development", "testing", "shared"]] = Field(
         default_factory=lambda: {"Prod": "production", "Stage": "staging", "Dev": "development", "Test": "testing"},

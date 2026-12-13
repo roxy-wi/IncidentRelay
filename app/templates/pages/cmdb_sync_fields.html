@@ -28,6 +28,11 @@
   <p class="muted">{{ _('ds.cmdb_mapping_hint') }}</p>
   <button id="ds-inspect" type="button" class="btn btn-info">{{ _('ds.cmdb_inspect') }}</button>
   <h3>{{ _('ds.cmdb_team_matches') }}</h3>
+  <div class="form-group">
+    <label for="cmdb-directory-source">{{ _('ds.cmdb_directory_source') }}</label>
+    <select id="cmdb-directory-source" class="input" aria-describedby="cmdb-directory-hint"></select>
+    <small id="cmdb-directory-hint" class="muted">{{ _('ds.cmdb_directory_hint') }}</small>
+  </div>
   <label class="checkbox-label"><input id="cmdb-create-missing-teams" type="checkbox" aria-describedby="cmdb-team-hint"><span>{{ _('ds.cmdb_create_missing_teams') }}</span></label>
   <p id="cmdb-team-hint" class="muted">{{ _('ds.cmdb_team_hint') }}</p>
   <div id="cmdb-team-matches" class="form-grid-2"></div>

@@ -41,6 +41,23 @@
         </fieldset>
         {% include 'pages/cmdb_sync_fields.html' %}
         <fieldset class="form-stack ds-directory-only"><legend>{{ _('ds.mapping') }}</legend>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="ds-member-source">{{ _('ds.member_source') }}</label>
+              <select id="ds-member-source" class="input">
+                <option value="roster">{{ _('ds.members_roster') }}</option>
+                <option value="source">{{ _('ds.members_source') }}</option>
+                <option value="shifts">{{ _('ds.members_shifts') }}</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="ds-shift-batch-size">{{ _('ds.shift_batch_size') }}</label>
+              <input id="ds-shift-batch-size" type="number" min="0" max="500" class="input" aria-describedby="ds-batch-hint" required>
+              <small id="ds-batch-hint" class="muted">{{ _('ds.batch_hint') }}</small>
+            </div>
+          </div>
+          <label class="checkbox-label"><input id="ds-rotation-names" type="checkbox"><span>{{ _('ds.rotation_names') }}</span></label>
+          <p class="muted">{{ _('ds.rotation_hint') }}</p>
           <p class="muted">{{ _('ds.mapping_hint') }}</p>
           <div class="form-group">
             <label for="ds-retained-source">{{ _('ds.retained_source') }}</label>

@@ -30,7 +30,7 @@ def audit_applied_changes(source, changes, *, scheduled):
         transport="system",
         message=summary,
         data={
-            **source.last_result,
+            **{key: value for key, value in source.last_result.items() if key != "cmdb_team_ids"},
             "changes": counts.total(),
             "breakdown": breakdown,
             "trigger": "scheduled" if scheduled else "manual",

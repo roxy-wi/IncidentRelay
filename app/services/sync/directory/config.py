@@ -3,7 +3,9 @@
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.api.schemas.rotations import RoleSlug
 
 
 class SyncError(ValueError):
@@ -57,6 +59,11 @@ class Collection(StrictModel):
     fields: dict[str, Any]
 
 
+def org_person_fields():
+    """Use the same org-service person mapping for leaders and members."""
+    return {"id": "employeeUuid", "username": "username", "name": "displayName", "inactive": "inactive"}
+
+
 class SyncConfig(StrictModel):
     base_url: str
     private_network_policy: Literal["deny", "allowlist"] = "deny"
@@ -89,6 +96,22 @@ class SyncConfig(StrictModel):
     group_role: Literal["viewer", "editor", "user_admin"] = "viewer"
     user_fetch: Literal["per_user", "all"] = "per_user"
     current_fetch: Literal["batch", "per_schedule"] = "batch"
+    member_source: Literal["roster", "source", "shifts"] = Field(
+        default="roster", description="Duty roster, upstream team members, or shift and replacement participants.",
+    )
+    use_rotation_names: bool = Field(default=False, strict=True)
+    rotation_roles: dict[str, RoleSlug] = Field(
+        default_factory=dict, description="External rotation UUID to on-call role slug in its destination team.",
+    )
+    shift_batch_size: int = Field(
+        default=0, ge=0, le=500, strict=True, description="Teams per batch_shifts request. Zero uses per-team shifts.",
+    )
+    batch_team_path: str = "scopeUuid"
+    batch_shifts_path: str = "shifts"
+    team_source_fields: dict[str, Any] = Field(default_factory=lambda: {"id": "source.id", "type": "source.type"})
+    rotation_fields: dict[str, Any] = Field(default_factory=lambda: {"id": "rotationUuid", "name": "rotationName"})
+    source_members: Collection = Field(default_factory=lambda: Collection(path="members", fields=org_person_fields()))
+    source_leader_path: str = "leader"
     operations: dict[str, Operation]
     team_fields: dict[str, Any]
     detail_fields: dict[str, Any] = Field(default_factory=dict)
@@ -129,9 +152,20 @@ class SyncConfig(StrictModel):
     def operation_names(cls, value):
         if not {"teams", "shifts"}.issubset(value):
             raise ValueError("teams and shifts operations are required")
-        if set(value) - {"teams", "team", "user", "shifts", "current"}:
+        if set(value) - {"teams", "team", "user", "shifts", "current", "batch_shifts", "source_members"}:
             raise ValueError("Unknown operation")
         return value
+
+    @model_validator(mode="after")
+    def validate_optional_operations(self):
+        """Require explicit requests only for enabled modes."""
+        if self.shift_batch_size and "batch_shifts" not in self.operations:
+            raise ValueError("Batch mode requires the batch_shifts operation")
+        if self.member_source == "source" and "source_members" not in self.operations:
+            raise ValueError("Full membership requires the source_members operation")
+        if any(not key.strip() or len(key) > 255 for key in self.rotation_roles):
+            raise ValueError("Rotation IDs must contain 1-255 characters")
+        return self
 
 
 def current_api_enabled(config):
@@ -177,8 +211,7 @@ def map_fields(data, fields):
 
 def org_service_preset():
     """Return an editable example for the supplied org-service OnCall contract."""
-    person = {"id": "employeeUuid", "username": "username", "name": "displayName",
-              "inactive": "inactive"}
+    person = org_person_fields()
     return SyncConfig(
         base_url="https://org-service.example.com",
         operations={
@@ -189,6 +222,11 @@ def org_service_preset():
                               items="employees"),
             "shifts": Operation(path="/api/v1/duty-scopes/{team_id}/shifts",
                                 params={"from": "{from}", "to": "{to}"}, items="shifts"),
+            "source_members": Operation(path="/api/v1/duty-team-source-members", params={
+                "sourceType": "{source_type}", "sourceId": "{source_id}",
+            }),
+            "batch_shifts": Operation(method="POST", path="/api/v1/duty-scopes:batch-shifts", items="scopes",
+                                      body={"scopeUuids": "{team_ids}", "from": "{from}", "to": "{to}"}),
             "current": Operation(method="POST", path="/api/v1/duty-schedules:batch-current",
                                  body={"scheduleUuids": "{schedule_ids}"}, items="duties"),
         },

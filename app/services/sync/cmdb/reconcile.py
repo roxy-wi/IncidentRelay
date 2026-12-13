@@ -200,9 +200,14 @@ def reconcile(source, snapshot):
     config = CmdbConfig.model_validate(source.config)
     changes, issues = [], list(snapshot["issues"])
     warnings = list(snapshot.get("warnings", []))
-    teams, created_teams = resolve_teams(source, config, snapshot["team_catalog"], changes, issues, warnings)
+    teams, created_teams, directory_matches = resolve_teams(
+        source, config, snapshot["team_catalog"], changes, issues, warnings,
+    )
+    result = {"issues": issues, "warnings": warnings, "changes": []}
+    if config.directory_source_id:
+        result["directory_matches"] = directory_matches
     if issues:
-        return {"changes": [], "issues": issues, "warnings": warnings}, {}
+        return result, {}
 
     locals_by_kind = {"service": {}, "business_service": {}}
     previous_coordinators = dict(CmdbCoordinatorTeam.select(CmdbCoordinatorTeam.service, CmdbCoordinatorTeam.team)
@@ -270,8 +275,10 @@ def reconcile(source, snapshot):
     from app.services.business_services.status import apply_business_service_status
     for business in locals_by_kind["business_service"].values():
         apply_business_service_status(business)
-    new_matches = {key: team_id for key, team_id in teams.items() if key not in config.team_matches}
-    return {"changes": changes, "issues": [], "warnings": warnings}, new_matches
+    new_matches = {key: team_id for key, team_id in teams.items()
+                   if key not in config.team_matches and key not in directory_matches}
+    result["changes"] = changes
+    return result, new_matches
 
 
 def remove_catalog(source, *, delete_imported):

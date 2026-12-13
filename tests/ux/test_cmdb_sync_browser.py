@@ -13,12 +13,14 @@ from werkzeug.serving import make_server
 from app.login import create_access_token
 from app.modules.db.models import CmdbCoordinatorTeam, Service, BusinessService, BusinessServiceComponent, ServiceDependency
 from app.services.sync.directory import service
-from tests.integrations.test_cmdb_sync import cmdb_source as cmdb_source, obj, pages as pages, ref, upstream as upstream
+from tests.integrations.test_cmdb_sync import (
+    cmdb_source as cmdb_source, obj, pages as pages, ref, team_directory as team_directory, upstream as upstream,
+)
 
 
 @pytest.mark.skipif(os.environ.get("INCIDENTRELAY_BROWSER_TESTS") != "1", reason="Enable browser tests")
 @pytest.mark.parametrize("locale", ["en", "ru"])
-def test_cmdb_sync_browser(app, db, cmdb_source, pages, upstream, admin_user, locale):
+def test_cmdb_sync_browser(app, db, cmdb_source, pages, upstream, admin_user, locale, team_directory):
     systems = pages["services"]
     systems["objectTypeAttributes"].append({"id": 16, "name": "Prod System", "type": 1})
     systems["objectTypeAttributes"].append({"id": 18, "name": "Incident management", "type": 1})
@@ -50,8 +52,8 @@ def test_cmdb_sync_browser(app, db, cmdb_source, pages, upstream, admin_user, lo
     screenshots = root / "tests/.tmp/cmdb-sync-browser" / locale
     screenshots.mkdir(parents=True, exist_ok=True)
     fixture = {"baseUrl": f"http://127.0.0.1:{server.server_port}", "token": create_access_token(admin_user)[0],
-               "groupId": cmdb_source.group_id, "teams": cmdb_source.config["team_matches"],
-               "locale": locale, "screenshots": str(screenshots)}
+               "directoryId": team_directory.id, "groupId": cmdb_source.group_id,
+               "teams": cmdb_source.config["team_matches"], "locale": locale, "screenshots": str(screenshots)}
     try:
         result = subprocess.run(
             [shutil.which("node") or "node", "tests/ux/cmdb_sync.browser.js"], cwd=root,

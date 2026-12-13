@@ -25,7 +25,19 @@ function cmdbRenderAttributes(config) {
     cmdbSelectAttribute($("#cmdb-coordinator-team-attribute"), cmdbAttributeCatalog.services, config.coordinator_team_attribute, true);
 }
 
+function cmdbDirectoryOptions(selected) {
+    const group = Number($("#ds-group").val());
+    const select = $("#cmdb-directory-source").empty().append($("<option>", {value: "", text: dsText("cmdb_not_mapped")}));
+    const directories = (directorySyncOptions.directories || []).filter(item => item.group_id === group);
+    directories.forEach(item => select.append($("<option>", {value: item.id, text: item.name})));
+    if (selected && !directories.some(item => item.id === selected)) {
+        select.append($("<option>", {value: selected, text: dsText("cmdb_directory_missing") + " (#" + selected + ")"}));
+    }
+    select.val(selected || "");
+}
+
 function cmdbOpen(config, result) {
+    cmdbDirectoryOptions(config.directory_source_id);
     cmdbTeamEdits = {};
     cmdbAttributeCatalog = result?.attributes || {};
     $("#cmdb-api-path").val(config.api_path);
@@ -72,6 +84,7 @@ function cmdbConfigFromForm() {
         verify_tls: !$("#ds-skip-tls").prop("checked"), interval_seconds: Number($("#ds-interval").val()),
         api_path: $("#cmdb-api-path").val(), query_parameter: $("#cmdb-query-parameter").val(),
         page_size: Number($("#cmdb-page-size").val()), team_matches: matches,
+        directory_source_id: Number($("#cmdb-directory-source").val()) || null,
         create_missing_teams: $("#cmdb-create-missing-teams").prop("checked"),
         relationship_side: $("#cmdb-relationship-side").val(),
         dependency_attribute: $("#cmdb-dependency-attribute").val() || null,
@@ -95,8 +108,14 @@ function cmdbRenderResult(source) {
     destroyTomSelects("#cmdb-team-matches");
     const container = $("#cmdb-team-matches").empty();
     (result?.team_catalog || []).forEach(team => {
+        const matchedId = result.directory_matches?.[team.id];
+        let placeholder = dsText(source.config.create_missing_teams ? "automatic_match" : "cmdb_select_team");
+        if (matchedId) {
+            const local = directorySyncOptions.teams.find(item => item.id === matchedId);
+            placeholder = dsText("cmdb_by_id") + " · " + (local?.name || "#" + matchedId);
+        }
         const select = $("<select>", {id: "cmdb-team-" + team.id, class: "input", "data-cmdb-team": team.id})
-            .append($("<option>", {value: "", text: dsText(source.config.create_missing_teams ? "automatic_match" : "cmdb_select_team")}));
+            .append($("<option>", {value: "", text: placeholder}));
         directorySyncOptions.teams.filter(local => local.group_id === source.group_id && local.active !== false)
             .forEach(local => select.append($("<option>", {value: local.id, text: local.name})));
         select.val(source.config.team_matches?.[team.id] || "");
@@ -130,6 +149,7 @@ $(document).on("change", "#cmdb-relationship-side", () => {
 });
 $(document).on("change", "#ds-group", () => {
     if (dsIsCmdb() && !directorySyncSource) {
+        cmdbDirectoryOptions(null);
         cmdbTeamEdits = {};
         destroyTomSelects("#cmdb-team-matches");
         $("#cmdb-team-matches").empty();

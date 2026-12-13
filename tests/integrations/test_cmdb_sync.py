@@ -24,7 +24,7 @@ from app.services.incidents.core import create_incident
 from app.services.sync.cmdb.fetch import fetch_snapshot
 from app.services.sync.directory import client as http, service
 from app.services.sync.directory.client import ApiClient
-from app.services.sync.directory.config import SyncError
+from app.services.sync.directory.config import SyncError, org_service_preset
 from app.services.sync.directory.management import remove_source
 from app.modules.db.transactions import write_transaction
 from tests.factories import create_group, create_service, create_team
@@ -150,6 +150,87 @@ def test_scheduled_catalog_audit_survives_retry_and_ignores_warnings_only(
     assert entry.user_id is None and entry.data["trigger"] == "scheduled"
     assert entry.data["transport"] == "system" and entry.data["changes"] == 1
     assert entry.data["breakdown"] == [{"kind": "service", "action": "update", "count": 1}]
+
+
+@pytest.fixture
+def team_directory(cmdb_source):
+    directory = Source.create(name="Org", group=cmdb_source.group_id, created_by=cmdb_source.created_by_id,
+                              config=org_service_preset(), approved_revision=1, last_success_at=utc_now(),
+                              last_result={"cmdb_team_ids": {"ops": "11", "product": "12", "im": "13"}})
+    matches = cmdb_source.config["team_matches"]
+    for key, local_id in [("ops", matches["11"]), ("product", matches["12"]), ("im", matches["12"])]:
+        Binding.create(source=directory.id, kind="team", external_id=key, local_id=local_id, owned=False)
+    return directory
+
+
+def test_match_owners_and_coordinator_by_id_and_keep_manual_override(cmdb_source, upstream, coordinator_field,
+                                                                    team_directory):
+    ops, product = (cmdb_source.config["team_matches"][key] for key in ("11", "12"))
+    cmdb_source.config.update(directory_source_id=team_directory.id, team_matches={}, create_missing_teams=True)
+    cmdb_source.save()
+    preview = service.run(cmdb_source.id, mode="preview")
+    assert preview["directory_matches"] == {"11": ops, "12": product, "13": product}
+    service.run(cmdb_source.id, mode="apply", preview_token=preview["preview_token"])
+    assert Service.get().team_id == ops and BusinessService.get().owner_team_id == product
+    assert CmdbCoordinatorTeam.get().team_id == product and Team.select().count() == 2
+    assert Source.get_by_id(cmdb_source.id).config["team_matches"] == {}
+    assert apply(cmdb_source)["changes"] == []
+    cmdb_source.config["team_matches"] = {"13": ops}
+    cmdb_source.save(only=[Source.config])
+    apply(cmdb_source)
+    assert CmdbCoordinatorTeam.get().team_id == ops
+
+
+def test_directory_match_changed_since_preview_rolls_back(cmdb_source, upstream, team_directory):
+    cmdb_source.config.update(directory_source_id=team_directory.id, team_matches={})
+    cmdb_source.save()
+    preview = service.run(cmdb_source.id, mode="preview")
+    team_directory.last_result = {"cmdb_team_ids": {"ops": "12", "product": "11"}}
+    team_directory.save()
+    with pytest.raises(SyncError, match="changed since preview"):
+        service.run(cmdb_source.id, mode="apply", preview_token=preview["preview_token"])
+    assert not Service.select().exists() and not BusinessService.select().exists()
+
+
+@pytest.mark.parametrize("reason", ["ambiguous", "removed", "unapproved", "foreign", "deleted"])
+def test_unresolved_directory_coordinator_is_optional(cmdb_source, upstream, coordinator_field, team_directory, reason):
+    cmdb_source.config["directory_source_id"] = team_directory.id
+    cmdb_source.save()
+    if reason == "ambiguous":
+        team_directory.last_result["cmdb_team_ids"]["ops"] = "13"
+        cmdb_source.config["create_missing_teams"] = True
+        cmdb_source.save()
+    elif reason == "removed":
+        Binding.update(present=False).where(Binding.source == team_directory.id, Binding.external_id == "im").execute()
+    elif reason == "unapproved":
+        team_directory.revision += 1
+    elif reason == "foreign":
+        team_directory.group = create_group()
+    else:
+        team_directory.deleted = True
+    team_directory.save()
+    result = apply(cmdb_source)
+    assert result["warnings"] and Service.select().exists() and not CmdbCoordinatorTeam.select().exists()
+
+
+def test_directory_selection_and_ambiguous_owner(cmdb_source, upstream, team_directory, client, admin_headers):
+    options = client.get(URL + "/options", headers=admin_headers).get_json()
+    assert options["directories"] == [{"id": team_directory.id, "name": "Org", "group_id": cmdb_source.group_id}]
+    foreign = Source.create(name="Other", group=create_group(), created_by=cmdb_source.created_by_id,
+                            config=org_service_preset())
+    for invalid_id in (cmdb_source.id, foreign.id):
+        response = client.put(f"{URL}/{cmdb_source.id}", headers=admin_headers, json={
+            "name": cmdb_source.name, "group_id": cmdb_source.group_id, "revision": 1,
+            "config": {**cmdb_source.config, "directory_source_id": invalid_id},
+        })
+        assert response.status_code == 409
+    team_directory.last_result["cmdb_team_ids"]["im"] = "11"
+    team_directory.save()
+    cmdb_source.config.update(directory_source_id=team_directory.id, team_matches={}, create_missing_teams=True)
+    cmdb_source.save()
+    preview = service.run(cmdb_source.id, mode="preview")
+    assert preview["issues"] and preview["preview_token"] is None
+    assert preview["directory_matches"] == {"12": Team.get(Team.name == "Existing product").id}
 
 
 def test_import_coordinator_preview_apply_and_precedence(cmdb_source, upstream, coordinator_field):

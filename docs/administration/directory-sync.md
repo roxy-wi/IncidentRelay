@@ -168,6 +168,20 @@ These settings can be saved while periodic synchronization remains enabled. Inte
 
 **Changes that need a new preview:** API base URL or credentials; catalog, team, profile and shift requests; imported field mappings, team matches, selection filters, calendar horizon, membership authority, roles, management of existing objects and deletion rules. Save these changes without toggling the schedule, then preview and apply. Automatic execution waits for successful Apply, which restores the selected schedule. A failed or expired preview does not approve the new configuration. An unchanged authentication header does not require another preview. A new source always needs its first preview and application.
 
+## Org-service settings
+
+In the mapping section, choose **Team membership** (`member_source`).
+
+- **Duty roster** (`roster`, default) imports the roster and the responsible person. Exclusions from shift generation preserve team membership.
+- **All members of the source team** (`source`) fetches `members` and `leader` using `source.type` and `source.id`. If the team has no backing source, IR uses the roster and flags this in the preview. A failed request stops the import.
+- **Shift participants and replacements in the import window** (`shifts`) includes only people with shifts or replacements during the selected period. With removal of missing records enabled, membership follows this window.
+
+The first two modes preserve shifts for people outside the selected list. **Membership and role authority** controls whether IR assigns team access.
+
+Enable **Use rotation names from the API** (`use_rotation_names`) to use `rotationName`. IR appends schedule IDs to duplicate names. After preview, select an on-call role, save and preview again. `rotation_roles` maps `rotationUuid` to a role slug in the destination team, for example `{"ea1e5b7c-c890-4138-8ee1-52aaf3282638": "secondary"}`. Renaming a rotation preserves its mapping. Unmapped schedules keep their current role. New ones default to `primary`.
+
+Set **Teams per shift request** (`shift_batch_size`) to `0` for individual requests or 1–500 for batches, for example `50`. Each batch must return exactly one result per requested team. Teams without shifts must return `shifts: []`. Incomplete batches stop the import before writing data.
+
 ## Users, roles and OIDC
 
 Every referenced person needs a stable external ID and a valid email. On first import, IR matches email case-insensitively. One matching account is reused; no match creates an account **without a local password or global administrator privileges**. Subsequent imports use the stored external identity.
@@ -199,6 +213,8 @@ In org-service, `roster` means on-call participants, not necessarily every emplo
 | `teams` | Required team catalog. | Array of teams. |
 | `team` | Optional details when the catalog does not include membership and schedules. | Team object. |
 | `user` | Optional profile lookup when the roster does not include profile/email data. | Object or one-element array; a catalog with `user_fetch: all`. |
+| `source_members` | Full membership in `source` mode. | Object with a `members` array and optional `leader`. |
+| `batch_shifts` | Shifts for multiple teams when `shift_batch_size` is positive. | Array of objects with `scopeUuid` and `shifts`. |
 | `shifts` | Required shifts for one team and time window. | Array, including `[]` when there are no shifts. |
 | `current` | Optional actual duty lookup. | Array of slot results in batch mode. |
 
@@ -216,6 +232,14 @@ These org-service operations can be pasted as the entire operations field:
     "method": "GET", "path": "/api/v1/duty-scopes/{team_id}/shifts",
     "params": {"from": "{from}", "to": "{to}"}, "items": "shifts"
   },
+  "source_members": {
+    "method": "GET", "path": "/api/v1/duty-team-source-members",
+    "params": {"sourceType": "{source_type}", "sourceId": "{source_id}"}
+  },
+  "batch_shifts": {
+    "method": "POST", "path": "/api/v1/duty-scopes:batch-shifts", "items": "scopes",
+    "body": {"scopeUuids": "{team_ids}", "from": "{from}", "to": "{to}"}
+  },
   "current": {
     "method": "POST", "path": "/api/v1/duty-schedules:batch-current",
     "body": {"scheduleUuids": "{schedule_ids}"}, "items": "duties"
@@ -228,6 +252,8 @@ These org-service operations can be pasted as the entire operations field:
 | Variable | Value |
 |---|---|
 | `{team_id}` | External ID from `team_fields.id`; available in `team`, `shifts` and individual `user` requests. |
+| `{team_ids}` | Array of team IDs for `batch_shifts`. |
+| `{source_type}`, `{source_id}` | Backing team type and ID for `source_members`. |
 | `{user_id}` | External person ID for individual `user` requests. |
 | `{from}`, `{to}` | Window boundaries for catalog, details, profile and shift requests. |
 | `{schedule_ids}` | External schedule ID array for `current`. |

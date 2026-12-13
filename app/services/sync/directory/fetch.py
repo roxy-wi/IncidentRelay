@@ -1,5 +1,6 @@
 """Collect and validate a complete snapshot before changing any IR resources."""
 
+from collections import Counter
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -57,6 +58,98 @@ def flag(value):
     return value
 
 
+def read_members(client, team, detail, source, context):
+    """Use the duty roster for legacy teams without a backing source."""
+    config = client.config
+    responsible = None
+    if config.responsible:
+        contact = path_value(detail, config.responsible.path)
+        if contact:
+            responsible = map_fields(contact, config.responsible.fields)
+    if config.member_source == "shifts":
+        return [], responsible
+    if config.member_source == "source" and (source.get("type") or source.get("id")):
+        data = client.request("source_members", {
+            **context, "source_type": identity(source.get("type"), "source type"),
+            "source_id": identity(source.get("id"), "source team"),
+        })
+        result = path_value(data, config.operations["source_members"].items)
+        leader = path_value(result, config.source_leader_path)
+        if leader:
+            responsible = map_fields(leader, config.source_members.fields)
+            if not responsible.get("id"):
+                raise SyncError("source_members: missing leader ID")
+        return collection(result, config.source_members), responsible
+    if config.member_source == "source":
+        team["roster_fallback"] = True
+    return collection(detail, config.members), responsible
+
+
+def shift_groups(client, teams, context):
+    """Yield the same per-team records for individual and grouped requests."""
+    config = client.config
+    size = config.shift_batch_size
+    if not size:
+        for team_id in teams:
+            yield team_id, client.records("shifts", {**context, "team_id": team_id})
+        return
+
+    ids = list(teams)
+    for start in range(0, len(ids), size):
+        batch = ids[start:start + size]
+        records = client.records("batch_shifts", {**context, "team_ids": batch})
+        by_team = {}
+        for row in records:
+            key = identity(path_value(row, config.batch_team_path), "batch team")
+            if key not in batch or key in by_team:
+                raise SyncError("batch_shifts: unexpected or duplicate team in response")
+            shifts = path_value(row, config.batch_shifts_path)
+            if not isinstance(shifts, list) or not all(isinstance(item, dict) for item in shifts):
+                raise SyncError("batch_shifts: expected a shifts array for each team")
+            by_team[key] = shifts
+        if len(by_team) != len(batch):
+            raise SyncError("batch_shifts: response is missing a requested team")
+        for key in batch:
+            yield key, by_team[key]
+
+
+def read_schedules(detail, team, config, schedules):
+    """Bind schedules by schedule ID and use the parent rotation for names and roles."""
+    team["schedules"] = []
+    for number, (raw, schedule) in enumerate(collection(detail, config.schedules), 1):
+        schedule["id"] = identity(schedule.get("id"), "schedule")
+        if schedule["id"] in schedules:
+            raise SyncError("Duplicate schedule ID in API response")
+        schedules.add(schedule["id"])
+        duty = map_fields(raw, config.rotation_fields)
+        rotation_name = duty.get("name")
+        if rotation_name and (not isinstance(rotation_name, str) or len(rotation_name) > 255):
+            if config.use_rotation_names:
+                raise SyncError("Rotation name must contain 1–255 characters")
+            rotation_name = None
+        if duty.get("id"):
+            schedule["rotation_id"] = identity(duty["id"], "rotation")
+            schedule["rotation_name"] = rotation_name or schedule.get("name") or schedule["id"]
+        name = rotation_name if config.use_rotation_names else None
+        schedule["name"] = name or schedule.get("name") or f"{team['name']} / {number}"
+        if not isinstance(schedule["name"], str) or len(schedule["name"]) > 255:
+            raise SyncError("Schedule name must contain 1–255 characters")
+        schedule["timezone"] = schedule.get("timezone") or "UTC"
+        try:
+            ZoneInfo(schedule["timezone"])
+        except (ZoneInfoNotFoundError, TypeError) as error:
+            raise SyncError("Unknown schedule timezone") from error
+        team["schedules"].append(schedule)
+
+    if config.use_rotation_names:
+        # One named duty may cover multiple schedules. Keep names stable across reordering.
+        counts = Counter(item["name"] for item in team["schedules"])
+        for item in team["schedules"]:
+            if counts[item["name"]] > 1:
+                suffix = " / " + item["id"]
+                item["name"] = item["name"][:max(0, 255 - len(suffix))] + suffix[-255:]
+
+
 def fetch_snapshot(client):
     """Fetch teams, all referenced people, schedules and concrete shifts."""
     config = client.config
@@ -92,32 +185,27 @@ def fetch_snapshot(client):
         if not isinstance(team["name"], str):
             raise SyncError("Team name must be a string")
         team["enabled"] = flag(team.get("enabled", True))
-        team["members"] = [person(member, team_id) for _, member in collection(detail, config.members)]
+        source = map_fields(detail, config.team_source_fields)
+        if source.get("type") == "cmdb_support_team" and source.get("id"):
+            object_id = str(source["id"]).strip()
+            if len(object_id) <= 20 and object_id.isdecimal() and int(object_id) > 0:
+                team["cmdb_id"] = str(int(object_id))
+        members, responsible = read_members(client, team, detail, source, team_context)
+        team["members"] = [person(member, team_id) for _, member in members]
         team["responsible"] = None
-        if config.responsible:
-            responsible = path_value(detail, config.responsible.path)
-            if responsible:
-                mapped = map_fields(responsible, config.responsible.fields)
-                if mapped.get("id"):
-                    team["responsible"] = person(mapped, team_id)
-        team["schedules"] = []
-        for number, (_, schedule) in enumerate(collection(detail, config.schedules), 1):
-            schedule["id"] = identity(schedule.get("id"), "schedule")
-            if schedule["id"] in schedules:
-                raise SyncError("Duplicate schedule ID in API response")
-            schedules.add(schedule["id"])
-            schedule["name"] = schedule.get("name") or f"{team['name']} / {number}"
-            if not isinstance(schedule["name"], str) or len(schedule["name"]) > 255:
-                raise SyncError("Schedule name must contain 1–255 characters")
-            schedule["timezone"] = schedule.get("timezone") or "UTC"
-            try:
-                ZoneInfo(schedule["timezone"])
-            except (ZoneInfoNotFoundError, TypeError) as error:
-                raise SyncError("Unknown schedule timezone") from error
-            team["schedules"].append(schedule)
+        if responsible and responsible.get("id"):
+            if config.member_source == "shifts":
+                team["responsible"] = identity(responsible["id"], "responsible person")
+            else:
+                team["responsible"] = person(responsible, team_id)
+        read_schedules(detail, team, config, schedules)
+        teams[team_id] = team
+
+    for team_id, records in shift_groups(client, teams, context):
+        team = teams[team_id]
         own_schedules = {item["id"] for item in team["schedules"]}
         team["shifts"] = []
-        for raw_shift in client.records("shifts", team_context):
+        for raw_shift in records:
             shift = map_fields(raw_shift, config.shift_fields)
             shift["id"] = identity(shift.get("id"), "shift")
             shift["schedule_id"] = identity(shift.get("schedule_id"), "shift schedule")
@@ -150,7 +238,13 @@ def fetch_snapshot(client):
                 replacement["user_id"] = person({"id": replacement.get("user_id"), "inactive": replacement["inactive"]}, team_id)
                 shift["replacements"].append(replacement)
             team["shifts"].append(shift)
-        teams[team_id] = team
+        if config.member_source == "shifts":
+            participants = {shift["user_id"] for shift in team["shifts"]}
+            participants.update(replacement["user_id"] for shift in team["shifts"]
+                                for replacement in shift["replacements"])
+            team["members"] = sorted(participants)
+            if team["responsible"] not in participants:
+                team["responsible"] = None
 
     profiles = {}
     if "user" in config.operations and config.user_fetch == "all":
