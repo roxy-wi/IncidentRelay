@@ -196,8 +196,7 @@
   "channels.email.template_default": "Modèle HTML par défaut",
   "channels.validation.recipient_email_required": "Saisissez une adresse e-mail pour le secours ou le destinataire fixe.",
   "channels.max.comments": "Synchroniser les commentaires du canal",
-  "channels.max.comments_help": "Canaux MAX uniquement. Envoie les nouveaux commentaires et importe ceux des intervenants liés. Activez les commentaires dans MAX et abonnez-vous à comment_created.",
+  "channels.max.comments_help": "Les nouveaux commentaires sont synchronisés entre l’alerte dans IncidentRelay et la publication correspondante dans le canal MAX. Activez les commentaires dans le canal. Si vous utilisez un webhook, abonnez-vous à l’événement comment_created.",
   "channels.max.mode": "Mode de connexion MAX",
-  "channels.max.webhook_secret": "Secret webhook (32–256 caractères, mode webhook uniquement)",
-  "channels.max.actions": "Activer les actions ChatOps"
+  "channels.max.webhook_secret": "Secret webhook (32–256 caractères, mode webhook uniquement)"
 }

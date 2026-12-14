@@ -33,6 +33,16 @@ def _validate_rule_target_values(policy, target_type, target_id):
                 team_id=policy.team.id,
             )
 
+    if target_type == "on_call_role":
+        if not escalation_policies_repo.role_belongs_to_team(target_id, policy.team_id):
+            return make_error_response(
+                "on_call_role_team_mismatch",
+                "On-call role does not belong to policy team",
+                400,
+                role_id=target_id,
+                team_id=policy.team_id,
+            )
+
     if target_type == "user":
         if not escalation_policies_repo.user_belongs_to_team(target_id, policy.team.id):
             return make_error_response(
@@ -275,11 +285,13 @@ def update_escalation_policy_rule(rule_id):
     if target_error:
         return target_error
 
+    changes = payload.model_dump(exclude_unset=True)
+    if payload.target_id is not None:
+        # Keep an ID-only edit bound to the target type we just validated.
+        changes["target_type"] = payload.target_type or rule_before.target_type
+
     try:
-        rule = escalation_policies_repo.update_rule(
-            rule_id,
-            payload.model_dump(exclude_unset=True),
-        )
+        rule = escalation_policies_repo.update_rule(rule_id, changes)
     except ValueError as exc:
         return safe_exception_response(
             exc,

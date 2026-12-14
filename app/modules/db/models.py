@@ -538,6 +538,8 @@ class EscalationPolicyRule(BaseModel):
     position = IntegerField()
     delay_seconds = IntegerField(default=300)
     target_type = CharField()
+    # Same stable team-scoped slug as Rotation.on_call_role.
+    target_on_call_role = CharField(max_length=64, null=True)
     target_rotation = ForeignKeyField(
         Rotation,
         null=True,
@@ -2190,6 +2192,8 @@ class AlertGroup(BaseModel):
     escalation_repeat_count = IntegerField(default=0)
     escalation_level = IntegerField(default=0)
 
+    # Snapshot for this policy step. NULL means ordinary single-assignee delivery.
+    escalation_recipient_ids = JSONTextField(null=True)
     assignee = ForeignKeyField(User, null=True, backref="assigned_alert_groups", on_delete="SET NULL")
 
     source = CharField()

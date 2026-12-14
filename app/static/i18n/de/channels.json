@@ -196,8 +196,7 @@
   "channels.email.template_default": "Standard-HTML-Vorlage",
   "channels.validation.recipient_email_required": "Geben Sie eine E-Mail-Adresse für den Ersatz- oder festen Empfänger an.",
   "channels.max.comments": "Kanalkommentare synchronisieren",
-  "channels.max.comments_help": "Nur MAX-Kanäle. Neue Alarmkommentare erscheinen unter dem Beitrag; Kommentare verknüpfter Responder werden importiert. Kommentare in MAX aktivieren und comment_created abonnieren.",
+  "channels.max.comments_help": "Neue Kommentare werden zwischen dem Alarm in IncidentRelay und dem zugehörigen Beitrag im MAX-Kanal synchronisiert. Aktivieren Sie Kommentare im Kanal. Wenn Sie einen Webhook verwenden, abonnieren Sie das Ereignis comment_created.",
   "channels.max.mode": "MAX Verbindungsmodus",
-  "channels.max.webhook_secret": "Webhook-Geheimnis (32–256 Zeichen, nur Webhook)",
-  "channels.max.actions": "ChatOps-Aktionen aktivieren"
+  "channels.max.webhook_secret": "Webhook-Geheimnis (32–256 Zeichen, nur Webhook)"
 }

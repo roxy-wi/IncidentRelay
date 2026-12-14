@@ -196,8 +196,7 @@
   "channels.email.template_default": "Стандартный HTML-шаблон",
   "channels.validation.recipient_email_required": "Укажите email-адрес для резервного или фиксированного получателя.",
   "channels.max.comments": "Синхронизировать комментарии канала",
-  "channels.max.comments_help": "Только каналы MAX. Новые комментарии алерта отправляются под постом; ответы привязанных пользователей с правом реагирования загружаются в алерт. Включите комментарии в MAX и подпишитесь на comment_created.",
+  "channels.max.comments_help": "Новые комментарии синхронизируются между алертом в IncidentRelay и постом с этим алертом в канале MAX. Включите комментарии в канале. Если используете webhook, подпишитесь на событие comment_created.",
   "channels.max.mode": "Режим подключения MAX",
-  "channels.max.webhook_secret": "Секрет webhook (32–256 символов, только для webhook)",
-  "channels.max.actions": "Включить действия ChatOps"
+  "channels.max.webhook_secret": "Секрет webhook (32–256 символов, только для webhook)"
 }

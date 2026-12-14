@@ -278,7 +278,6 @@ function buildChannelConfig() {
         config.bot_token = $("#cfg-max-bot-token").val().trim();
         config.chat_id = $("#cfg-max-chat-id").val().trim();
         config.connection_mode = $("#cfg-max-mode").val();
-        config.actions_enabled = $("#cfg-max-actions").prop("checked");
         config.comments_enabled = $("#cfg-max-comments").prop("checked");
         if (config.connection_mode === "webhook") {
             config.webhook_secret = $("#cfg-max-webhook-secret").val().trim();
@@ -574,7 +573,7 @@ function editChannel(id) {
 function stripVisibleChannelConfig(type, config) {
     config = Object.assign({}, config || {});
     if (type === "max") {
-        ["bot_token", "chat_id", "connection_mode", "webhook_secret", "actions_enabled", "comments_enabled"].forEach(function (key) {
+        ["bot_token", "chat_id", "connection_mode", "webhook_secret", "comments_enabled"].forEach(function (key) {
             delete config[key];
         });
     }
@@ -622,7 +621,6 @@ function fillChannelFields(type, config) {
         $("#cfg-max-chat-id").val(config.chat_id || "");
         $("#cfg-max-mode").val(config.connection_mode || "polling");
         $("#cfg-max-webhook-secret").val(config.webhook_secret || "");
-        $("#cfg-max-actions").prop("checked", config.actions_enabled !== false);
         $("#cfg-max-comments").prop("checked", config.comments_enabled === true);
     }
 
@@ -695,7 +693,6 @@ function fillChannelFields(type, config) {
 function clearChannelFields() {
     $("#cfg-max-bot-token, #cfg-max-chat-id, #cfg-max-webhook-secret").val("");
     $("#cfg-max-mode").val("polling");
-    $("#cfg-max-actions").prop("checked", true);
     $("#cfg-max-comments").prop("checked", false);
     $("#cfg-telegram-bot-token").val("");
     $("#cfg-telegram-chat-id").val("");

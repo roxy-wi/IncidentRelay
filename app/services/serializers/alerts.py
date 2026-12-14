@@ -305,6 +305,7 @@ def serialize_alert(
         "escalation_rule_id": escalation_rule.id if escalation_rule else None,
         "escalation_rule_position": escalation_rule.position if escalation_rule else None,
         "escalation_rule_target_type": escalation_rule.target_type if escalation_rule else None,
+        "escalation_rule_role": escalation_rule.target_on_call_role if escalation_rule else None,
         "next_escalation_at": serialize_utc_datetime(getattr(alert, "next_escalation_at", None)),
         "last_escalated_at": serialize_utc_datetime(getattr(alert, "last_escalated_at", None)),
         "escalation_repeat_count": getattr(alert, "escalation_repeat_count", 0),
@@ -696,6 +697,8 @@ def serialize_alert_group(
         "escalation_rule_id": group.escalation_rule_id,
         "escalation_rule_position": group.escalation_rule.position if group.escalation_rule else None,
         "escalation_rule_target_type": group.escalation_rule.target_type if group.escalation_rule else None,
+        "escalation_rule_role": group.escalation_rule.target_on_call_role if group.escalation_rule else None,
+        "escalation_recipient_ids": group.escalation_recipient_ids,
         "team_escalation_enabled": group.team.escalation_enabled if group.team else None,
         "maintenance_suppressed": group.maintenance_suppressed,
         "orchestration_suppressed": bool(

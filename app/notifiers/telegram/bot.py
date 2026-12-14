@@ -313,7 +313,7 @@ def refresh_assignee_message(bot, channel, alert, stored):
         return
 
     try:
-        current = get_alert_for_assignee_notification(alert.id, alert.team_id)
+        current = get_alert_for_assignee_notification(alert.id, alert.team_id, int(stored["user_id"]))
         if current is None or str(current.assignee_id) != str(stored["user_id"]):
             return
         if telegram_chat_id(current.assignee) != str(stored["chat_id"]):

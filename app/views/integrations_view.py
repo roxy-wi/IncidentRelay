@@ -796,7 +796,7 @@ def process_incoming_alerts(normalized_alerts, *, process_alert=None):
 
     process_alert = process_alert or upsert_alert
     for alert_data in normalized_alerts:
-        record_alert_received(alert_data.get("source"))
+        source = alert_data.get("source")
 
         if intake_route:
             # The route intake token is the routing boundary.
@@ -806,7 +806,15 @@ def process_incoming_alerts(normalized_alerts, *, process_alert=None):
             alert_data["forced_team_id"] = intake_route.team.id
             alert_data["team_slug"] = intake_route.team.slug
 
-        result = process_alert(alert_data)
+        # A personal API token can route each item in a batch differently.
+        # Count every received item once, including failures before routing.
+        result = None
+        try:
+            result = process_alert(alert_data)
+        finally:
+            record_alert_received(
+                source, route=intake_route or getattr(result, "matched_route", None),
+            )
 
         item = serialize_alert_processing_result(
             result,

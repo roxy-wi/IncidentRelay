@@ -4,6 +4,7 @@ let selectedEscalationPolicyRulesName = "";
 let escalationPolicyRulesCache = [];
 let escalationRuleTargetRotationsCache = [];
 let escalationRuleTargetUsersCache = [];
+let escalationRuleTargetRolesCache = [];
 let expandedEscalationRuleId = null;
 let unsavedEscalationRuleCounter = 0;
 
@@ -18,6 +19,11 @@ function isSameEscalationRuleId(left, right) {
 }
 
 function getEscalationRuleTargetName(targetType, targetId) {
+    if (targetType === "on_call_role") {
+        const role = escalationRuleTargetRolesCache.find(item => Number(item.id) === Number(targetId));
+        return role ? rotationRoleLabel(role.slug, role.name) : null;
+    }
+
     if (targetType === "rotation") {
         const rotation = escalationRuleTargetRotationsCache.find(function (item) {
             return Number(item.id) === Number(targetId);
@@ -44,6 +50,10 @@ function escalationPolicyStatusLabel(enabled) {
 }
 
 function escalationRuleTargetTypeLabel(targetType) {
+    if (targetType === "on_call_role") {
+        return i18n.t("escalations.rules.on_call_role");
+    }
+
     if (targetType === "rotation") {
         return i18n.t("escalations.rules.rotation");
     }
@@ -282,10 +292,7 @@ function renderEscalationPolicyActions(policy) {
 }
 
 function formatEscalationPolicyRule(rule) {
-    const target = i18n.t("escalations.rules.target_summary", {
-        type: escalationRuleTargetTypeLabel(rule.target_type),
-        name: rule.target_name || rule.target_id || "-",
-    });
+    const target = formatRuleTargetSummary(rule);
     const delay = formatSeconds(rule.delay_seconds || 0);
     const status = escalationPolicyStatusLabel(rule.enabled);
 
@@ -456,6 +463,7 @@ function closeEscalationRulesModal() {
     escalationPolicyRulesCache = [];
     escalationRuleTargetRotationsCache = [];
     escalationRuleTargetUsersCache = [];
+    escalationRuleTargetRolesCache = [];
     expandedEscalationRuleId = null;
     unsavedEscalationRuleCounter = 0;
 
@@ -487,6 +495,7 @@ function openEscalationRulesModal(policyId, ruleIdToExpand) {
     escalationPolicyRulesCache = [];
     escalationRuleTargetRotationsCache = [];
     escalationRuleTargetUsersCache = [];
+    escalationRuleTargetRolesCache = [];
 
     $("#escalation-rules-title").text(i18n.t("escalations.rules.title_named", {name: selectedEscalationPolicyRulesName}));
     $("#escalation-rules-subtitle").text(
@@ -504,6 +513,7 @@ function loadEscalationRuleTargetsForPolicy(policy, callback) {
     if (!policy) {
         escalationRuleTargetRotationsCache = [];
         escalationRuleTargetUsersCache = [];
+        escalationRuleTargetRolesCache = [];
 
         if (typeof callback === "function") {
             callback();
@@ -511,34 +521,33 @@ function loadEscalationRuleTargetsForPolicy(policy, callback) {
         return;
     }
 
-    let rotationsLoaded = false;
-    let usersLoaded = false;
+    let rotations;
+    let users;
+    let roles;
 
     function finishWhenReady() {
-        if (!rotationsLoaded || !usersLoaded) {
+        if (!rotations || !users || !roles || policy.id !== selectedEscalationPolicyRulesId) {
             return;
         }
-
+        escalationRuleTargetRotationsCache = rotations;
+        escalationRuleTargetUsersCache = users;
+        escalationRuleTargetRolesCache = roles;
         if (typeof callback === "function") {
             callback();
         }
     }
 
-    apiGet("/api/rotations?team_id=" + encodeURIComponent(policy.team_id), function (rotations) {
-        escalationRuleTargetRotationsCache = asArray(rotations).filter(function (rotation) {
-            return rotation.enabled !== false;
-        });
-
-        rotationsLoaded = true;
+    const teamId = encodeURIComponent(policy.team_id);
+    apiGet("/api/rotations?team_id=" + teamId, function (items) {
+        rotations = asArray(items).filter(rotation => rotation.enabled !== false);
         finishWhenReady();
     });
-
-    apiGet("/api/teams/" + policy.team_id + "/users", function (members) {
-        escalationRuleTargetUsersCache = asArray(members).filter(function (member) {
-            return member.active !== false;
-        });
-
-        usersLoaded = true;
+    apiGet("/api/teams/" + teamId + "/users", function (members) {
+        users = asArray(members).filter(member => member.active !== false);
+        finishWhenReady();
+    });
+    apiGet("/api/on-call-roles?team_id=" + teamId, function (items) {
+        roles = asArray(items);
         finishWhenReady();
     });
 }
@@ -555,6 +564,9 @@ function loadEscalationRuleCards(policyId, callback) {
         );
 
     apiGet("/api/escalation-policies/" + policyId, function (policy) {
+        if (Number(policyId) !== Number(selectedEscalationPolicyRulesId)) {
+            return;
+        }
         rememberEscalationPolicyInCache(policy);
         selectedEscalationPolicyRulesId = policy.id;
         selectedEscalationPolicyRulesName = policy.name || i18n.t("escalations.policy.number", {id: policy.id});
@@ -724,7 +736,8 @@ function renderEscalationRuleEditor(rule) {
     grid.append(ruleNumberField(rule.id, "position", i18n.t("escalations.rules.position"), rule.position || 1, 1));
     grid.append(ruleNumberField(rule.id, "delay-seconds", i18n.t("escalations.rules.delay_seconds"), rule.delay_seconds || 0, 0));
     grid.append(ruleTargetTypeField(rule));
-    grid.append(ruleRotationTargetField(rule));
+    grid.append(ruleScheduleTargetField(rule, "rotation", escalationRuleTargetRotationsCache));
+    grid.append(ruleScheduleTargetField(rule, "on_call_role", escalationRuleTargetRolesCache));
     grid.append(ruleUserTargetField(rule));
     grid.append(ruleCheckboxField(rule.id, "enabled", i18n.t("escalations.form.enabled"), rule.enabled !== false));
 
@@ -796,6 +809,7 @@ function ruleTargetTypeField(rule) {
                 .attr("id", ruleFieldId(rule.id, "target-type"))
                 .addClass("input")
                 .append($("<option>").val("rotation").text(i18n.t("escalations.rules.rotation")))
+                .append($("<option>").val("on_call_role").text(i18n.t("escalations.rules.on_call_role")))
                 .append($("<option>").val("user").text(i18n.t("escalations.rules.user")))
                 .val(rule.target_type || "rotation")
                 .on("change", function () {
@@ -804,33 +818,28 @@ function ruleTargetTypeField(rule) {
         );
 }
 
-function ruleRotationTargetField(rule) {
-    const field = $("<div>")
-        .addClass("app-field")
-        .attr("id", ruleFieldId(rule.id, "rotation-target-group"));
-    const select = $("<select>")
-        .attr("id", ruleFieldId(rule.id, "target-rotation"))
-        .addClass("input");
-
-    escalationRuleTargetRotationsCache.forEach(function (rotation) {
-        select.append(
-            $("<option>")
-                .val(String(rotation.id))
-                .text(rotation.name)
-        );
+function ruleScheduleTargetField(rule, type, items) {
+    const isRole = type === "on_call_role";
+    const id = ruleFieldId(rule.id, "target-" + type);
+    const select = $("<select>").attr("id", id).addClass("input");
+    items.forEach(function (item) {
+        const name = isRole ? rotationRoleLabel(item.slug, item.name) : item.name;
+        select.append($("<option>").val(String(item.id)).text(name));
     });
-
-    if (!select.children().length) {
-        select.append($("<option>").val("").text(i18n.t("escalations.rules.no_rotations")));
+    if (!items.length) {
+        const key = isRole ? "escalations.rules.no_roles" : "escalations.rules.no_rotations";
+        select.append($("<option>").val("").text(i18n.t(key)));
     }
-
-    if (rule.target_type === "rotation") {
+    if (rule.target_type === type) {
         select.val(String(rule.target_id || ""));
     }
-
-    field.append($("<label>").attr("for", ruleFieldId(rule.id, "target-rotation")).text(i18n.t("escalations.rules.rotation")));
-    field.append(select);
-
+    const field = $("<div>").addClass("app-field")
+        .attr("id", ruleFieldId(rule.id, type + "-target-group"))
+        .append($("<label>").attr("for", id).text(escalationRuleTargetTypeLabel(type)))
+        .append(select);
+    if (isRole) {
+        field.append($("<small>").text(i18n.t("escalations.rules.role_hint")));
+    }
     return field;
 }
 
@@ -877,23 +886,25 @@ function ruleUserTargetField(rule) {
 
 function updateEscalationRuleTargetTypeUi(ruleId) {
     const targetType = $("#" + ruleFieldId(ruleId, "target-type")).val() || "rotation";
-    const useUser = targetType === "user";
-
-    $("#" + ruleFieldId(ruleId, "rotation-target-group")).toggleClass("is-hidden", useUser);
-    $("#" + ruleFieldId(ruleId, "user-target-group")).toggleClass("is-hidden", !useUser);
-    $("#" + ruleFieldId(ruleId, "target-rotation")).prop("disabled", useUser);
-    setEnhancedSelectDisabled("#" + ruleFieldId(ruleId, "target-user"), !useUser);
+    ["rotation", "on_call_role", "user"].forEach(function (type) {
+        const disabled = targetType !== type;
+        $("#" + ruleFieldId(ruleId, type + "-target-group")).toggleClass("is-hidden", disabled);
+        const selector = "#" + ruleFieldId(ruleId, "target-" + type);
+        if (type === "user") {
+            setEnhancedSelectDisabled(selector, disabled);
+        } else {
+            $(selector).prop("disabled", disabled);
+        }
+    });
 }
 
 function formatRuleTargetSummary(rule) {
+    const name = rule.target_role_slug
+        ? rotationRoleLabel(rule.target_role_slug, rule.target_name)
+        : rule.target_name || getEscalationRuleTargetName(rule.target_type, rule.target_id);
     return i18n.t("escalations.rules.target_summary", {
         type: escalationRuleTargetTypeLabel(rule.target_type),
-        name: (
-            rule.target_name
-            || getEscalationRuleTargetName(rule.target_type, rule.target_id)
-            || rule.target_id
-            || "-"
-        ),
+        name: name || rule.target_id || "-",
     });
 }
 
@@ -915,6 +926,13 @@ function getDefaultEscalationRuleTarget() {
         return {
             target_type: "user",
             target_id: Number(escalationRuleTargetUsersCache[0].user_id),
+        };
+    }
+
+    if (escalationRuleTargetRolesCache.length) {
+        return {
+            target_type: "on_call_role",
+            target_id: Number(escalationRuleTargetRolesCache[0].id),
         };
     }
 
@@ -948,9 +966,7 @@ function addEscalationRuleCard() {
 
 function collectEscalationRulePayloadFromCard(ruleId) {
     const targetType = $("#" + ruleFieldId(ruleId, "target-type")).val() || "rotation";
-    const targetId = targetType === "user"
-        ? $("#" + ruleFieldId(ruleId, "target-user")).val()
-        : $("#" + ruleFieldId(ruleId, "target-rotation")).val();
+    const targetId = $("#" + ruleFieldId(ruleId, "target-" + targetType)).val();
 
     return {
         position: Number($("#" + ruleFieldId(ruleId, "position")).val() || 1),

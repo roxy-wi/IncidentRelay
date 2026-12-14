@@ -5,9 +5,9 @@ from datetime import timedelta
 from app.services.rbac import current_user
 from app.services.serializers.common import attach_team_permissions
 from app.services.serializers.users import serialize_user_identity
-from app.modules.db import escalation_policies_repo
-from app.modules.db.models import EscalationPolicyRule
-from app.services.oncall import get_current_oncall_user
+from app.modules.db import alerts_repo, escalation_policies_repo
+from app.modules.db.models import EscalationPolicyRule, TeamUser, User
+from app.services.oncall import current_users_by_role, get_current_oncall_user
 
 logger = logging.getLogger("oncall.escalation_policies")
 
@@ -51,8 +51,32 @@ def get_next_escalation_at(rule, now):
     return now + timedelta(seconds=get_rule_delay_seconds(rule))
 
 
-def resolve_rule_user(rule):
-    """Resolve the active user that should receive the rule notification."""
+def resolve_rule_users(rule, *, at=None):
+    """Resolve a step once, deduplicating overlapping shifts within its team."""
+    if not rule or not rule.enabled:
+        return []
+    if rule.target_type != "on_call_role":
+        user = resolve_rule_user(rule, at=at)
+        return [user] if user else []
+
+    role = escalation_policies_repo.get_rule_role(rule)
+    if not role:
+        return []
+    ids = current_users_by_role(role.team_id, [role.slug], at=at)[role.slug]
+    if not ids:
+        return []
+    return list(
+        User.select().join(TeamUser)
+        .where(
+            TeamUser.team == role.team_id, TeamUser.active,
+            User.id.in_(ids), User.active, ~User.deleted,
+        )
+        .distinct().order_by(User.id)
+    )
+
+
+def resolve_rule_user(rule, *, at=None):
+    """Resolve a single-user or rotation step."""
     if not rule or not rule.enabled:
         return None
 
@@ -60,9 +84,30 @@ def resolve_rule_user(rule):
         return rule.target_user if rule.target_user and rule.target_user.active else None
 
     if rule.target_type == "rotation":
-        return get_current_oncall_user(rule.target_rotation) if rule.target_rotation else None
+        return get_current_oncall_user(rule.target_rotation, at) if rule.target_rotation else None
 
     return None
+
+
+def resolve_step_assignment(rule, now):
+    """Assign a sole recipient and snapshot all role recipients for later delivery."""
+    users = resolve_rule_users(rule, at=now)
+    assignee = users[0] if len(users) == 1 else None
+    recipients = [user.id for user in users] if rule.target_type == "on_call_role" else None
+    return assignee, recipients
+
+
+def record_role_resolution(group):
+    """Explain why a step has no single assignee, including uncovered shifts."""
+    ids = group.escalation_recipient_ids
+    if ids is None:
+        return
+    label = getattr(group.escalation_rule, "target_on_call_role", None) or "unknown"
+    target = f"recipients {', '.join(map(str, ids))}" if ids else "no eligible on-call users"
+    alerts_repo.create_alert_event(
+        group_id=group.id, event_type="escalation_role_resolved",
+        message=f"On-call role {label}: {target}",
+    )
 
 
 def get_next_rule_for_alert(alert):
@@ -138,6 +183,11 @@ def serialize_rule(rule):
     if rule.target_type == "rotation" and rule.target_rotation:
         target_id = rule.target_rotation.id
         target_name = rule.target_rotation.name
+    elif rule.target_type == "on_call_role":
+        role = escalation_policies_repo.get_rule_role(rule)
+        if role:
+            target_id = role.id
+            target_name = role.name
     elif rule.target_type == "user" and rule.target_user:
         target_id = rule.target_user.id
         target_name = rule.target_user.username
@@ -150,6 +200,7 @@ def serialize_rule(rule):
         "target_type": rule.target_type,
         "target_id": target_id,
         "target_name": target_name,
+        "target_role_slug": rule.target_on_call_role,
         "target_user": serialize_user_identity(rule.target_user) if rule.target_type == "user" else None,
         "enabled": rule.enabled,
         "created_at": rule.created_at.isoformat() if rule.created_at else None,

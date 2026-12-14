@@ -135,6 +135,18 @@ User target request:
 }
 ```
 
+For an on-call role, use the `id` from `GET /api/on-call-roles?team_id=1` for the policy team. The response includes the duty slug in `target_role_slug`.
+
+```json
+{
+  "position": 3,
+  "delay_seconds": 300,
+  "target_type": "on_call_role",
+  "target_id": 7,
+  "enabled": true
+}
+```
+
 Rules are evaluated by `position` in ascending order.
 
 ## Update rule
@@ -236,6 +248,7 @@ Common errors:
 | HTTP status | Error | Meaning |
 |---:|---|---|
 | `400` | `rotation_team_mismatch` | Rule target rotation belongs to another team |
+| `400` | `on_call_role_team_mismatch` | On-call role does not belong to the policy team |
 | `400` | `user_team_mismatch` | Rule target user is not a member of the policy team |
 | `400` | `escalation_policy_team_mismatch` | Route uses a policy from another team |
 | `403` | `permission_denied` | User does not have write permission |

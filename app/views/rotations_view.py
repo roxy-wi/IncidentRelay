@@ -45,7 +45,7 @@ on_call_roles_bp = Blueprint("on_call_roles_api", __name__)
 
 
 def _role_data(role):
-    return {"team_id": role.team_id, "slug": role.slug, "name": role.name}
+    return {"id": role.id, "team_id": role.team_id, "slug": role.slug, "name": role.name}
 
 
 @on_call_roles_bp.get("")

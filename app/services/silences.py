@@ -11,6 +11,7 @@ from app.modules.db.models import (
     Silence,
     SilenceAlertApplication,
 )
+from app.services.escalation_policies import record_role_resolution
 from app.services.alerts.escalation import apply_initial_escalation_policy_assignment
 from app.services.alerts.notification_queue import schedule_group_notification
 from app.services.routing.matcher.match_context import alert_rule_matches
@@ -214,7 +215,7 @@ def _restart_group_after_unsilencing(
     api_token_id: int | None = None,
 ) -> AlertGroup:
     fallback_rotation = group.route.rotation if group.route else group.rotation
-    policy_rule, rotation, assignee, next_escalation_at = (
+    policy_rule, rotation, assignee, next_escalation_at, recipients = (
         apply_initial_escalation_policy_assignment(
             group.escalation_policy,
             fallback_rotation,
@@ -225,6 +226,7 @@ def _restart_group_after_unsilencing(
     group.escalation_rule = policy_rule
     group.rotation = rotation
     group.assignee = assignee
+    group.escalation_recipient_ids = recipients
     group.next_escalation_at = next_escalation_at
     group.last_escalated_at = None
     group.escalation_repeat_count = 0
@@ -232,6 +234,7 @@ def _restart_group_after_unsilencing(
     group.reminder_count = 0
     group.updated_at = now
     group.save()
+    record_role_resolution(group)
 
     if group.last_notification_at:
         alerts_repo.schedule_alert_group_notification(

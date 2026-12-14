@@ -54,10 +54,11 @@ def test_promql_handles_replicas_and_missing_data(tmp_path):
     """Evaluate the dashboard's actual queries, with Grafana variables expanded."""
     panels = panel_expressions()
 
-    def case(expr, samples):
+    def case(expr, samples, *, intake_team=".+"):
         return {
             "expr": expr.replace("$job", "web")
             .replace("$instance", "a|b")
+            .replace("$intake_team", intake_team)
             .replace("$__rate_interval", "2m"),
             "eval_time": "6m",
             "exp_samples": [
@@ -73,6 +74,11 @@ def test_promql_handles_replicas_and_missing_data(tmp_path):
 
     depth = "incidentrelay_user_notification_queue_depth"
     http = "incidentrelay_http_requests_total"
+    received = "incidentrelay_alerts_received_total"
+    source = 'source="alertmanager"'
+    production = source + ',route_id="10",route_name="Production",team="sre"'
+    staging = source + ',route_id="11",route_name="Staging",team="sre"'
+    payments = source + ',route_id="12",route_name="Production",team="payments"'
     checks = {
         "Prometheus scrape": [("{}", 0)],
         "Database probe": [("{}", 1)],
@@ -81,6 +87,13 @@ def test_promql_handles_replicas_and_missing_data(tmp_path):
         "Notification queue depth": [('{state="due"}', 7)],
         "HTTP requests by status": [('{status="200"}', 3)],
         "HTTP 5xx share": [("{}", 0)],
+        "Incoming alerts by source": [("{" + source + "}", 360)],
+        "Incoming alerts by route": [
+            ("{" + production + "}", 180),
+            ("{" + staging + "}", 60),
+            ("{" + payments + "}", 60),
+        ],
+        "Incoming alerts by team": [('{team="sre"}', 240), ('{team="payments"}', 60)],
         "Scheduler heartbeat age": [("{}", -1)],
         "Worker heartbeat age": [('{worker="scheduler"}', 60)],
     }
@@ -99,6 +112,12 @@ def test_promql_handles_replicas_and_missing_data(tmp_path):
         series(depth, "a", "99+0x6", ',state="due"', job="other"),
         series(http, "a", "0+60x6", ',status="200",method="GET"'),
         series(http, "b", "0+120x6", ',status="200",method="GET"'),
+        series(received, "a", "0+60x6", "," + production),
+        series(received, "b", "0+120x6", "," + production),
+        series(received, "a", "0+60x6", "," + staging),
+        series(received, "b", "0+60x6", "," + payments),
+        # Earlier releases only exposed the source. Keep them in the source total.
+        series(received, "b", "0+60x6", "," + source),
         series("incidentrelay_scheduler_last_run_timestamp_seconds", "a", "0+0x6"),
         series(
             "incidentrelay_worker_last_seen_timestamp_seconds",
@@ -118,6 +137,17 @@ def test_promql_handles_replicas_and_missing_data(tmp_path):
             "input_series": data,
             "promql_expr_test": [
                 case(panels[title][0], expected) for title, expected in checks.items()
+            ] + [
+                case(
+                    panels["Incoming alerts by route"][0],
+                    [("{" + payments + "}", 60)],
+                    intake_team="payments",
+                ),
+                case(
+                    panels["Incoming alerts by team"][0],
+                    [('{team="sre"}', 240)],
+                    intake_team="sre",
+                ),
             ],
         },
         {

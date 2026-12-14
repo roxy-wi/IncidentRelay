@@ -12,7 +12,7 @@
 2. Настройте доверие TLS к `https://platform-api2.max.ru` во всех процессах,
    отправляющих сообщения: web, scheduler и MAX worker. Проверка TLS обязательна.
 3. В Channels создайте канал **MAX**: токен бота, числовой ID чата, режим
-   `polling` или `webhook`, включённые действия ChatOps. Подключите канал к
+   `polling` или `webhook`. Подключите канал к
    Route или Notification Policy сервиса.
 4. Примените миграции и запустите `python3 -m app.max_worker`. Worker необходим
    в обоих режимах. В Compose укажите образ с MAX в `INCIDENTRELAY_IMAGE`
@@ -61,10 +61,13 @@ API действий: `POST`/`DELETE /api/admin/users/{user_id}/max-link`;
 {
   "bot_token": "ТОКЕН",
   "chat_id": "-123456789",
-  "connection_mode": "polling",
-  "actions_enabled": true
+  "connection_mode": "polling"
 }
 ```
+
+Кнопки управления алертом включены по умолчанию. Чтобы отключить их,
+задайте `"actions_enabled": false` в расширенной JSON-конфигурации канала
+или в поле `config` через API. Синхронизация комментариев настраивается отдельно.
 
 ## Webhook
 

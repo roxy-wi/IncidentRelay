@@ -699,6 +699,11 @@ def alert_group_schema(include_details=False):
         ),
         "reminder_count": {"type": "integer"},
         "escalation_level": {"type": "integer"},
+        "escalation_rule_role": {"type": "string", "nullable": True},
+        "escalation_recipient_ids": {
+            "type": "array", "items": {"type": "integer"}, "nullable": True,
+            "description": "User IDs selected at the current duty step, or null for a regular assignment.",
+        },
         "correlation_summary": alert_correlation_summary_schema(),
         "business_impact_summary": alert_group_business_impact_summary_schema(),
         "merged_into_id": {"type": "integer", "nullable": True},

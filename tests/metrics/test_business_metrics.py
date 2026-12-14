@@ -3,6 +3,7 @@ from datetime import timedelta, timezone
 import app.services.metrics as business_metrics
 import app.services.readiness as readiness
 from app.modules.common import utc_now
+from app.modules.db import tokens_repo
 from app.modules.db.locks_repo import touch_lock
 from app.modules.db.models import (
     AlertGroup,
@@ -95,14 +96,12 @@ def _intake_route(source="grafana", token="route-token"):
     group = create_group(slug="platform")
     team = create_team(group, slug="sre")
 
-    create_route(
+    return create_route(
         team,
         source=source,
         token_hash=hash_token(token),
         group_by=["incident_key"],
     )
-
-    return team
 
 
 # ---------------------------------------------------------------------------
@@ -110,15 +109,24 @@ def _intake_route(source="grafana", token="route-token"):
 # ---------------------------------------------------------------------------
 
 
-def test_intake_counts_alerts_by_source(client, monkeypatch):
-    """Real integration intake must land in alerts_received{source}."""
-    _enable(monkeypatch)
-    _intake_route()
+RECEIVED = "incidentrelay_alerts_received_total"
 
-    before = business_metrics.REGISTRY.get_sample_value(
-        "incidentrelay_alerts_received_total",
-        {"source": "grafana"},
-    ) or 0.0
+
+def _intake_labels(source, route=None):
+    return {
+        "source": source,
+        "route_id": str(route.id) if route else "unknown",
+        "route_name": route.name if route else "unknown",
+        "team": route.team.slug if route else "unknown",
+    }
+
+
+def test_intake_counts_alerts_by_source_and_route(client, monkeypatch):
+    """The authenticated route supplies the labels, including the team slug."""
+    _enable(monkeypatch)
+    route = _intake_route()
+    labels = _intake_labels("grafana", route)
+    before = sample_value(_scrape(client)[1], RECEIVED, labels) or 0.0
 
     response = client.post(
         "/api/integrations/grafana",
@@ -128,38 +136,79 @@ def test_intake_counts_alerts_by_source(client, monkeypatch):
 
     assert response.status_code == 200
 
-    after = business_metrics.REGISTRY.get_sample_value(
-        "incidentrelay_alerts_received_total",
-        {"source": "grafana"},
-    )
+    assert sample_value(_scrape(client)[1], RECEIVED, labels) == before + 1.0
 
-    assert after == before + 1.0
+
+def test_api_token_counts_each_alert_under_its_matched_route(client, monkeypatch, admin_user):
+    """One batch can hit different teams, stop after routing, or fail to match."""
+    _enable(monkeypatch)
+    group = create_group()
+    routes = [
+        create_route(
+            create_team(group, slug=slug),
+            name="Production",
+            matchers={"labels": {"environment": slug}},
+        )
+        for slug in ("infra", "payments")
+    ]
+    tokens_repo.create_api_token(
+        "intake", "api-test", hash_token("api-test"), ["alerts:write"], user_id=admin_user.id,
+    )
+    labels = [_intake_labels("alertmanager", route) for route in [*routes, None]]
+    _, body = _scrape(client)
+    before = [sample_value(body, RECEIVED, item) or 0.0 for item in labels]
+    response = client.post(
+        "/api/integrations/alertmanager",
+        headers={"Authorization": "Bearer api-test"},
+        json={
+            "alerts": [
+                {"labels": {"environment": "infra"}, "fingerprint": "a"},
+                {"labels": {"environment": "payments"}, "fingerprint": "b"},
+                {"labels": {"environment": "infra"}, "fingerprint": "c", "status": "resolved"},
+                {"labels": {"route_name": "not-a-route", "team": "not-a-team"}, "fingerprint": "d"},
+            ],
+        },
+    )
+    assert response.status_code == 207
+    assert [item["outcome"] for item in response.json[2:]] == ["ignored", "routing_failed"]
+    _, body = _scrape(client)
+    assert [sample_value(body, RECEIVED, item) for item in labels] == [
+        before[0] + 2, before[1] + 1, before[2] + 1,
+    ]
+    assert "not-a-route" not in body and "not-a-team" not in body
+
+
+def test_intake_route_counted_once_even_when_processing_raises(client, monkeypatch):
+    """A processing failure still counts the received alert and propagates."""
+    _enable(monkeypatch)
+    route = _intake_route()
+    labels = _intake_labels("grafana", route)
+    before = sample_value(_scrape(client)[1], RECEIVED, labels) or 0.0
+
+    def fail(_data):
+        raise RuntimeError("intake failed")
+
+    monkeypatch.setattr("app.views.integrations_view.upsert_alert", fail)
+    response = client.post(
+        "/api/integrations/grafana",
+        headers={"Authorization": "Bearer route-token"},
+        json=_grafana_payload(),
+    )
+    assert response.status_code == 500
+    assert sample_value(_scrape(client)[1], RECEIVED, labels) == before + 1.0
 
 
 def test_record_helpers_are_noops_when_metrics_disabled(monkeypatch):
     """With metrics disabled the record helpers must not touch counters."""
     monkeypatch.setattr(Config, "METRICS_ENABLED", False)
 
-    before = (
-        business_metrics.REGISTRY.get_sample_value(
-            "incidentrelay_alerts_received_total",
-            {"source": "grafana"},
-        )
-        or 0.0
-    )
+    labels = _intake_labels("grafana")
+    before = business_metrics.REGISTRY.get_sample_value(RECEIVED, labels)
 
     business_metrics.record_alert_received("grafana")
     business_metrics.record_alert_group_action("created")
 
-    after = (
-        business_metrics.REGISTRY.get_sample_value(
-            "incidentrelay_alerts_received_total",
-            {"source": "grafana"},
-        )
-        or 0.0
-    )
-
-    assert after == before
+    assert business_metrics.REGISTRY.get_sample_value(RECEIVED, labels) == before
 
 
 # ---------------------------------------------------------------------------

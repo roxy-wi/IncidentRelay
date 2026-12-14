@@ -7,6 +7,7 @@ import pytest
 from app.notifiers.max.bot import update_max_alert
 from app.notifiers.max.client import bot_key
 from app.notifiers.max.notifier import MaxNotifier
+from app.services.notifications.templates import RenderedMessage
 
 
 def test_max_update_requires_original_chat_and_bot(monkeypatch):
@@ -25,6 +26,6 @@ def test_max_update_requires_original_chat_and_bot(monkeypatch):
 def test_custom_max_template_is_sent_as_literal_text(monkeypatch):
     import app.notifiers.max.notifier as module
 
-    monkeypatch.setattr(module, "channel_content", lambda *args: SimpleNamespace(text="<b>team</b>"))
+    monkeypatch.setattr(module, "channel_content", lambda *args: RenderedMessage("", "<b>team</b>"))
     monkeypatch.setattr(module, "send_max_alert", lambda ch, alert, text, event, *, html: (text, html))
     assert MaxNotifier().send(None, None, "") == ("<b>team</b>", False)

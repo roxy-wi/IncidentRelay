@@ -1,7 +1,8 @@
 import logging
 from datetime import datetime
 
-from app.modules.db import alerts_repo
+from app.modules.db import alerts_repo, incident_core_repo
+from app.modules.db.transactions import write_transaction
 from app.modules.db.models import AlertGroup
 from app.services import escalation_policies as escalation_policy_service
 from app.services.notifications.delivery import has_matching_notification_channel, notify_alert
@@ -81,35 +82,18 @@ def apply_initial_escalation_policy_assignment(
     *,
     now: datetime | None = None,
 ):
-    """Return initial policy rule, rotation, assignee and next escalation time."""
-    policy_rule = None
-    rotation = fallback_rotation
-    assignee = get_current_oncall_user(rotation) if rotation else None
-    next_escalation_at = None
+    """Resolve the first step, including the duty snapshot for personal notifications."""
+    rule = escalation_policy_service.get_first_enabled_rule(policy)
+    if not rule:
+        user = get_current_oncall_user(fallback_rotation) if fallback_rotation else None
+        return None, fallback_rotation, user, None, None
 
-    if not policy:
-        return policy_rule, rotation, assignee, next_escalation_at
-
-    policy_rule = escalation_policy_service.get_first_enabled_rule(policy)
-
-    if not policy_rule:
-        return policy_rule, rotation, assignee, next_escalation_at
-
-    policy_target_user = escalation_policy_service.resolve_rule_user(policy_rule)
-
-    if policy_rule.target_type == "rotation" and policy_rule.target_rotation:
-        rotation = policy_rule.target_rotation
-    else:
-        rotation = None
-
-    assignee = policy_target_user
-
+    now = now or utc_now()
+    assignee, recipients = escalation_policy_service.resolve_step_assignment(rule, now)
+    rotation = rule.target_rotation if rule.target_type == "rotation" else None
     # A zero-second first rule is immediately due, not an exhausted policy.
-    next_escalation_at = escalation_policy_service.get_next_escalation_at(
-        policy_rule, now or utc_now(),
-    )
-
-    return policy_rule, rotation, assignee, next_escalation_at
+    next_at = escalation_policy_service.get_next_escalation_at(rule, now)
+    return rule, rotation, assignee, next_at, recipients
 
 
 def maybe_escalate_alert(group):
@@ -195,6 +179,27 @@ def maybe_escalate_alert_by_policy(group):
     if group.next_escalation_at > now:
         return False
 
+    # A second scheduler can have selected the same due step. Commit its
+    # recipient snapshot and timeline together before contacting providers.
+    with write_transaction():
+        current = incident_core_repo.lock_alert_group(group.id)
+        if (
+            not current or current.status != "firing" or current.merged_into_id
+            or current.escalation_policy_id != group.escalation_policy_id
+            or current.escalation_rule_id != group.escalation_rule_id
+            or current.escalation_level != group.escalation_level
+            or current.next_escalation_at != group.next_escalation_at
+            or is_escalation_lifecycle_paused(current, now=now)
+        ):
+            return False
+        if not _advance_policy_step(group, now):
+            return False
+
+    _deliver_escalation_notification(group)
+    return True
+
+
+def _advance_policy_step(group, now):
     next_rule, repeat_count = escalation_policy_service.get_next_rule_for_alert(group)
 
     if not next_rule:
@@ -210,7 +215,7 @@ def maybe_escalate_alert_by_policy(group):
 
         return False
 
-    next_user = escalation_policy_service.resolve_rule_user(next_rule)
+    next_user, recipients = escalation_policy_service.resolve_step_assignment(next_rule, now)
 
     if next_rule.target_type == "rotation" and next_rule.target_rotation:
         group.rotation = next_rule.target_rotation
@@ -218,6 +223,7 @@ def maybe_escalate_alert_by_policy(group):
         group.rotation = None
 
     group.assignee = next_user
+    group.escalation_recipient_ids = recipients
     group.escalation_rule = next_rule
     group.escalation_level = (group.escalation_level or 0) + 1
     group.escalation_repeat_count = repeat_count
@@ -233,6 +239,7 @@ def maybe_escalate_alert_by_policy(group):
             AlertGroup.rotation,
             AlertGroup.assignee,
             AlertGroup.escalation_rule,
+            AlertGroup.escalation_recipient_ids,
             AlertGroup.escalation_level,
             AlertGroup.escalation_repeat_count,
             AlertGroup.reminder_count,
@@ -242,14 +249,15 @@ def maybe_escalate_alert_by_policy(group):
         ]
     )
 
-    target = next_user.username if next_user else "no assignee"
+    if recipients is not None:
+        escalation_policy_service.record_role_resolution(group)
+        target = f"on-call role ({len(recipients)} recipients)"
+    else:
+        target = next_user.username if next_user else "no assignee"
 
     alerts_repo.create_alert_event(
         group_id=group.id,
         event_type="escalated",
         message=f"Escalated by policy rule #{next_rule.position} to {target}",
     )
-
-    _deliver_escalation_notification(group)
-
     return True

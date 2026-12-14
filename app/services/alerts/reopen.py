@@ -11,6 +11,7 @@ from datetime import timedelta
 import hashlib
 
 from app.db import database_proxy as db
+from app.services.escalation_policies import record_role_resolution
 from app.modules.common import utc_now
 from app.modules.db import (
     alerts_repo,
@@ -105,7 +106,7 @@ def find_resolved_reopen_candidate(
 
 def restart_resolved_group(
     group, *, now, policy, policy_rule, rotation, assignee,
-    next_escalation_at,
+    next_escalation_at, recipients=None,
 ):
     """Reset ONLY technical lifecycle state before inserting a NEW child.
 
@@ -135,6 +136,7 @@ def restart_resolved_group(
     group.escalation_rule = policy_rule
     group.rotation = rotation
     group.assignee = assignee
+    group.escalation_recipient_ids = recipients
     group.next_escalation_at = next_escalation_at
     group.last_escalated_at = None
     group.escalation_level = 0
@@ -146,6 +148,7 @@ def restart_resolved_group(
     group.notification_reason = None
     group.updated_at = now
     group.save()
+    record_role_resolution(group)
     episodes.open_episode(group, started_at=now)
 
     if recovery_pending:

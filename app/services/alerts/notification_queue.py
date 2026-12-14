@@ -9,6 +9,10 @@ from flask import current_app, has_app_context
 from app.settings import Config
 from app.db import database_proxy as db
 from app.modules.db.models import AlertGroup, RecoveryNotificationDelivery, UserNotificationDelivery
+from app.services.alerts.assignment import (
+    get_alert_for_assignee_notification,
+    notification_recipient_ids,
+)
 from app.services.alerts.reopen import lock_grouping_identity
 from app.modules.db import alerts_repo, notifications_repo
 from app.modules.db.transactions import write_transaction
@@ -121,8 +125,8 @@ def _snapshot_recovery_targets(group, *, now):
 
     # Preserve the existing behavior: don't send a resolved user notification
     # if no firing notification was ever issued for this lifecycle cycle.
-    if group.last_notification_at and group.assignee_id:
-        targets.append(("user_rules", group.assignee_id))
+    if group.last_notification_at:
+        targets.extend(("user_rules", user_id) for user_id in notification_recipient_ids(group))
 
     for kind, recipient_id in sorted(set(targets)):
         RecoveryNotificationDelivery.create(
@@ -157,9 +161,12 @@ def _deliver_recovery_target(group, delivery):
         # The user notification subsystem has its own durable delivery rows.
         # Enqueue exactly once per recovery cycle, independently of retries to
         # shared channels and stakeholders.
-        from app.services.notifications import rules
-        if not group.assignee_id or group.assignee_id != delivery.target_id:
+        if delivery.target_id not in notification_recipient_ids(group):
             return "skipped", 0
+        if group.escalation_recipient_ids is not None:
+            group = get_alert_for_assignee_notification(group.id, group.team_id, delivery.target_id)
+            if group is None:
+                return "skipped", 0
         return "sent", rules.enqueue_user_notifications(group, event_type="resolved")
 
     return "skipped", 0

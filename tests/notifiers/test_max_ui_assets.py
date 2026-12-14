@@ -1,5 +1,6 @@
 """MAX channel UI and upgrade/cache regressions."""
 
+import hashlib
 import json
 import os
 import re
@@ -21,7 +22,7 @@ MAX_UI_SCRIPTS = ("channels.js", "profile.js", "admin_users.js")
 def test_max_channel_labels_exist_in_every_locale():
     required = {
         "channels.type.max", "channels.max.bot_token", "channels.max.chat_id",
-        "channels.max.mode", "channels.max.webhook_secret", "channels.max.actions",
+        "channels.max.mode", "channels.max.webhook_secret",
         "channels.max.comments", "channels.max.comments_help",
     }
     for locale in SUPPORTED_LOCALES:
@@ -38,6 +39,7 @@ def test_max_page_serves_versioned_scripts_and_settings(client, admin_headers):
     assert 'id="cfg-max-bot-token"' in html
     assert 'id="cfg-max-chat-id"' in html
     assert 'id="cfg-max-comments"' in html
+    assert 'id="cfg-max-actions"' not in html
     scripts = {
         urlsplit(src).path: urlsplit(src).query
         for src in re.findall(r'<script[^>]+src="([^"]+)"', html)
@@ -45,6 +47,8 @@ def test_max_page_serves_versioned_scripts_and_settings(client, admin_headers):
     for name in MAX_UI_SCRIPTS:
         query = scripts[f"/static/js/pages/{name}"]
         assert parse_qs(query).get("v"), f"{name} can reuse a pre-MAX cached script"
+    source = (ROOT / "app/static/js/pages/channels.js").read_bytes().replace(b"\r\n", b"\n")
+    assert parse_qs(scripts["/static/js/pages/channels.js"])["v"] == [hashlib.sha256(source).hexdigest()[:12]]
 
 
 @pytest.mark.skipif(
@@ -111,9 +115,17 @@ def test_max_settings_survive_pre_upgrade_service_worker_cache(app, admin_header
                 assert payload["bot_token"] == "test-token"
                 assert payload["chat_id"] == "-42"
                 assert payload["connection_mode"] == "polling"
+                assert "actions_enabled" not in payload
                 assert payload["comments_enabled"] is False
+                page.evaluate("""() => {
+                    const config = {...buildChannelConfig(), actions_enabled: false};
+                    $("#channel-config-json").val(JSON.stringify(stripVisibleChannelConfig("max", config)));
+                    fillChannelFields("max", config);
+                }""")
                 page.check("#cfg-max-comments")
-                assert page.evaluate("buildChannelConfig()")["comments_enabled"] is True
+                edited = page.evaluate("buildChannelConfig()")
+                assert edited["comments_enabled"] is True
+                assert edited["actions_enabled"] is False
                 rendered = page.evaluate("""() => {
                     const item = renderAlertComment({
                         id: 123, body: "<script>alert(1)</script>",

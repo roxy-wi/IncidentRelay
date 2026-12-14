@@ -57,8 +57,12 @@ The rendered URL must be an `http(s)` address without spaces or `<>"'|\`. If it 
 or invalid, only the label is shown, so `default('')` hides a missing runbook link. Links are not
 allowed in the subject. Slack shows `<url|label>`, Telegram and the HTML part of an email show
 `<a href>`, Mattermost, Teams and Discord show Markdown `[label](url)`. Lark, MAX, the plain part
-of an email and the preview show `label: url`. Bare URLs written in the template text are linked; a substituted value is linked only when it is exactly one URL, and any other substituted text stays literal and escaped. Chat-formatted output (Slack section, Telegram, Discord, Teams and Mattermost Markdown) never splits a link when it is truncated; plain-text projections keep the existing truncation.
-Webhook JSON templates are not affected.
+of an email and the preview show `label: url`. Bare URLs in the template are linked. A substituted
+value becomes a link only when it is exactly one URL. Other substituted text is escaped.
+
+When a message reaches the channel limit, IncidentRelay keeps links whole. This also applies
+to MAX and Slack’s plain-text fallback. If a URL does not fit, IncidentRelay skips it and keeps
+the label and any following text that fits. Webhook JSON templates are unchanged.
 
 **Webhook JSON** renders an object or array as the entire request body. An expression occupying
 a whole string retains its JSON type. For example, `{"group_id":"{{ group.id }}","labels":"{{ group.common_labels }}"}`

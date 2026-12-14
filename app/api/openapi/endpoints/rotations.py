@@ -6,6 +6,7 @@ ON_CALL_ROLE_SCHEMA = {
     "type": "object",
     "required": ["team_id", "slug", "name"],
     "properties": {
+        "id": {"type": "integer", "readOnly": True},
         "team_id": {"type": "integer", "minimum": 1},
         "slug": ROLE_SLUG_SCHEMA,
         "name": {"type": "string", "minLength": 1, "maxLength": 120},

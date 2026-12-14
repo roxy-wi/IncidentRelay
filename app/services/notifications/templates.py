@@ -84,6 +84,11 @@ class RenderedMessage:
         return subject + self.body_segments
 
 
+def plain_message(message, limit=None, *, literal=str):
+    """Fit plain text and complete URLs within the limit after provider escaping."""
+    return _format_segments(message, literal, literal, lambda link: literal(link.plain), limit)
+
+
 def html_message(message, limit=None):
     """Return provider-safe HTML with clickable HTTP(S) URLs and labeled links.
 
@@ -318,6 +323,9 @@ def _valid_url(url):
         except ValueError:  # includes a zone id such as fe80::1%eth0
             return False
         return "%" not in host
+    # A fully qualified name may end in one dot, but its labels must be nonempty.
+    if host.startswith(".") or ".." in host:
+        return False
     return bool(re.fullmatch(r"[\w.-]+", host)) and any(char.isalnum() for char in host)
 
 

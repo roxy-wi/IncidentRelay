@@ -9,7 +9,7 @@
     "prometheus"
   ],
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "editable": true,
   "timezone": "browser",
   "refresh": "30s",
@@ -64,6 +64,31 @@
         "definition": "label_values(up{job=\"$job\"}, instance)",
         "query": {
           "query": "label_values(up{job=\"$job\"}, instance)",
+          "refId": "StandardVariableQuery"
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "selected": false,
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "options": []
+      },
+      {
+        "name": "intake_team",
+        "label": "Intake team",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "definition": "label_values(incidentrelay_alerts_received_total{job=\"$job\",instance=~\"$instance\",team!=\"\"}, team)",
+        "query": {
+          "query": "label_values(incidentrelay_alerts_received_total{job=\"$job\",instance=~\"$instance\",team!=\"\"}, team)",
           "refId": "StandardVariableQuery"
         },
         "multi": true,
@@ -720,12 +745,120 @@
       ]
     },
     {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Incoming alerts by route",
+      "description": "Alerts per minute by intake route. For API tokens the matched route is used. Unknown means no route was identified.",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: /min",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "60 * sum by (team, route_id, route_name, source) (rate(incidentrelay_alerts_received_total{job=\"$job\",instance=~\"$instance\",team=~\"$intake_team\"}[$__rate_interval]))",
+          "legendFormat": "{{team}} / {{route_name}} (#{{route_id}}) · {{source}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Incoming alerts by team",
+      "description": "Alerts per minute across all routes owned by each selected team. Unknown means no route was identified.",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: /min",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "60 * sum by (team) (rate(incidentrelay_alerts_received_total{job=\"$job\",instance=~\"$instance\",team=~\"$intake_team\"}[$__rate_interval]))",
+          "legendFormat": "{{team}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
       "id": 13,
       "type": "row",
       "title": "Workers & notifications",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 28,
         "w": 24,
         "h": 1
       },
@@ -739,7 +872,7 @@
       "description": "Seconds since each role last reported a successful loop. Roles without a recorded heartbeat have no line.",
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 29,
         "w": 8,
         "h": 7
       },
@@ -786,7 +919,7 @@
       "description": "Due work is ready to send. Processing work has already been claimed.",
       "gridPos": {
         "x": 8,
-        "y": 21,
+        "y": 29,
         "w": 8,
         "h": 7
       },
@@ -833,7 +966,7 @@
       "description": "Age since the oldest due item was scheduled or the oldest processing item was last updated. An empty queue reports zero.",
       "gridPos": {
         "x": 16,
-        "y": 21,
+        "y": 29,
         "w": 8,
         "h": 7
       },
@@ -880,7 +1013,7 @@
       "description": "Current status of delivery records updated in the preceding 24 hours, grouped by method. This is a rolling database count.",
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 36,
         "w": 12,
         "h": 7
       },
@@ -927,7 +1060,7 @@
       "description": "Records updated in the preceding 24 hours with a last error, by provider. No series is emitted for providers with no matching rows.",
       "gridPos": {
         "x": 12,
-        "y": 28,
+        "y": 36,
         "w": 12,
         "h": 7
       },
@@ -973,7 +1106,7 @@
       "title": "Event Orchestration",
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 43,
         "w": 24,
         "h": 1
       },
@@ -987,7 +1120,7 @@
       "description": "Database counts for pending, activating and failed events.",
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 44,
         "w": 12,
         "h": 7
       },
@@ -1034,7 +1167,7 @@
       "description": "Delay since the oldest pending event was due for activation or retry. Zero means nothing is overdue.",
       "gridPos": {
         "x": 12,
-        "y": 36,
+        "y": 44,
         "w": 12,
         "h": 7
       },
@@ -1080,7 +1213,7 @@
       "title": "Change Intelligence",
       "gridPos": {
         "x": 0,
-        "y": 43,
+        "y": 51,
         "w": 24,
         "h": 1
       },
@@ -1094,7 +1227,7 @@
       "description": "Outstanding and dead jobs, split by job type and state. Completed jobs are excluded.",
       "gridPos": {
         "x": 0,
-        "y": 44,
+        "y": 52,
         "w": 12,
         "h": 7
       },
@@ -1141,7 +1274,7 @@
       "description": "Age since the oldest pending or running job of each type became due. Future jobs report zero; empty categories have no series.",
       "gridPos": {
         "x": 12,
-        "y": 44,
+        "y": 52,
         "w": 12,
         "h": 7
       },
@@ -1188,7 +1321,7 @@
       "description": "Claims and processing outcomes per minute. These process counters are only visible if the worker shares the scraped metrics directory.",
       "gridPos": {
         "x": 0,
-        "y": 51,
+        "y": 59,
         "w": 8,
         "h": 7
       },
@@ -1235,7 +1368,7 @@
       "description": "Jobs that exhausted processing, grouped by their last error category.",
       "gridPos": {
         "x": 8,
-        "y": 51,
+        "y": 59,
         "w": 8,
         "h": 7
       },
@@ -1282,7 +1415,7 @@
       "description": "Service references on Changes, grouped by resolution state.",
       "gridPos": {
         "x": 16,
-        "y": 51,
+        "y": 59,
         "w": 8,
         "h": 7
       },

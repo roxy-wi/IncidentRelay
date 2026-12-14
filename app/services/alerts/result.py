@@ -12,6 +12,8 @@ class AlertProcessingResult:
     reason: str | None = None
 
     trace: object | None = None
+    # A matched route can exist even if processing stops before group creation.
+    matched_route: object | None = None
 
     @property
     def trace_id(self):

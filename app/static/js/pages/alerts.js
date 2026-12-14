@@ -1349,7 +1349,7 @@ function renderEscalationCell(alert) {
                 $("<div>")
                     .addClass("alerts-subtitle")
                     .text(
-                        i18n.t("alert_details.escalation.rule", {position: alert.escalation_rule_position, target: alert.escalation_rule_target_type || "-"})
+                        i18n.t("alert_details.escalation.rule", {position: alert.escalation_rule_position, target: alertEscalationTargetLabel(alert)})
                     )
             );
         }
@@ -1389,12 +1389,21 @@ function alertEscalationModeLabel(alert) {
     return i18n.t("alert_details.escalation.simple_rotation");
 }
 
+function alertEscalationTargetLabel(alert) {
+    if (!alert.escalation_rule_role) {
+        return alert.escalation_rule_target_type || "-";
+    }
+    const role = rotationRoleLabel(alert.escalation_rule_role);
+    const count = Array.isArray(alert.escalation_recipient_ids) ? " (" + alert.escalation_recipient_ids.length + ")" : "";
+    return i18n.t("escalations.rules.on_call_role") + " · " + role + count;
+}
+
 function alertPolicyRuleLabel(alert) {
     if (!alert.escalation_rule_position) {
         return "-";
     }
 
-    const targetType = alert.escalation_rule_target_type || "-";
+    const targetType = alertEscalationTargetLabel(alert);
 
     return "#" + alert.escalation_rule_position + " / " + targetType;
 }

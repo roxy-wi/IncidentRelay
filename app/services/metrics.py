@@ -55,8 +55,8 @@ HTTP_REQUEST_DURATION_SECONDS = Histogram(
 
 ALERTS_RECEIVED = Counter(
     "incidentrelay_alerts_received",
-    "Alerts received through the integration API.",
-    labelnames=("source",),
+    "Alerts received through the integration API by source, route and team.",
+    labelnames=("source", "route_id", "route_name", "team"),
     registry=REGISTRY,
 )
 
@@ -628,13 +628,18 @@ def render_exposition():
         return generate_latest(registry)
 
 
-def record_alert_received(source):
-    """Count one alert accepted by the integration intake."""
+def record_alert_received(source, *, route=None):
+    """Count one normalized alert using only server-side routing labels."""
 
     if not Config.METRICS_ENABLED:
         return
 
-    ALERTS_RECEIVED.labels(source=str(source or "unknown")).inc()
+    ALERTS_RECEIVED.labels(
+        source=source or "unknown",
+        route_id=str(route.id) if route else "unknown",
+        route_name=route.name if route else "unknown",
+        team=route.team.slug if route else "unknown",
+    ).inc()
 
 
 def record_alert_group_action(action):

@@ -478,7 +478,7 @@ Exported metrics:
 | `incidentrelay_database_up` | gauge | 1 when the database answered `SELECT 1` at scrape time, otherwise 0 |
 | `incidentrelay_migrations_pending` | gauge | Number of migration files not applied yet, absent while the migration state is unknown |
 | `incidentrelay_build_info` | gauge | Running version, label `version`, value is always 1 |
-| `incidentrelay_alerts_received_total` | counter | Alerts received through the integration API, label `source` |
+| `incidentrelay_alerts_received_total` | counter | Alerts received through the integration API, labels `source`, `route_id`, `route_name`, `team` |
 | `incidentrelay_alert_group_actions_total` | counter | Alert group transitions, label `action`: `created`, `acknowledged`, `resolved`, `reopened` |
 | `incidentrelay_user_notification_deliveries_recent` | gauge | User notification deliveries updated in the last 24 hours, labels `method` and `status` |
 | `incidentrelay_alert_notification_errors_recent` | gauge | Alert notification deliveries that ended in an error, updated in the last 24 hours, label `provider` |
@@ -488,6 +488,10 @@ Exported metrics:
 | `incidentrelay_user_notification_queue_oldest_age_seconds` | gauge | Age of the oldest user-notification work item, label `state`: `due`, `processing` |
 | `incidentrelay_orchestration_pending_events` | gauge | Paused orchestration events, label `status`: `pending`, `activating`, `failed` |
 | `incidentrelay_orchestration_oldest_due_age_seconds` | gauge | Age of the oldest paused orchestration event already due for activation/retry |
+
+`incidentrelay_alerts_received_total` counts each normalized alert in a batch once, including updates and alerts that stop during processing. For a route-specific endpoint or token, the labels identify the intake route. With a personal API token, each alert uses its own matched route. `team` is the route owner's slug. If no route is known, all three routing labels are `unknown`.
+
+Changing the route name or team slug starts a new time series. Group by `route_id` for continuity across renames, or use `sum by (source) (rate(incidentrelay_alerts_received_total[5m]))` for totals per second by source.
 
 `incidentrelay_database_up` and `incidentrelay_migrations_pending` are evaluated at scrape time and repeat the `/readyz` checks. `/metrics` keeps answering while the database is down, so both values stay visible during an outage. While the migration state cannot be read (database down or migration check failed), the `incidentrelay_migrations_pending` sample is absent rather than reading `0` — it is only reported when it is actually known. Alert on `incidentrelay_database_up = 0` instead of the pending count alone.
 
@@ -512,6 +516,8 @@ The user-notification queue gauges describe current backlog, not history. `state
 ### Grafana dashboard
 
 After Prometheus has successfully scraped the IR web service, import the [tools/grafana/incidentrelay-overview.json](https://github.com/roxy-wi/IncidentRelay/blob/v2.7.0/tools/grafana/incidentrelay-overview.json) via **Dashboards → New → Import** in Grafana. Choose **Prometheus**, **IR scrape job** and **Web target** at the top of the dashboard. Changing the **Prometheus** data source refreshes the job and target choices and applies to every panel; no re-import is needed. Set the data source's scrape interval to the actual Prometheus interval so the rate panels use the right window.
+
+The **Intake team** filter applies to **Incoming alerts by route** and **Incoming alerts by team**. Both panels show alerts per minute. **Incoming alerts by source** still shows all teams, including historical data without routing labels. Re-import the updated dashboard to add these panels to an existing installation.
 
 Use one job per IR deployment sharing a database. Scrape each web replica as a separate target: the dashboard adds request and event rates, but counts a shared database queue only once. Notification outcomes are rolling **24-hour** counts regardless of the dashboard time range. Missing data is not zero: for example, a database outage can hide the migration count, and an optional worker has no heartbeat line until it first reports. In Docker and Kubernetes, web scrapes may not include counters from separate scheduler or worker containers; their database-backed queue gauges are still available.
 

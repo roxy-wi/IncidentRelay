@@ -706,7 +706,18 @@ class AlertExplainTrace:
         *,
         rotation=None,
         next_escalation_at=None,
+        recipients=None,
     ):
+        if recipients is not None and not assignee:
+            self.step(
+                "assignment",
+                "role_recipients_selected" if recipients else "assignee_missing",
+                "success" if recipients else "warning",
+                "On-call recipients selected" if recipients else "No eligible on-call users",
+                recipient_ids=recipients,
+                next_escalation_at=_iso(next_escalation_at),
+            )
+            return
         self.step(
             "assignment",
             "assignee_selected" if assignee else "assignee_missing",

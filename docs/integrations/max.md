@@ -49,10 +49,13 @@ Example channel configuration:
 {
   "bot_token": "YOUR_BOT_TOKEN",
   "chat_id": "-123456789",
-  "connection_mode": "polling",
-  "actions_enabled": true
+  "connection_mode": "polling"
 }
 ```
+
+Alert action buttons are enabled by default. To disable them, set
+`"actions_enabled": false` in the channel's advanced JSON configuration or in
+the `config` field via the API. Comment synchronization is independent.
 
 Messages use a Telegram-style HTML card: bold title and state, metadata, a quoted
 message, and clickable links. The 4000-character limit includes markup; text is

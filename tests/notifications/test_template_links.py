@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.notifiers.max.notifier import MaxNotifier
 from app.notifiers.plugins import DiscordNotifier
 from app.notifiers.slack.notifier import SlackNotifier
 from app.notifiers.telegram.templates import format_channel_message
@@ -212,6 +213,34 @@ def test_slack_section_and_fallback(monkeypatch):
     assert payload["text"] == f"Title\n\nGo Runbook: {RUNBOOK}".replace("&", "&amp;")
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("x" * 3975 + " [Runbook]({{ annotations.runbook_url }}) end", "x" * 3975 + " Runbook end"),
+        ("https://example.org/" + "a" * 4000 + " next step", " next step"),
+        ("https://example.org/" + "a" * 4000, "…"),
+    ],
+    ids=["labeled-link", "long-url-before-text", "long-url-only"],
+)
+def test_max_and_slack_fallback_keep_whole_links(monkeypatch, body, expected):
+    message = render(body)
+    monkeypatch.setattr("app.notifiers.max.notifier.channel_content", lambda *args: message)
+    monkeypatch.setattr("app.notifiers.slack.notifier.channel_content", lambda *args: message)
+    assert MaxNotifier()._text(None, None, "notification") == (expected, False)
+    payload = SlackNotifier()._build_message_payload(None, None, "t", "notification", include_actions=False)
+    assert payload["text"] == expected
+
+
+def test_plain_text_limit_counts_escaped_slack_text_but_keeps_max_literal(monkeypatch):
+    prefix = "x" * (4000 - len("Runbook: " + RUNBOOK))
+    message = render(prefix + "[Runbook]({{ annotations.runbook_url }})")
+    monkeypatch.setattr("app.notifiers.max.notifier.channel_content", lambda *args: message)
+    monkeypatch.setattr("app.notifiers.slack.notifier.channel_content", lambda *args: message)
+    assert MaxNotifier()._text(None, None, "notification") == (prefix + "Runbook: " + RUNBOOK, False)
+    payload = SlackNotifier()._build_message_payload(None, None, "t", "notification", include_actions=False)
+    assert payload["text"] == prefix + "Runbook"
+
+
 def test_telegram_message_has_html_link(monkeypatch):
     message = render("Go [Runbook]({{ annotations.runbook_url }})")
     monkeypatch.setattr("app.notifiers.telegram.templates.channel_content", lambda *args: message)
@@ -321,6 +350,9 @@ def test_empty_label_link_that_fits_is_formatted_as_an_autolink():
         "https://a)@x",
         "https://a)@everyone",
         "https://..",
+        "https://.example.org/docs",
+        "https://wiki..example.org/docs",
+        "https://example.org../docs",
         "https://[::1/x",
         "https://example.org:/x",
         "https://example.org/\x01x",
@@ -336,6 +368,7 @@ def test_urls_with_malformed_hosts_are_invalid(url):
     "url",
     [
         "https://a.example/x",
+        "https://example.org./docs",
         "https://[::1]:8080/x",
         "https://u:p@host.example/x",
         "http://127.0.0.1",
@@ -489,6 +522,12 @@ def test_blank_looking_output_falls_back_to_visible_text():
 def test_nul_characters_are_rejected_in_templates(subject, body):
     with pytest.raises(ValueError, match="NUL"):
         validate_definition("message", subject, body)
+
+
+def test_missing_subdomain_in_a_template_leaves_only_the_label():
+    message = render("[Runbook](https://wiki.{{ annotations.env | default('') }}.example.org/docs)")
+    assert message.body == "Runbook"
+    assert html_message(message.segments) == "Runbook"
 
 
 def test_markdown_link_with_an_invalid_url_shows_only_the_label():

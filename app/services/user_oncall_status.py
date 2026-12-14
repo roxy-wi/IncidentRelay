@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from app.modules.db import escalation_policies_repo
 from app.modules.db.models import (
     EscalationPolicy,
     EscalationPolicyRule,
@@ -249,8 +250,7 @@ def _serialize_direct_escalation_rule(rule, level):
     return item
 
 
-def _serialize_rotation_escalation_rule(rule, level, event):
-    rotation = rule.target_rotation
+def _serialize_rotation_escalation_rule(rule, level, event, rotation):
     item = _serialize_escalation_base(rule, level)
 
     item.update({
@@ -308,7 +308,7 @@ def _escalation_sort_key(item):
     )
 
 
-def _collect_user_escalation_status(user, now, lookahead_days):
+def _collect_user_escalation_status(user, now, lookahead_days, duty_events):
     """
     Return current and upcoming second-level+ escalation participation.
 
@@ -334,6 +334,19 @@ def _collect_user_escalation_status(user, now, lookahead_days):
             current.append(_serialize_direct_escalation_rule(rule, level))
             continue
 
+        if target_type == "on_call_role":
+            team_id = rule.policy.team_id
+            shifts = duty_events.get((team_id, rule.target_on_call_role))
+            if not shifts or not escalation_policies_repo.user_belongs_to_team(user.id, team_id):
+                continue
+            for rotation, event in shifts:
+                item = _serialize_rotation_escalation_rule(rule, level, event, rotation)
+                if _parse_event_datetime(event["start"]) <= now:
+                    current.append(item)
+                else:
+                    upcoming.append(item)
+            continue
+
         if target_type != "rotation":
             continue
 
@@ -354,7 +367,7 @@ def _collect_user_escalation_status(user, now, lookahead_days):
             event_start = _parse_event_datetime(event["start"])
             event_end = _parse_event_datetime(event["end"])
 
-            item = _serialize_rotation_escalation_rule(rule, level, event)
+            item = _serialize_rotation_escalation_rule(rule, level, event, rotation)
 
             if event_start <= now < event_end:
                 current.append(item)
@@ -399,6 +412,7 @@ def get_user_oncall_status(
     current = []
     upcoming = []
 
+    duty_events = {}
     for rotation in _list_user_rotations(
             user,
             start_at=start_at,
@@ -412,6 +426,9 @@ def get_user_oncall_status(
 
             event_start = _parse_event_datetime(event["start"])
             event_end = _parse_event_datetime(event["end"])
+
+            if event_end > now:
+                duty_events.setdefault((rotation.team_id, rotation.on_call_role), []).append((rotation, event))
 
             if event_start <= now < event_end:
                 current.append(event)
@@ -429,6 +446,7 @@ def get_user_oncall_status(
         user,
         now,
         lookahead_days,
+        duty_events,
     )
 
     status = "idle"

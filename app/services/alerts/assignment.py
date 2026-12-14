@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from app.db import database_proxy as db
 from app.modules.common import utc_now
-from app.modules.db import alerts_repo, audit_repo
+from app.modules.db import alerts_repo, audit_repo, escalation_policies_repo
 from app.modules.db.models import AlertGroup, Team, TeamUser, User
 from app.services.rbac import user_can_read_team
 
@@ -18,18 +18,34 @@ class AlertGroupAssignmentError(ValueError):
     """Raised when a requested AlertGroup assignee is invalid."""
 
 
-def get_alert_for_assignee_notification(group_id, team_id) -> AlertGroup | None:
-    """Reload the alert and its eligible recipient together for this team's delivery."""
+def notification_recipient_ids(group):
+    """Return the current personal targets, independent of shared team channels."""
+    if group.assignee_id:
+        return (group.assignee_id,)
+    return tuple(group.escalation_recipient_ids or ())
+
+
+def get_alert_for_assignee_notification(group_id, team_id, recipient_id=None) -> AlertGroup | None:
+    """Reload and authorize a private delivery without changing the stored assignee."""
     if team_id is None:
         return None
-    group = (
-        AlertGroup.select(AlertGroup, User)
-        .join(User, on=(AlertGroup.assignee == User.id))
-        .where(AlertGroup.id == group_id, AlertGroup.team == team_id, User.active, ~User.deleted)
-        .get_or_none()
-    )
-    if group is None or not user_can_read_team(group.assignee, team_id):
+    group = AlertGroup.get_or_none(AlertGroup.id == group_id, AlertGroup.team == team_id)
+    if group is None:
         return None
+    if recipient_id is None:
+        recipient_id = group.assignee_id
+    if recipient_id not in notification_recipient_ids(group):
+        return None
+    user = User.get_or_none(User.id == recipient_id, User.active, ~User.deleted)
+    if not user or not user_can_read_team(user, team_id):
+        return None
+    if (
+        group.escalation_recipient_ids is not None
+        and not escalation_policies_repo.user_belongs_to_team(user.id, team_id)
+    ):
+        return None
+    # Personal adapters read the destination from this private, unsaved instance.
+    group.assignee = user
     return group
 
 
@@ -99,8 +115,8 @@ def set_alert_group_assignee(
 ) -> AlertGroup:
     """Change only the technical assignee of one AlertGroup.
 
-    This operation deliberately leaves acknowledgement and all escalation
-    fields untouched. Incident operational assignment is a separate domain.
+    Replace role recipients but preserve acknowledgement and escalation timing.
+    Incident operational assignment is a separate domain.
     """
 
     group = _resolve_group(group_or_id)
@@ -108,7 +124,7 @@ def set_alert_group_assignee(
     old_assignee_id = group.assignee_id
     new_assignee_id = getattr(assignee, "id", None)
 
-    if old_assignee_id == new_assignee_id:
+    if old_assignee_id == new_assignee_id and group.escalation_recipient_ids is None:
         return group
 
     team = Team.get_or_none(Team.id == group.team_id) if group.team_id else None
@@ -118,6 +134,7 @@ def set_alert_group_assignee(
         updated = (
             AlertGroup.update(
                 assignee=new_assignee_id,
+                escalation_recipient_ids=None,
                 updated_at=now,
             )
             .where(AlertGroup.id == group.id)
