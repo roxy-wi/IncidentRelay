@@ -648,7 +648,7 @@ def generic_webhook():
     return _process_generic_webhook()
 
 
-@integrations_bp.post("/webhook/<route_token>")
+@integrations_bp.post("/webhook/<route_token>", strict_slashes=False)
 def generic_webhook_by_token(route_token):
     """Receive webhook alerts from senders that can only configure a URL."""
     if not authenticate_route_token(route_token):

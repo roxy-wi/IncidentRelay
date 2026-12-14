@@ -89,7 +89,7 @@ def test_webhook_uses_first_attachment_title_as_fallback(client, db, monkeypatch
     url = f"/api/integrations/webhook/{raw_token}"
     payload = {"attachments": [None, {"title": " "}, {"title": "Error"}, {"title": "Other"}]}
     assert client.post(url, json=payload).get_json() == {"title": "Error"}
-    assert client.post(url, json={**payload, "title": "Primary"}).get_json() == {"title": "Primary"}
+    assert client.post(f"{url}/", json={**payload, "title": "Primary"}).get_json() == {"title": "Primary"}
 
 
 def test_generic_webhook_keeps_custom_slack_fields_out_of_dedup_key(client, db, monkeypatch):
