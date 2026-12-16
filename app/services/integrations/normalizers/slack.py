@@ -28,24 +28,31 @@ def _block_text(value):
     return ""
 
 
-def _rich_text_lines(block):
+def _rich_text_sections(block):
     child_types = RICH_TEXT_CHILD_TYPES.get(block.get("type"))
     if child_types:
         for element in _objects(block.get("elements")):
             if element.get("type") in child_types:
-                yield from _rich_text_lines(element)
-        return
+                yield from _rich_text_sections(element)
+    else:
+        yield block
 
-    fragments = []
-    for element in _objects(block.get("elements")):
-        text = element.get("text")
-        if element.get("type") == "link" and not text:
-            text = element.get("url")
-        if isinstance(text, str):
-            fragments.append(text)
-    line = "".join(fragments)
-    if line.strip():
-        yield line
+
+def _rich_text_lines(block):
+    for section in _rich_text_sections(block):
+        fragments = []
+        for element in _objects(section.get("elements")):
+            text = element.get("text")
+            if element.get("type") == "link":
+                url = _text(element.get("url"))
+                if url:
+                    label = _text(text)
+                    text = f"{label} ({url})" if label and label != url else url
+            if isinstance(text, str):
+                fragments.append(text)
+        line = "".join(fragments)
+        if line.strip():
+            yield line
 
 
 def _text_urls(text):
@@ -63,9 +70,16 @@ def _link_candidates(payload):
             yield from _text_urls(title_link)
             yield title_link
 
+    rich_links = []
     texts = [section.get("activitySubtitle") for section in _objects(payload.get("sections"))]
     for container in [*attachments, payload]:
         for block in _objects(container.get("blocks")):
+            if block.get("type") in ("rich_text", "rich_text_section"):
+                for section in _rich_text_sections(block):
+                    rich_links.extend(
+                        element.get("url") for element in _objects(section.get("elements"))
+                        if element.get("type") == "link"
+                    )
             for element in _objects(block.get("elements")):
                 if element.get("type") == "button":
                     yield element.get("url")
@@ -74,6 +88,7 @@ def _link_candidates(payload):
 
     for text in texts:
         yield from _text_urls(text)
+    yield from rich_links
 
 
 def slack_source_event_url(payload):
