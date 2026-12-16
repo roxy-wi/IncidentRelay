@@ -1,4 +1,6 @@
 {
+  "incidents.assignment.duty": "Bereitschaft nach Rolle suchen",
+  "incidents.assignment.as_of": "Bereitschaft um {time}",
   "incidents.split.action": "Vorfall aufteilen",
   "incidents.split.title": "Titel des neuen Vorfalls",
   "incidents.split.hint": "Wählen Sie Alarmgruppen und betroffene Dienste aus. Status, Verlauf und Eskalation der Alarme bleiben unverändert.",
@@ -143,7 +145,7 @@
   "incidents.workspace.participants": "Teilnehmer",
   "incidents.workspace.user": "Benutzer",
   "incidents.workspace.user_number": "Benutzer #{id}",
-  "incidents.workspace.role_label": "Rolle",
+  "incidents.workspace.role_label": "Rolle im Incident",
   "incidents.workspace.role.responder": "Einsatzkraft",
   "incidents.workspace.role.commander": "Einsatzleiter",
   "incidents.workspace.role.communications": "Kommunikation",

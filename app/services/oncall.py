@@ -1,5 +1,7 @@
-from app.modules.db import rotations_repo
+from app.modules.db import rotations_repo, users_repo
 from app.modules.common import as_utc_aware, as_utc_naive, utc_now
+from app.modules.db.models import User
+from app.services.calendar_service import build_rotation_calendar
 from app.services.rotation_schedule import (
     layer_slot_index,
     layer_timezone,
@@ -150,18 +152,58 @@ def get_current_oncall_user(rotation, now=None):
     return get_scheduled_oncall_user(rotation, now)
 
 
+def current_coverage(rotations, at):
+    """Keep schedule context for each duty, including simultaneous assignments."""
+    coverage = {}
+    for rotation in rotations:
+        user = get_current_oncall_user(rotation, at)
+        if user and user.active and not user.deleted:
+            people = coverage.setdefault(rotation.on_call_role, {})
+            people.setdefault(user.id, []).append(rotation)
+    return coverage
+
+
 def current_users_by_role(team_id, roles, at=None):
     """Resolve each requested duty at one instant across the team's active rotations."""
-    at = as_utc_naive(at or utc_now())
-    users = {role: set() for role in roles}
-    if not team_id or not users:
-        return users
-    for rotation in rotations_repo.list_rotations(team_id=team_id, enabled_only=True):
-        if rotation.on_call_role in users:
-            user = get_current_oncall_user(rotation, at)
-            if user and user.active and not user.deleted:
-                users[rotation.on_call_role].add(user.id)
-    return users
+    slugs = set(roles)
+    if not team_id or not slugs:
+        return {slug: set() for slug in slugs}
+    rotations = rotations_repo.list_rotations(team_id=team_id, enabled_only=True)
+    coverage = current_coverage(
+        (rotation for rotation in rotations if rotation.on_call_role in slugs),
+        as_utc_naive(at or utc_now()),
+    )
+    return {slug: set(coverage.get(slug, {})) for slug in slugs}
+
+
+def next_coverage(rotations, group_id, at, until):
+    """Find all eligible people starting at the earliest boundary strictly after at."""
+    candidates = []
+    for rotation in rotations:
+        for event in build_rotation_calendar(rotation, at, until, eligible_only=True):
+            start = as_utc_naive(event["start"])
+            if start > at and not event.get("unavailable"):
+                candidates.append((start, event["user_id"], rotation))
+    if not candidates:
+        return None, {}
+    ids = {user_id for _, user_id, _ in candidates}
+    eligible = users_repo.build_users_by_group_ids_query([group_id]).where(User.id.in_(ids))
+    active = {user.id for user in eligible}
+    first = min((start for start, uid, _ in candidates if uid in active), default=None)
+    people = {}
+    for start, user_id, rotation in candidates:
+        if start == first and user_id in active:
+            people.setdefault(user_id, []).append(rotation)
+    return first, people
+
+
+def coverage_person(user, rotations):
+    """Serialize a person once with every matching schedule."""
+    return {
+        "id": user.id, "username": user.username, "display_name": user.display_name,
+        "rotations": [{"id": item.id, "name": item.name, "timezone": item.timezone}
+                      for item in rotations],
+    }
 
 
 def get_next_rotation_user(rotation, current_user=None, now=None):

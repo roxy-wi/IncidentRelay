@@ -199,6 +199,16 @@ persistence:
 # Disable only if your deployment pipeline applies migrations separately.
 migrationJob:
   enabled: true
+  # These pod settings are independent of web and the wait init containers.
+  resources: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  # With a shared PVC the Job also has to run on the web pod's node.
+  affinity: {}
+  # Inherit web.extraEnv, replace matching names and append Job-only entries.
+  extraEnv: []
 
 web:
   replicaCount: 1

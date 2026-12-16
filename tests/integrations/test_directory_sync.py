@@ -30,6 +30,7 @@ from app.services.sync.directory.client import ApiClient
 from app.services.sync.directory.config import SyncApiError, SyncBusy, SyncConfig, SyncError, org_service_preset
 from app.services.sync.directory.fetch import fetch_snapshot, iso, window
 from app.services.sync.directory.runtime import imported_candidates
+from app.services.calendar_service import build_team_calendar
 from app.services.oncall import get_current_oncall_user
 from app.services.orchestration import webhooks
 from tests.factories import create_group, create_team, create_user
@@ -205,6 +206,19 @@ def test_duplicate_email_rejected_and_shared_profile_untouched(source, fetched):
     create_user(email="first@example.com")
     with pytest.raises(SyncError, match="Email identity conflict"):
         service.run(source.id)
+
+
+def test_next_duty_includes_imported_replacements(client, admin_headers, source, fetched):
+    service.run(source.id)
+    rotation = Rotation.get_by_id(binding(source, "rotation", "s1").local_id)
+    shift = fetched["teams"][0]["shifts"][0]
+    query = {"team_id": rotation.team_id, "rotation_id": rotation.id, "at": shift["start"]}
+    response = client.get("/api/on-call/next", headers=admin_headers, query_string=query)
+    assert response.status_code == 200
+    assert [user["username"] for user in response.json["users"]] == ["second"]
+    query["at"] = response.json["starts_at"]
+    following = client.get("/api/on-call/next", headers=admin_headers, query_string=query)
+    assert [user["username"] for user in following.json["users"]] == ["first"]
 
 
 def test_replacements_calendar_and_ambiguous_intervals(source, fetched):
@@ -710,6 +724,11 @@ def test_rotation_roles_follow_external_ids_and_preserve_unmapped_roles(source, 
     second = binding(source, "rotation", "s2").local_id
     assert Rotation.get_by_id(first).on_call_role == "secondary"
     assert Rotation.get_by_id(second).on_call_role == "primary"
+    now = utc_now()
+    events = build_team_calendar(Rotation.get_by_id(first).team_id, now - timedelta(hours=2), now + timedelta(hours=2))
+    shifts = [event for event in events if event["rotation_id"] == first]
+    assert [event["username"] for event in shifts] == ["first", "second", "first"]
+    assert {(event["on_call_role"], event["on_call_role_name"]) for event in shifts} == {("secondary", "Secondary")}
     Rotation.update(on_call_role="incident_commander").where(Rotation.id == second).execute()
     team["schedules"][0].update(name="New", rotation_name="New")
     team.pop("cmdb_id")

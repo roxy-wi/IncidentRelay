@@ -302,6 +302,16 @@ async function main() {
         const role = page.locator("#incident-participant-role");
         const checkboxes = participant.getByRole("checkbox");
         await checkboxes.first().waitFor();
+        const duty = page.locator("#incident-participant-duty");
+        const originalDuty = await duty.inputValue();
+        await checkboxes.first().check();
+        await duty.selectOption({label: "Database support"});
+        await waitForText("#incident-participant-user", "Database shift");
+        await waitForText("#incident-participant-duty-status", "On duty as of");
+        assert.equal(await checkboxes.first().inputValue(), String(fixture.readerId));
+        assert.equal(await addParticipant.isDisabled(), true);
+        assert.equal(await role.inputValue(), "responder");
+        await duty.selectOption(originalDuty);
         assert.deepEqual((await checkboxes.evaluateAll(items => items.map(item => Number(item.value)))).sort(),
             [fixture.userId, fixture.readerId].sort());
         assert.equal(await addParticipant.isDisabled(), true);
@@ -322,8 +332,14 @@ async function main() {
         assert.equal(await addParticipant.isDisabled(), true);
         await role.selectOption("communications");
         assert.equal(await participant.locator(".incident-choice-heading").count(), 0);
+        await duty.selectOption({label: "Database support"});
+        await waitForText("#incident-participant-user", "Database shift");
         await participant.locator(`input[value="${fixture.readerId}"]`).check();
-        await addParticipant.click();
+        const [customAssignment] = await Promise.all([
+            page.waitForResponse(response => response.url().endsWith("/participants") && response.request().method() === "POST"),
+            addParticipant.click()
+        ]);
+        assert.equal((await customAssignment.json()).role, "communications");
         const soleChoice = participant.locator("input[type=hidden]");
         await soleChoice.waitFor({state: "attached"});
         assert.equal(await soleChoice.inputValue(), String(fixture.userId));
@@ -336,6 +352,7 @@ async function main() {
         assert.equal((await soleResponse.json()).user_id, fixture.userId);
         await waitForText("#incident-participant-duty-status", "No participants available");
         await role.selectOption("commander");
+        assert.equal(await duty.locator("option:checked").innerText(), "Primary");
         assert.equal(await participant.getByRole("radio").count(), 3);
         assert.equal(await addParticipant.isDisabled(), true);
         await waitForText("#incident-participant-user", "On call now");

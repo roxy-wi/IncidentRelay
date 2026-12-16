@@ -1,4 +1,6 @@
 {
+  "incidents.assignment.duty": "Buscar personal de guardia por rol",
+  "incidents.assignment.as_of": "De guardia a las {time}",
   "incidents.split.action": "Dividir incidente",
   "incidents.split.title": "Título del nuevo incidente",
   "incidents.split.hint": "Seleccione los grupos de alertas y servicios afectados que desea trasladar. Se conservan el estado, el historial y el escalado de las alertas.",
@@ -143,7 +145,7 @@
   "incidents.workspace.participants": "Participantes",
   "incidents.workspace.user": "Usuario",
   "incidents.workspace.user_number": "Usuario #{id}",
-  "incidents.workspace.role_label": "Rol",
+  "incidents.workspace.role_label": "Rol en el incidente",
   "incidents.workspace.role.responder": "Responsable de respuesta",
   "incidents.workspace.role.commander": "Coordinador",
   "incidents.workspace.role.communications": "Comunicaciones",

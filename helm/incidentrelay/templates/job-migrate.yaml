@@ -1,4 +1,31 @@
 {{- if include "incidentrelay.migrationJobEnabled" . }}
+{{- $job := deepCopy (default (dict) .Values.migrationJob) }}
+{{- /* Keep the original order for $(VAR) references. Replace entire entries, including valueFrom. */}}
+{{- $env := dict }}
+{{- $names := list }}
+{{- range concat (default (list) .Values.web.extraEnv) (default (list) $job.extraEnv) }}
+  {{- if not (hasKey $env .name) }}
+    {{- $names = append $names .name }}
+  {{- end }}
+  {{- $_ := set $env .name . }}
+{{- end }}
+{{- $_ := set $job "extraEnv" (list) }}
+{{- range $names }}
+  {{- if and (hasPrefix "INCIDENTRELAY__" .) (hasKey $env (printf "%s__FILE" .)) }}
+    {{- fail (printf "Migration Job has both %s and %s__FILE; check web.extraEnv and migrationJob.extraEnv" . .) }}
+  {{- end }}
+  {{- $_ := set $job "extraEnv" (append $job.extraEnv (get $env .)) }}
+{{- end }}
+
+{{- /* A shared data PVC requires co-location in addition to the Job's own constraints. */}}
+{{- $affinity := default (dict) $job.affinity }}
+{{- if and .Values.persistence.enabled (gt (int .Values.web.replicaCount) 0) }}
+  {{- $shared := include "incidentrelay.dataWorkerAffinity" . | fromYaml }}
+  {{- $pod := default (dict) $affinity.podAffinity }}
+  {{- $required := "requiredDuringSchedulingIgnoredDuringExecution" }}
+  {{- $_ := set $pod $required (concat (default (list) (get $pod $required)) (get $shared.podAffinity $required)) }}
+  {{- $_ := set $affinity "podAffinity" $pod }}
+{{- end }}
 {{- $suffix := printf "-migrate-%d" .Release.Revision }}
 {{- $limit := int (sub 63 (len $suffix)) }}
 {{- $name := include "incidentrelay.fullname" . }}
@@ -20,10 +47,10 @@ spec:
       labels:
         {{- include "incidentrelay.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: migrate
-        {{- with .Values.web.podLabels }}
+        {{- with omit (default (dict) $job.podLabels) "app.kubernetes.io/component" "app.kubernetes.io/name" "app.kubernetes.io/instance" }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- with .Values.web.podAnnotations }}
+      {{- with $job.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -43,21 +70,18 @@ spec:
         {{- include "incidentrelay.customCAInitContainer" . | nindent 8 }}
       {{- end }}
       containers:
-        {{- include "incidentrelay.migrationContainer" (dict "root" . "component" .Values.web "service" "migrate") | nindent 8 }}
+        {{- include "incidentrelay.migrationContainer" (dict "root" . "component" $job "service" "migrate") | nindent 8 }}
       volumes:
         {{- include "incidentrelay.volumes" . | nindent 8 }}
-      {{- with .Values.web.nodeSelector }}
+      {{- with $job.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- if and .Values.persistence.enabled (gt (int .Values.web.replicaCount) 0) }}
+      {{- with $affinity }}
       affinity:
-        {{- include "incidentrelay.dataWorkerAffinity" . | nindent 8 }}
-      {{- else if .Values.web.affinity }}
-      affinity:
-        {{- toYaml .Values.web.affinity | nindent 8 }}
+        {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.web.tolerations }}
+      {{- with $job.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}

@@ -1,4 +1,6 @@
 {
+  "incidents.assignment.duty": "Find on-call users by role",
+  "incidents.assignment.as_of": "On duty as of {time}",
   "incidents.split.action": "Split incident",
   "incidents.split.title": "New incident title",
   "incidents.split.hint": "Select alert groups and affected services to move. Alert status, history and escalation stay unchanged.",
@@ -143,7 +145,7 @@
   "incidents.workspace.participants": "Participants",
   "incidents.workspace.user": "User",
   "incidents.workspace.user_number": "User #{id}",
-  "incidents.workspace.role_label": "Role",
+  "incidents.workspace.role_label": "Incident role",
   "incidents.workspace.role.responder": "Responder",
   "incidents.workspace.role.commander": "Commander",
   "incidents.workspace.role.communications": "Communications",

@@ -48,6 +48,12 @@ def test_duty_options_follow_rotations_but_assignments_stay_with_people(client, 
         return response.json
 
     initial = options()
+    assert initial["at"] == "2026-12-09T08:00:00Z"
+    assert initial["default_duties"]["commander"] == duty.id
+    custom = next(item for item in initial["duties"] if item["id"] == duty.id)
+    assert custom["team_id"] == coordination.id
+    assert custom["users"][0]["id"] == cover.id
+    assert custom["users"][0]["rotations"][0]["name"] == command.name
     assert {key: [u["id"] for u in people] for key, people in initial["on_call"].items()} == {
         "assignee": [engineer.id], "responder": [engineer.id], "commander": [cover.id], "communications": [],
     }
@@ -129,3 +135,4 @@ def test_options_respect_token_scopes_and_coordinator_team_boundary(client):
     assert response.status_code == 200
     assert response.json["on_call"]["commander"] == []
     assert response.json["coordinator_members"] == []
+    assert {duty["team_id"] for duty in response.json["duties"]} == {owner.id}

@@ -4,14 +4,15 @@ from peewee import IntegrityError
 
 from app.db import database_proxy as db
 from app.modules.common import utc_now
-from app.modules.db import incident_core_repo, incidents_repo, users_repo
-from app.modules.db.models import IncidentResponder, Team, TeamUser, User, UserGroup
+from app.modules.db import incident_core_repo, incidents_repo, rotations_repo, users_repo
+from app.modules.db.models import IncidentResponder, OnCallRole, Team, TeamUser, User, UserGroup
 from app.services.authorization import authorize_team
 from app.services.incidents.core import (
     IncidentConflictError, IncidentValidationError, _audit, _require_link_responder,
     mutable_incident,
 )
-from app.services.oncall import current_users_by_role
+from app.services.calendar_service import utc_isoformat
+from app.services.oncall import coverage_person, current_coverage
 
 
 def assignment_options(incident, actor):
@@ -23,16 +24,19 @@ def assignment_options(incident, actor):
     }
     coordinator = incident.coordinator or {}
     duties["commander"] = (coordinator.get("team_id"), coordinator.get("role"))
-    result = {"on_call": {key: [] for key in duties}, "members": [], "coordinator_members": []}
+    now = utc_now()
+    result = {
+        "on_call": {key: [] for key in duties}, "members": [], "coordinator_members": [],
+        "duties": [], "default_duties": {}, "at": utc_isoformat(now),
+    }
     if not incident.team_id or not incident.team.group_id:
         return result
 
     group_id = incident.team.group_id
-    now = utc_now()
     teams = Team.select().where(
         Team.id.in_({team_id for team_id, _ in duties.values() if team_id}),
         Team.group == group_id, Team.active, Team.deleted == False,
-    )
+    ).order_by(Team.id)
     for team in teams:
         if not authorize_team(actor, team.id, "oncall"):
             continue
@@ -40,7 +44,7 @@ def assignment_options(incident, actor):
             position: slug for position, (team_id, slug) in duties.items()
             if team_id == team.id and slug
         }
-        scheduled = current_users_by_role(team.id, team_duties.values(), now)
+        scheduled = current_coverage(rotations_repo.list_rotations(team_id=team.id, enabled_only=True), now)
         member_ids = set()
         if authorize_team(actor, team.id, "read"):
             memberships = TeamUser.select(TeamUser.user).where(
@@ -48,15 +52,23 @@ def assignment_options(incident, actor):
             )
             member_ids = {row.user_id for row in memberships}
         eligible_ids = member_ids.union(*scheduled.values())
-        users = users_repo.build_users_by_group_ids_query([group_id]).where(User.id.in_(eligible_ids))
+        users = list(users_repo.build_users_by_group_ids_query([group_id]).where(User.id.in_(eligible_ids)))
         roster = result["members" if team.id == incident.team_id else "coordinator_members"]
         for user in users:
             person = {"id": user.id, "username": user.username, "display_name": user.display_name}
             if user.id in member_ids:
                 roster.append(person)
+        for duty in OnCallRole.select().where(OnCallRole.team == team.id).order_by(OnCallRole.id):
+            matches = scheduled.get(duty.slug, {})
+            people = [coverage_person(user, matches[user.id]) for user in users if user.id in matches]
+            result["duties"].append({
+                "id": duty.id, "slug": duty.slug, "name": duty.name,
+                "team_id": team.id, "team_name": team.name, "users": people,
+            })
             for key, slug in team_duties.items():
-                if user.id in scheduled[slug]:
-                    result["on_call"][key].append(person)
+                if duty.slug == slug:
+                    result["default_duties"][key] = duty.id
+                    result["on_call"][key] = people
     return result
 
 

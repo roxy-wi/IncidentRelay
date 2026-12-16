@@ -339,14 +339,45 @@ function fillIncidentAssignees(select, onCall, members) {
     });
 }
 
-function renderParticipantOptions(incident) {
+function participantDuty(incident, role, keepSelection) {
+    const options = incident.assignmentOptions;
+    const select = $("#incident-participant-duty");
+    const duties = options.duties.filter(duty => duty.team_id === incident.team_id || role === "commander");
+    const selected = keepSelection ? select.val() : options.default_duties[role];
+    const teams = new Map();
+    select.empty();
+    $("#incident-duty-field").toggleClass("is-hidden", !duties.length);
+    if (!selected) {
+        select.append($("<option>").val("").text(i18n.t("shared.coordinator.none")).prop("disabled", true));
+    }
+    const severalTeams = new Set(duties.map(duty => duty.team_id)).size > 1;
+    for (const duty of duties) {
+        if (!teams.has(duty.team_id)) {
+            teams.set(duty.team_id, severalTeams
+                ? $("<optgroup>").attr("label", duty.team_name).appendTo(select) : select);
+        }
+        teams.get(duty.team_id).append($("<option>").val(duty.id).text(rotationRoleLabel(duty.slug, duty.name)));
+    }
+    select.val(selected || "").prop("disabled", false);
+    return duties.find(duty => duty.id === Number(selected));
+}
+
+function incidentDutySchedules(person) {
+    if (!person.rotations?.length) { return ""; }
+    return $("<small>").addClass("incident-duty-schedules")
+        .text(person.rotations.map(rotation => rotation.name).join(", "));
+}
+
+function renderParticipantOptions(incident, keepSelection = false) {
     const options = incident.assignmentOptions;
     if (!options || !incident.assignedParticipants) { return; }
     const role = $("#incident-participant-role").val();
     const commander = role === "commander";
+    const duty = participantDuty(incident, role, keepSelection);
+    const onCall = duty ? duty.users : [];
     const assigned = incident.assignedParticipants.filter(item => item.role === role);
     const members = commander ? options.coordinator_members.concat(options.members) : options.members;
-    const groups = incidentPeopleGroups(options.on_call[role], members, assigned.map(item => item.user_id));
+    const groups = incidentPeopleGroups(onCall, members, assigned.map(item => item.user_id));
     const people = groups.flat();
     const picker = $("#incident-participant-user").empty();
     const status = $("#incident-participant-duty-status").empty();
@@ -354,6 +385,7 @@ function renderParticipantOptions(incident) {
     $("#incident-participant-role").prop("disabled", false);
     $("#incident-participant-add").prop("disabled", true);
     if (commander && assigned.length) {
+        $("#incident-duty-field").addClass("is-hidden");
         status.text(i18n.t("incidents.assignment.commander_assigned"));
         return;
     }
@@ -361,11 +393,16 @@ function renderParticipantOptions(incident) {
         status.text(i18n.t("incidents.assignment.no_candidates"));
         return;
     }
-    if (!options.on_call[role].length) {
-        status.text(i18n.t(commander && !incident.coordinator ? "shared.coordinator.none" : "incidents.assignment.empty"));
+    if (groups[0].length) {
+        status.text(i18n.t("incidents.assignment.as_of", {time: formatDateTimeMinutes(options.at)}));
+    } else if (duty) {
+        status.text(i18n.t("incidents.assignment.empty"));
+    } else if (!options.duties.length && commander) {
+        status.text(i18n.t("shared.coordinator.none"));
     }
     if (people.length === 1) {
         picker.append(UserAppearance.label(people[0], incidentUserLabel(people[0])),
+            incidentDutySchedules(people[0]),
             $("<input>").attr("type", "hidden").val(people[0].id));
         $("#incident-participant-add").prop("disabled", false);
         return;
@@ -380,7 +417,7 @@ function renderParticipantOptions(incident) {
             const input = $("<input>").attr({type: commander ? "radio" : "checkbox", name: "incident-participant"})
                 .val(person.id);
             picker.append($("<label>").addClass("incident-person-choice")
-                .append(input, $("<span>").text(incidentUserLabel(person))));
+                .append(input, $("<span>").text(incidentUserLabel(person)).append(incidentDutySchedules(person))));
         });
     });
 }
@@ -752,6 +789,8 @@ function renderIncidentAssignmentControl(incident, canRespond) {
     fillIncidentAssignees(select, [], [incident.assignee]);
     select.val(incident.assignee_id || "").prop("disabled", true);
     $("#incident-participant-user").empty();
+    $("#incident-duty-field").addClass("is-hidden");
+    $("#incident-participant-duty").empty().prop("disabled", true);
     $("#incident-participant-choices").prop("disabled", true);
     $("#incident-participant-role").prop("disabled", true);
     $("#incident-participant-duty-status").empty();
@@ -1170,6 +1209,9 @@ function incidentCollaborationDelete(suffix) {
 $(document).on("change", "#incident-participant-role", function () {
     if (currentIncident) { renderParticipantOptions(currentIncident); }
 });
+$(document).on("change", "#incident-participant-duty", function () {
+    if (currentIncident) { renderParticipantOptions(currentIncident, true); }
+});
 $(document).on("change", "#incident-participant-user input", function () {
     $("#incident-participant-add").prop("disabled", !$("#incident-participant-user input:checked").length);
 });
@@ -1178,7 +1220,7 @@ $(document).on("click", "#incident-participant-add", function () {
         .map(function () { return Number(this.value); }).get();
     if (!userIds.length || !currentIncident || !incidentCanRespond(currentIncident)) { return; }
     const role = $("#incident-participant-role").val();
-    const controls = $("#incident-participant-add, #incident-participant-role, #incident-participant-choices");
+    const controls = $("#incident-participant-add, #incident-participant-role, #incident-participant-duty, #incident-participant-choices");
     controls.prop("disabled", true);
     const batch = userIds.length > 1;
     const payload = batch ? {user_ids: userIds, role: role} : {user_id: userIds[0], role: role};

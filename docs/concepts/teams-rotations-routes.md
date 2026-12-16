@@ -90,6 +90,30 @@ API clients can list roles with `GET /api/on-call-roles?team_id=<id>` and send t
 the current role within the same team. When moving a rotation, choose a role from the
 destination team or omit it to use `primary`.
 
+To rename or remove a custom role, select it in the rotation form and open **Edit team role**.
+The change applies to the whole team immediately. The identifier stays the same when you rename a role.
+Built-in roles are protected. Remove references in schedules (including archived ones), escalation
+policies, coordinator settings, alert groups, orchestration rules and directory mappings before deletion.
+
+| Request | Result |
+|---|---|
+| `GET /api/on-call-roles/17` | Read a duty, including the `builtin` flag. |
+| `PATCH /api/on-call-roles/17` with `{"name":"Database support"}` | Rename a custom duty. |
+| `DELETE /api/on-call-roles/17` | Delete an unused custom duty. A protected or referenced duty returns `409`. |
+| `GET /api/on-call/current?team_id=5&role=primary` | See everyone on duty now. |
+| `GET /api/on-call/next?team_id=5&role=primary&at=2026-12-01T02:00:00Z&lookahead_days=7` | Find the next effective shift and its start time. |
+
+Use `rotations:read` for lookups and `rotations:write` for changes. Team permissions still apply.
+For both coverage endpoints, supply a team and a role slug or `rotation_id`. When given together
+they must match. The optional ISO timestamp `at` defaults to now. Times without an offset use UTC.
+Each person appears once in `users` with their matching `rotations`. An empty list means no eligible user.
+
+The next lookup considers effective shifts starting strictly after `at` and before `until`.
+The search covers 7 days by default, configurable from 1 to 31. Contiguous coverage by the
+same person on the same layer counts as one shift. The response includes all people starting
+at the earliest matching time, or `starts_at: null` for a gap across the entire search window.
+Looking up a shift never assigns an alert or sends a notification.
+
 Example:
 
 ```text

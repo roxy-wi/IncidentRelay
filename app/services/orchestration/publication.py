@@ -10,6 +10,7 @@ from app.db import database_proxy
 from app.modules.common import utc_now
 from app.modules.db import models as db_models
 from app.modules.db import orchestrations_repo
+from app.modules.db.transactions import read_reference
 from app.modules.db.models import (
     EventOrchestration,
     EventOrchestrationRule,
@@ -64,6 +65,28 @@ def _extract_reference_id(action: Dict[str, Any], keys: Sequence[str]) -> Any:
             if key in params and params[key] not in (None, ""):
                 return params[key]
     return None
+
+
+def references_coordinator_role(group_id, role_id):
+    """Check editable and live rules, excluding superseded versions."""
+    rules = (EventOrchestrationRule.select(EventOrchestrationRule.actions_json)
+             .join(EventOrchestrationVersion).join(EventOrchestration)
+             .where(EventOrchestration.group == group_id, EventOrchestration.deleted == False,
+                    (EventOrchestrationVersion.status == "draft")
+                    | (EventOrchestrationVersion.id == EventOrchestration.active_version_id)))
+    for rule in rules:
+        for node in _walk_json(rule.actions_json):
+            if not isinstance(node, dict) or (node.get("type") or node.get("action")) != "set_coordinator":
+                continue
+            value = _extract_reference_id(node, ("coordinator_role_id",))
+            try:
+                identifier = int(value)
+            except (TypeError, ValueError, OverflowError):
+                # Incomplete draft actions do not yet reference a valid duty.
+                continue
+            if identifier == role_id:
+                return True
+    return False
 
 
 def _entity_group_id(entity: Any) -> Optional[int]:
@@ -124,7 +147,10 @@ def _validate_action_references(
             errors.append(f"{rule_path}: {action_type} reference id must be an integer")
             continue
 
-        entity = model.get_or_none(model.id == reference_id)
+        if action_type == "set_coordinator":
+            entity = read_reference(model.select().where(model.id == reference_id))
+        else:
+            entity = model.get_or_none(model.id == reference_id)
         if entity is None:
             errors.append(f"{rule_path}: referenced {model_name} does not exist")
             continue

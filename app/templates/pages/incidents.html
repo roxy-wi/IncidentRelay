@@ -258,6 +258,10 @@
           <div id="incident-participants-list" class="incidents-collection"></div>
           <div class="incidents-inline-form" id="incident-participants-controls">
             <div class="incidents-form-field"><label for="incident-participant-role">{{ _('incidents.workspace.role_label') }}</label><select id="incident-participant-role" class="input"><option value="responder">{{ _('incidents.workspace.role.responder') }}</option><option value="commander">{{ _('incidents.workspace.role.commander') }}</option><option value="communications">{{ _('incidents.workspace.role.communications') }}</option></select></div>
+            <div class="incidents-form-field is-hidden" id="incident-duty-field">
+              <label for="incident-participant-duty">{{ _('incidents.assignment.duty') }}</label>
+              <select id="incident-participant-duty" class="input"></select>
+            </div>
             <fieldset id="incident-participant-choices" aria-describedby="incident-participant-duty-status" disabled>
               <legend>{{ _('incidents.workspace.user') }}</legend>
               <div id="incident-participant-user"></div>

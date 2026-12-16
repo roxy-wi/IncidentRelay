@@ -1,4 +1,6 @@
 {
+  "incidents.assignment.duty": "按角色查找值班人员",
+  "incidents.assignment.as_of": "{time} 的值班情况",
   "incidents.split.action": "拆分事件",
   "incidents.split.title": "新事件标题",
   "incidents.split.hint": "选择要转移的告警组和受影响的服务。告警状态、历史记录和升级流程保持不变。",
@@ -143,7 +145,7 @@
   "incidents.workspace.participants": "参与者",
   "incidents.workspace.user": "用户",
   "incidents.workspace.user_number": "用户 #{id}",
-  "incidents.workspace.role_label": "角色",
+  "incidents.workspace.role_label": "事件角色",
   "incidents.workspace.role.responder": "响应人员",
   "incidents.workspace.role.commander": "指挥者",
   "incidents.workspace.role.communications": "沟通人员",

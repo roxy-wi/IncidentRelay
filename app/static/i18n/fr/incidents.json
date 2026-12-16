@@ -1,4 +1,6 @@
 {
+  "incidents.assignment.duty": "Rechercher les personnes d’astreinte par rôle",
+  "incidents.assignment.as_of": "Astreinte à {time}",
   "incidents.split.action": "Scinder l’incident",
   "incidents.split.title": "Titre du nouvel incident",
   "incidents.split.hint": "Sélectionnez les groupes d’alertes et les services affectés à transférer. Le statut, l’historique et l’escalade des alertes restent inchangés.",
@@ -143,7 +145,7 @@
   "incidents.workspace.participants": "Participants",
   "incidents.workspace.user": "Utilisateur",
   "incidents.workspace.user_number": "Utilisateur n°{id}",
-  "incidents.workspace.role_label": "Rôle",
+  "incidents.workspace.role_label": "Rôle dans l’incident",
   "incidents.workspace.role.responder": "Intervenant",
   "incidents.workspace.role.commander": "Coordinateur",
   "incidents.workspace.role.communications": "Communication",

@@ -265,10 +265,33 @@ To keep the password out of `values.yaml`, set `database.password` with [`config
 
 The chart creates one Job per Helm revision for both SQLite and PostgreSQL.
 It runs `python app/migrate.py migrate` using the same image, config Secret,
-`configFrom`, `web.extraEnv` and data volume as web. Put settings shared by all
+`configFrom` and data volume as web. Put settings shared by all
 components in `config`, `existingConfigSecret` or `configFrom`. The database type
 selects the backend even when an old SQLite volume is still mounted.
 Schema migrations do not transfer data between databases.
+
+Set `resources`, `podLabels`, `podAnnotations`, `nodeSelector`, `tolerations` and
+`affinity` under `migrationJob`. On upgrade, copy any of these settings that the
+Job needs from `web`. With a shared PVC and at least one web replica, the chart
+also requires the Job to run on a web pod's node. Make sure its placement rules
+and tolerations allow that node.
+
+The Job inherits `web.extraEnv`. Each entry in `migrationJob.extraEnv` replaces
+the entire entry with the same name or adds a new variable. Keep the Job and
+services pointed at the same database. The wait containers use their own
+service's settings.
+
+```yaml
+migrationJob:
+  resources:
+    requests:
+      memory: 256Mi
+  podLabels:
+    workload: migration
+  extraEnv:
+    - name: PYTHONUNBUFFERED
+      value: "1"
+```
 
 The `wait-for-migrations` init container in each web and worker pod checks the
 migration history before the service starts. Only the Job applies migrations.

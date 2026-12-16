@@ -40,12 +40,16 @@ def build_team_calendar(team_id, start_at, end_at):
     )
 
     for rotation in rotations:
-        events.extend(build_rotation_calendar(rotation, start_at, end_at))
+        # The role belongs to the rotation, including overrides and imported shifts.
+        for event in build_rotation_calendar(rotation, start_at, end_at):
+            event["on_call_role"] = rotation.duty.slug
+            event["on_call_role_name"] = rotation.duty.name
+            events.append(event)
 
     return sorted(events, key=lambda item: item["start"])
 
 
-def build_rotation_calendar(rotation, start_at, end_at):
+def build_rotation_calendar(rotation, start_at, end_at, *, eligible_only=False):
     """Build final calendar events for one rotation.
 
     Layers produce candidate events.
@@ -68,6 +72,7 @@ def build_rotation_calendar(rotation, start_at, end_at):
                 layer=layer,
                 start_at=start_at,
                 end_at=end_at,
+                eligible_only=eligible_only,
             )
         )
 
@@ -121,7 +126,7 @@ def get_next_layer_member_boundary(members, at, fallback):
     return boundary
 
 
-def build_layer_candidate_events(rotation, layer, start_at, end_at):
+def build_layer_candidate_events(rotation, layer, start_at, end_at, *, eligible_only=False):
     """Build candidate events for one layer."""
 
     if not layer.enabled or layer.deleted:
@@ -131,8 +136,11 @@ def build_layer_candidate_events(rotation, layer, start_at, end_at):
         layer.id,
         start_at=start_at,
         end_at=end_at,
-        include_inactive_users=True,
+        include_inactive_users=not eligible_only,
     )
+    if eligible_only:
+        # Match the live resolver. Historical calendars also show former members.
+        members = [member for member in members if member.active]
 
     if not members:
         return []
@@ -261,7 +269,7 @@ def collapse_calendar_candidates(candidates, start_at, end_at):
     """Collapse overlapping candidates into final schedule events."""
 
     point_set = {start_at, end_at}
-    normalized = []
+    starting = {}
 
     for candidate in candidates:
         item_start = max(candidate["_start"], start_at)
@@ -274,13 +282,14 @@ def collapse_calendar_candidates(candidates, start_at, end_at):
         candidate["_start"] = item_start
         candidate["_end"] = item_end
 
-        normalized.append(candidate)
+        starting.setdefault(item_start, []).append(candidate)
         point_set.add(item_start)
         point_set.add(item_end)
 
     points = sorted(point_set)
 
     result = []
+    active_candidates = []
 
     for index in range(len(points) - 1):
         segment_start = points[index]
@@ -289,12 +298,10 @@ def collapse_calendar_candidates(candidates, start_at, end_at):
         if segment_end <= segment_start:
             continue
 
-        active_candidates = [
-            candidate
-            for candidate in normalized
-            if candidate["_start"] <= segment_start
-            and candidate["_end"] >= segment_end
-        ]
+        # Short rotation slots can produce thousands of intervals in one lookup.
+        # Only the still-active layers and newly starting intervals can win.
+        active_candidates = [item for item in active_candidates if item["_end"] > segment_start]
+        active_candidates.extend(starting.get(segment_start, ()))
 
         if not active_candidates:
             continue

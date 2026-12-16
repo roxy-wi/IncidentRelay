@@ -16,6 +16,7 @@ from app.modules.db.models import (
     User,
 )
 from app.modules.common import utc_now
+from app.modules.db.transactions import read_reference, write_transaction
 
 
 def list_policies(team_id=None, team_ids=None, enabled_only=False, include_deleted=False):
@@ -190,7 +191,9 @@ def _target_fields(policy, target_type, target_id):
         raise ValueError("unsupported escalation rule target type")
     role_slug = None
     if target_type == "on_call_role":
-        role = OnCallRole.get_or_none(OnCallRole.id == target_id, OnCallRole.team == policy.team_id)
+        role = read_reference(OnCallRole.select().where(
+            OnCallRole.id == target_id, OnCallRole.team == policy.team_id,
+        ))
         if not role:
             raise ValueError("on-call role does not belong to policy team")
         role_slug = role.slug
@@ -220,30 +223,30 @@ def create_rule(
         "enabled": enabled,
     }
 
-    data.update(_target_fields(policy, target_type, target_id))
-
     try:
-        return EscalationPolicyRule.create(**data)
+        with write_transaction():
+            data.update(_target_fields(policy, target_type, target_id))
+            return EscalationPolicyRule.create(**data)
     except IntegrityError as exc:
         raise ValueError("rule position already exists in this policy") from exc
 
 
 def update_rule(rule_id, data):
     """Update an escalation policy rule."""
-    rule = get_rule(rule_id)
+    with write_transaction():
+        rule = get_rule(rule_id)
+        for field in ["position", "delay_seconds", "enabled"]:
+            if field in data:
+                setattr(rule, field, data[field])
 
-    for field in ["position", "delay_seconds", "enabled"]:
-        if field in data:
-            setattr(rule, field, data[field])
+        if data.get("target_id") is not None:
+            rule.target_type = data.get("target_type") or rule.target_type
+            for field, value in _target_fields(rule.policy, rule.target_type, data["target_id"]).items():
+                setattr(rule, field, value)
 
-    if data.get("target_id") is not None:
-        rule.target_type = data.get("target_type") or rule.target_type
-        for field, value in _target_fields(rule.policy, rule.target_type, data["target_id"]).items():
-            setattr(rule, field, value)
-
-    rule.updated_at = utc_now()
-    rule.save()
-    return rule
+        rule.updated_at = utc_now()
+        rule.save(only=rule.dirty_fields)
+        return rule
 
 
 def delete_rule(rule_id):

@@ -57,6 +57,15 @@ confirms a saved request, not that a recipient has received it. See
 
 ## Assign a participant directly
 
+Choose the person's responsibility in the incident first. Use **Find on-call users by role**
+to look up a different duty, including a custom team role. For example, choose **Responder**
+and look up the team's database duty. The list shows the matching schedules and the time
+of the lookup. Changing the duty clears the previous selection. Confirm the people you want
+to add. Their responsibility in this incident stays **Responder**.
+
+The assignment options API returns `duties` with current users and their schedules,
+`default_duties` with the suggested duty ID for each position, and the evaluation time `at`.
+
 In the Incident workspace, **On call now** lists people working the relevant duty. The assignee uses the owning team's `primary` schedule. Responders and communications contacts use `incident_responder` and `customer_communications`. The commander uses the coordination team and duty saved at declaration. Overlapping schedules list each person once. You can also select a person manually. A shift change updates the suggestions and preserves existing assignments.
 
 If only one person is available for the role, their name appears automatically. Click **Add participant** to confirm. When several people are available, choose one commander or use the checkboxes to add up to 100 responders or communications contacts together.

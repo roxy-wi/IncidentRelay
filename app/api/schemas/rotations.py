@@ -25,6 +25,35 @@ class OnCallRoleCreateSchema(ApiModel):
     name: str = Field(min_length=1, max_length=120)
 
 
+class OnCallRoleUpdateSchema(ApiModel):
+    """Keep the team and slug stable for schedules and imports."""
+
+    name: str = Field(min_length=1, max_length=120)
+
+
+class CoverageQuery(ApiModel):
+    """Look up a team duty, a single rotation, or both."""
+
+    team_id: int = Field(ge=1)
+    role: RoleSlug | None = None
+    rotation_id: int | None = Field(default=None, ge=1)
+    at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_coverage(self):
+        if self.role is None and self.rotation_id is None:
+            raise ValueError("Specify a role or rotation_id")
+        if self.at is not None and not 2 <= self.at.year <= 9990:
+            raise ValueError("Timestamp outside supported schedule range")
+        return self
+
+
+class NextCoverageQuery(CoverageQuery):
+    """Bound the search for upcoming coverage."""
+
+    lookahead_days: int = Field(default=7, ge=1, le=31)
+
+
 class RotationCreateSchema(ApiModel):
     """
     Validate rotation creation input.

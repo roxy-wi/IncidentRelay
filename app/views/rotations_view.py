@@ -3,7 +3,10 @@ from flask import Blueprint, jsonify, request
 
 from app.modules.user_colors import user_color
 from app.api.schemas.rotations import (
+    CoverageQuery,
+    NextCoverageQuery,
     OnCallRoleCreateSchema,
+    OnCallRoleUpdateSchema,
     RotationCreateSchema,
     RotationMemberAddSchema,
     RotationMemberUpdateSchema,
@@ -17,7 +20,8 @@ from app.api.schemas.rotations import (
     RotationEnabledUpdateSchema,
 )
 from app.modules.db import rotations_repo
-from app.modules.db.models import Rotation, Team
+from app.modules.db.models import OnCallRole, Rotation, Team
+from app.modules.on_call_roles import BUILTIN_ROLES
 from app.services import rotation_management
 from app.services.audit import write_audit
 from app.services.rbac import get_allowed_team_ids, require_team_read, require_team_write
@@ -32,6 +36,7 @@ from app.services.validation import (
     make_error_response,
     safe_exception_response,
     validate_body,
+    validate_query,
 )
 from app.services.service_catalog.reconciliation import reconcile_rotation_services
 from app.modules.common import (
@@ -42,10 +47,12 @@ from app.modules.common import (
 
 rotations_bp = Blueprint("rotations_api", __name__)
 on_call_roles_bp = Blueprint("on_call_roles_api", __name__)
+coverage_bp = Blueprint("on_call_coverage_api", __name__)
 
 
 def _role_data(role):
-    return {"id": role.id, "team_id": role.team_id, "slug": role.slug, "name": role.name}
+    return {"id": role.id, "team_id": role.team_id, "slug": role.slug, "name": role.name,
+            "builtin": role.slug in BUILTIN_ROLES}
 
 
 @on_call_roles_bp.get("")
@@ -73,6 +80,42 @@ def create_on_call_role():
         return _not_found("Team")
     except rotation_management.DuplicateOnCallRole:
         return make_error_response("role_conflict", "This team already has a role with this slug.", 409)
+
+
+@on_call_roles_bp.route("/<int:role_id>", methods=["GET", "PATCH", "DELETE"])
+def on_call_role(role_id):
+    """Read, rename or remove one team duty."""
+    try:
+        if request.method == "PATCH":
+            payload, error = validate_body(OnCallRoleUpdateSchema)
+            if error:
+                return error
+            return jsonify(_role_data(rotation_management.rename_role(role_id, payload.name)))
+        if request.method == "DELETE":
+            rotation_management.delete_role(role_id)
+            return jsonify(status="deleted")
+        return jsonify(_role_data(rotation_management.get_role(role_id)))
+    except (OnCallRole.DoesNotExist, Team.DoesNotExist):
+        return _not_found("On-call role")
+    except rotation_management.RoleConflict as exc:
+        return make_error_response(str(exc), "This role is built in or still in use.", 409)
+
+
+@coverage_bp.get("/current")
+@coverage_bp.get("/next", defaults={"upcoming": True})
+def on_call_coverage(upcoming=False):
+    """Read the current duty or the first upcoming interval."""
+    query, error = validate_query(NextCoverageQuery if upcoming else CoverageQuery)
+    if error:
+        return error
+    try:
+        return jsonify(rotation_management.lookup_coverage(query, upcoming=upcoming))
+    except Team.DoesNotExist:
+        return _not_found("Team")
+    except Rotation.DoesNotExist:
+        return _not_found("Rotation")
+    except rotation_management.UnknownOnCallRole:
+        return _not_found("On-call role")
 
 
 def _unknown_role():

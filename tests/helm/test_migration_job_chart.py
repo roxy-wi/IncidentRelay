@@ -120,8 +120,127 @@ def test_job_and_wait_use_the_web_database_settings_and_ca(tmp_path):
         assert values["extraVolumeMounts"][0] in container["volumeMounts"]
 
 
+def test_job_pod_settings_are_independent_of_web_and_wait_containers(tmp_path):
+    web = {
+        "podLabels": {"only-web": "true"},
+        "podAnnotations": {"web.example.com/scrape": "true"},
+        "resources": {"limits": {"cpu": "500m"}},
+        "nodeSelector": {"pool": "web"},
+        "tolerations": [{"key": "web", "operator": "Exists"}],
+        "affinity": {"podAntiAffinity": {"preferredDuringSchedulingIgnoredDuringExecution": []}},
+    }
+    job = {
+        "podLabels": {"only-job": "true", "app.kubernetes.io/component": "web"},
+        "podAnnotations": {"job.example.com/scrape": "false"},
+        "resources": {"requests": {"memory": "128Mi"}},
+        "nodeSelector": {"pool": "batch"},
+        "tolerations": [{"key": "batch", "operator": "Exists"}],
+        "affinity": {"nodeAffinity": {"preferredDuringSchedulingIgnoredDuringExecution": []}},
+    }
+    values = {
+        "config": {"main": {"secret_key": "test-key-for-helm-rendering"}, "database": {"type": "postgresql"}},
+        "persistence": {"enabled": False},
+        "web": web,
+        "migrationJob": job,
+    }
+    docs = _render(tmp_path, values, upgrade=True)
+    template = docs["Job", "ir-incidentrelay-migrate-1"]["spec"]["template"]
+    labels = template["metadata"]["labels"]
+    assert labels["app.kubernetes.io/component"] == "migrate"
+    assert labels["only-job"] == "true" and "only-web" not in labels
+    assert template["metadata"]["annotations"] == job["podAnnotations"]
+    assert template["spec"]["containers"][0]["resources"] == job["resources"]
+    web_template = docs["Deployment", "ir-incidentrelay-web"]["spec"]["template"]
+    assert "only-job" not in web_template["metadata"]["labels"]
+    for field in ("nodeSelector", "tolerations", "affinity"):
+        assert template["spec"][field] == job[field]
+        assert web_template["spec"][field] == web[field]
+    for container in ("initContainers", "containers"):
+        assert web_template["spec"][container][0]["resources"] == web["resources"]
+
+    del values["migrationJob"]
+    defaults = _render(tmp_path, values)["Job", "ir-incidentrelay-migrate-1"]["spec"]["template"]
+    assert "only-web" not in defaults["metadata"]["labels"]
+    assert "annotations" not in defaults["metadata"]
+    assert "resources" not in defaults["spec"]["containers"][0]
+    assert not {"nodeSelector", "tolerations", "affinity"}.intersection(defaults["spec"])
+
+
+@pytest.mark.parametrize("replicas", [0, 1])
+def test_job_affinity_keeps_user_constraints_with_shared_data(tmp_path, replicas):
+    required = "requiredDuringSchedulingIgnoredDuringExecution"
+    term = {"labelSelector": {"matchLabels": {"tier": "data"}}, "topologyKey": "topology.kubernetes.io/zone"}
+    avoid = {"labelSelector": {"matchLabels": {"tier": "compute"}}, "topologyKey": "kubernetes.io/hostname"}
+    affinity = {"podAffinity": {required: [term]}, "podAntiAffinity": {required: [avoid]}}
+    docs = _render(tmp_path, {
+        "existingConfigSecret": "ir-config", "web": {"replicaCount": replicas},
+        "migrationJob": {"affinity": affinity},
+    })
+    actual = _pod(docs["Job", "ir-incidentrelay-migrate-1"])["affinity"]
+    assert actual["podAntiAffinity"] == affinity["podAntiAffinity"]
+    terms = actual["podAffinity"][required]
+    assert terms[0] == term and len(terms) == 1 + replicas
+    if replicas:
+        assert terms[1]["topologyKey"] == "kubernetes.io/hostname"
+        assert terms[1]["labelSelector"]["matchLabels"]["app.kubernetes.io/component"] == "web"
+
+
+def test_job_overrides_web_env_by_name_without_changing_the_wait(tmp_path):
+    web_env = [
+        {"name": "INCIDENTRELAY__DATABASE__PORT", "value": "5432"},
+        {"name": "INCIDENTRELAY__DATABASE__USER", "value": "app"},
+        {"name": "ACCOUNT", "value": "$(INCIDENTRELAY__DATABASE__USER)"},
+    ]
+    job_env = [
+        {"name": "INCIDENTRELAY__DATABASE__USER", "valueFrom": {"secretKeyRef": {"name": "db", "key": "migrator"}}},
+        {"name": "JOB_ONLY", "value": "test"},
+    ]
+    docs = _render(tmp_path, {
+        "existingConfigSecret": "ir-config", "web": {"extraEnv": web_env},
+        "migrationJob": {"extraEnv": job_env},
+    })
+    migrate = _pod(docs["Job", "ir-incidentrelay-migrate-1"])["containers"][0]
+    assert len(_env(migrate)) == len(migrate["env"])
+    assert migrate["env"][-4:] == [web_env[0], job_env[0], web_env[2], job_env[1]]
+    web = _pod(docs["Deployment", "ir-incidentrelay-web"])
+    for container in web["initContainers"] + web["containers"]:
+        assert container["env"][-3:] == web_env
+        assert "JOB_ONLY" not in _env(container)
+
+
+@pytest.mark.parametrize("name", ["INCIDENTRELAY__DATABASE__USER", "INCIDENTRELAY__DATABASE__USER__FILE"])
+def test_job_env_cannot_duplicate_config_from(tmp_path, name):
+    _render(tmp_path, {
+        "existingConfigSecret": "ir-config",
+        "configFrom": {"database.user": {"file": "/creds/user"}},
+        "migrationJob": {"extraEnv": [{"name": name, "value": "other"}]},
+    }, error="configFrom.database.user and migrationJob.extraEnv")
+
+
+def test_job_rejects_mixed_file_and_direct_settings_after_inheritance(tmp_path):
+    _render(tmp_path, {
+        "existingConfigSecret": "ir-config",
+        "web": {"extraEnv": [{"name": "INCIDENTRELAY__DATABASE__USER__FILE", "value": "/creds/user"}]},
+        "migrationJob": {"extraEnv": [{"name": "INCIDENTRELAY__DATABASE__USER", "value": "other"}]},
+    }, error="check web.extraEnv and migrationJob.extraEnv")
+
+
+def test_upgrade_without_migration_job_map_keeps_web_environment(tmp_path):
+    values = {
+        "existingConfigSecret": "ir-config",
+        "migrationJob": None,
+        "web": {"extraEnv": [{"name": "INCIDENTRELAY__DATABASE__PORT", "value": "5433"}]},
+    }
+    docs = _render(tmp_path, values, upgrade=True)
+    container, = _pod(docs["Job", "ir-incidentrelay-migrate-1"])["containers"]
+    assert _env(container)["INCIDENTRELAY__DATABASE__PORT"]["value"] == "5433"
+
+
 def test_external_migrations_disable_the_job_and_the_wait(tmp_path):
-    docs = _render(tmp_path, {"existingConfigSecret": "ir-config", "migrationJob": {"enabled": False}})
+    docs = _render(tmp_path, {
+        "existingConfigSecret": "ir-config",
+        "migrationJob": {"enabled": False, "extraEnv": [{"name": "INCIDENTRELAY_SERVICE", "value": "ignored"}]},
+    })
     assert not any(kind == "Job" for kind, _ in docs)
     for (kind, _), doc in docs.items():
         if kind == "Deployment":
@@ -129,7 +248,7 @@ def test_external_migrations_disable_the_job_and_the_wait(tmp_path):
             assert "INCIDENTRELAY_RUN_MIGRATIONS" not in _env(_pod(doc)["containers"][0])
 
 
-@pytest.mark.parametrize("component", ["web", "scheduler", "max"])
+@pytest.mark.parametrize("component", ["web", "scheduler", "max", "migrationJob"])
 def test_prevent_services_from_also_running_migrations(tmp_path, component):
     values = {
         "existingConfigSecret": "ir-config",
@@ -138,10 +257,11 @@ def test_prevent_services_from_also_running_migrations(tmp_path, component):
     _render(tmp_path, values, error="Remove INCIDENTRELAY_RUN_MIGRATIONS")
 
 
-def test_service_override_cannot_turn_the_wait_into_a_second_migrator(tmp_path):
+@pytest.mark.parametrize("component", ["web", "migrationJob"])
+def test_service_is_managed_by_the_chart(tmp_path, component):
     values = {
         "existingConfigSecret": "ir-config",
-        "web": {"extraEnv": [{"name": "INCIDENTRELAY_SERVICE", "value": "migrate"}]},
+        component: {"extraEnv": [{"name": "INCIDENTRELAY_SERVICE", "value": "migrate"}]},
     }
     _render(tmp_path, values, error="INCIDENTRELAY_SERVICE is managed by the chart")
 

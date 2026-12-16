@@ -262,11 +262,33 @@ persistence:
 ## Миграции и масштабирование веб-компонента
 
 Для SQLite и PostgreSQL чарт создаёт один Job на ревизию Helm. Job выполняет
-`python app/migrate.py migrate` с тем же образом, Secret конфигурации, `configFrom`,
-`web.extraEnv` и томом данных, что и web. Общие для всех компонентов настройки
+`python app/migrate.py migrate` с тем же образом, Secret конфигурации, `configFrom`
+и томом данных, что и web. Общие для всех компонентов настройки
 задавайте в `config`, `existingConfigSecret` или `configFrom`. Базу выбирает
 `database.type`. При `type: postgresql` файл SQLite на подключённом томе
 не используется. Миграции схемы не переносят данные между базами.
+
+Задавайте `resources`, `podLabels`, `podAnnotations`, `nodeSelector`, `tolerations`
+и `affinity` отдельно в секции `migrationJob`. При обновлении скопируйте из `web`
+те настройки, которые нужны и для Job. Если включён общий PVC и есть хотя бы одна
+реплика web, чарт дополнительно требует запустить Job на узле с pod web.
+Проверьте, что правила размещения и `tolerations` Job допускают этот узел.
+
+Job наследует `web.extraEnv`. Запись в `migrationJob.extraEnv` целиком заменяет
+переменную с тем же именем или добавляет новую. Убедитесь, что Job и сервисы
+подключаются к одной базе. Контейнеры ожидания используют настройки своего сервиса.
+
+```yaml
+migrationJob:
+  resources:
+    requests:
+      memory: 256Mi
+  podLabels:
+    workload: migration
+  extraEnv:
+    - name: PYTHONUNBUFFERED
+      value: "1"
+```
 
 В каждом pod веб-приложения и воркеров init-контейнер `wait-for-migrations`
 проверяет историю миграций и ждёт готовности схемы. Миграции применяет только

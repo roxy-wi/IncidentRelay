@@ -1,4 +1,6 @@
 {
+  "incidents.assignment.duty": "Искать дежурных по роли",
+  "incidents.assignment.as_of": "Дежурства на {time}",
   "incidents.split.action": "Разделить инцидент",
   "incidents.split.title": "Название нового инцидента",
   "incidents.split.hint": "Выберите группы алертов и затронутые сервисы для переноса. Статусы, история и эскалации алертов сохранятся.",
@@ -143,7 +145,7 @@
   "incidents.workspace.participants": "Участники",
   "incidents.workspace.user": "Пользователь",
   "incidents.workspace.user_number": "Пользователь №{id}",
-  "incidents.workspace.role_label": "Роль",
+  "incidents.workspace.role_label": "Роль в инциденте",
   "incidents.workspace.role.responder": "Участник реагирования",
   "incidents.workspace.role.commander": "Координатор",
   "incidents.workspace.role.communications": "Коммуникации",

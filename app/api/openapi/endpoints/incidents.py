@@ -7,6 +7,7 @@ from app.api.openapi.common import (
     query_param,
     response,
 )
+from app.api.openapi.endpoints.rotations import COVERAGE_PERSON_SCHEMA
 from app.api.schemas.incidents import IncidentRelationType
 
 
@@ -1111,7 +1112,8 @@ def paths():
                 "summary": "Suggest people for an explicit Incident assignment",
                 "description": (
                     "Returns current on-call people for each position and visible team members for manual selection. "
-                    "The commander uses the duty saved at declaration. API tokens require incidents:read, "
+                    "The commander defaults to the duty saved at declaration. Additional team duties include "
+                    "matching schedules at the evaluation time. API tokens require incidents:read, "
                     "teams:read and rotations:read."
                 ),
                 "security": auth,
@@ -1120,6 +1122,16 @@ def paths():
                     "200": response("Assignment options.", {
                         "type": "object",
                         "properties": {
+                            "at": {"type": "string", "format": "date-time"},
+                            "default_duties": {"type": "object", "additionalProperties": {"type": "integer"}},
+                            "duties": {"type": "array", "items": {
+                                "type": "object", "properties": {
+                                    "id": {"type": "integer"}, "team_id": {"type": "integer"},
+                                    "team_name": {"type": "string"}, "slug": {"type": "string"},
+                                    "name": {"type": "string"},
+                                    "users": {"type": "array", "items": COVERAGE_PERSON_SCHEMA},
+                                },
+                            }},
                             "on_call": {"type": "object", "properties": {
                                 key: {"type": "array", "items": INCIDENT_ACTOR_SCHEMA}
                                 for key in ("assignee", "commander", "responder", "communications")

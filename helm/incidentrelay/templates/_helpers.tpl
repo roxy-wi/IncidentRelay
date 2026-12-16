@@ -417,15 +417,21 @@ entrypoint leaves empty shared security keys empty and the application falls
 back to main.secret_key, so every pod uses the same keys.
 */}}
 {{- define "incidentrelay.configFromEnv" -}}
-{{- range $component := list "web" "scheduler" "telegram" "slack" "max" -}}
-{{- $values := default (dict) (get $.Values $component) -}}
-{{- if or (eq $component "web") $values.enabled -}}
-{{- range $values.extraEnv -}}
+{{- $components := list "web" -}}
+{{- range $component := list "scheduler" "telegram" "slack" "max" -}}
+{{- if (default (dict) (get $.Values $component)).enabled -}}
+{{- $components = append $components $component -}}
+{{- end -}}
+{{- end -}}
+{{- if include "incidentrelay.migrationJobEnabled" . -}}
+{{- $components = append $components "migrationJob" -}}
+{{- end -}}
+{{- range $component := $components -}}
+{{- range (default (dict) (get $.Values $component)).extraEnv -}}
 {{- if eq .name "INCIDENTRELAY_SERVICE" -}}
 {{- fail (printf "INCIDENTRELAY_SERVICE is managed by the chart; remove it from %s.extraEnv" $component) -}}
 {{- else if and (eq .name "INCIDENTRELAY_RUN_MIGRATIONS") (ne (toString .value) "0") -}}
 {{- fail (printf "Remove INCIDENTRELAY_RUN_MIGRATIONS from %s.extraEnv; use migrationJob.enabled" $component) -}}
-{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -436,17 +442,14 @@ back to main.secret_key, so every pod uses the same keys.
 {{- $parts := splitn "." 2 $key -}}
 {{- $name := printf "INCIDENTRELAY__%s__%s" (upper $parts._0) (upper $parts._1) -}}
 {{- /*
-A Deployment can't hold the same variable twice (server-side apply rejects
+A container can't hold the same variable twice (server-side apply rejects
 it, and a plain create keeps only one of them), and the application refuses
 a variable together with its __FILE form.
 */ -}}
-{{- range $component := list "web" "scheduler" "telegram" "slack" "max" -}}
-{{- $values := default (dict) (get $.Values $component) -}}
-{{- if or (eq $component "web") $values.enabled -}}
-{{- range (default (list) $values.extraEnv) -}}
+{{- range $component := $components -}}
+{{- range (default (dict) (get $.Values $component)).extraEnv -}}
 {{- if has (toString .name) (list $name (printf "%s__FILE" $name)) -}}
 {{- fail (printf "configFrom.%s and %s.extraEnv (%s) set the same option; set it in only one of them" $key $component .name) -}}
-{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

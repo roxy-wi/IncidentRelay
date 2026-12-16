@@ -43,6 +43,10 @@ def test_incident_workspace_in_browser(app, db, monkeypatch):
         duty = create_rotation(team, users=[person])
         duty.on_call_role = "incident_responder"
         duty.save(only=[Rotation.on_call_role])
+    support = OnCallRole.create(team=team, slug="db_support", name="Database support")
+    duty = create_rotation(team, name="Database shift", users=[reader])
+    duty.on_call_role = support.slug
+    duty.save(only=[Rotation.on_call_role])
     help_team = create_team(group, name="Database response")
     helper = create_user(group=group, group_role="viewer", email=None)
     add_user_to_team(help_team, helper, role="responder")

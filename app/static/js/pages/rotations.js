@@ -1373,6 +1373,7 @@ function loadRotationRoles(selectedRole) {
     const requestId = ++rotationRoleRequest;
     const teamId = $("#rotation-team").val();
     const select = $("#rotation-role").empty().prop("disabled", true);
+    $("#rotation-edit-role").addClass("is-hidden").prop("open", false);
     $("#save-rotation, #create-rotation-role").prop("disabled", true);
     $("#rotation-custom-role").prop("open", false);
     $("#rotation-role-name, #rotation-role-slug").val("");
@@ -1381,14 +1382,58 @@ function loadRotationRoles(selectedRole) {
     apiGet("/api/on-call-roles?team_id=" + encodeURIComponent(teamId), function (roles) {
         if (requestId !== rotationRoleRequest) return;
         roles.forEach(function (role) {
-            select.append($("<option>").val(role.slug).text(rotationRoleLabel(role.slug, role.name)));
+            select.append($("<option>").val(role.slug).data("duty", role).text(rotationRoleLabel(role.slug, role.name)));
         });
         select.val(selectedRole || "primary").prop("disabled", false);
+        showRotationRoleEditor();
         $("#save-rotation").prop("disabled", !select.val());
         $("#create-rotation-role").prop("disabled", false);
     }, function (xhr) {
         if (requestId === rotationRoleRequest) showApiError(xhr);
     });
+}
+
+function showRotationRoleEditor() {
+    const role = $("#rotation-role option:selected").data("duty");
+    $("#rotation-edit-role").toggleClass("is-hidden", !role || role.builtin).prop("open", false);
+    $("#rotation-edit-role-name").val(role?.name || "");
+    $("#rotation-edit-role-slug").text(role ? i18n.t("rotations.duty.slug") + " · " + role.slug : "");
+    $("#rename-rotation-role, #delete-rotation-role").prop("disabled", false);
+}
+
+function changeRotationRole(remove) {
+    const role = $("#rotation-role option:selected").data("duty");
+    if (!role || role.builtin) return;
+    const requestId = rotationRoleRequest;
+    const payload = remove ? null : {name: $("#rotation-edit-role-name").val().trim()};
+    function submit() {
+        if (requestId !== rotationRoleRequest || $("#rotation-role").val() !== role.slug) return;
+        const controls = $("#rotation-role, #save-rotation, #rename-rotation-role, #delete-rotation-role, #create-rotation-role");
+        controls.prop("disabled", true);
+        apiRequest(remove ? "DELETE" : "PATCH", "/api/on-call-roles/" + role.id, payload, function () {
+            if (requestId !== rotationRoleRequest) return;
+            loadRotationRoles(remove ? "primary" : role.slug);
+            refreshRotations();
+        }, function (xhr) {
+            if (requestId !== rotationRoleRequest) return;
+            controls.prop("disabled", false);
+            if (xhr.status === 409 && xhr.responseJSON?.error) {
+                showAppError(i18n.t("rotations.duty." + xhr.responseJSON.error, {}, xhr.responseJSON.message));
+            } else {
+                showApiError(xhr);
+            }
+        });
+    }
+    if (remove) {
+        showAppConfirm({
+            title: i18n.t("rotations.duty.delete_title"),
+            message: i18n.t("rotations.duty.delete_message", {name: role.name}),
+            confirmText: i18n.t("rotations.actions.delete"),
+            confirmClass: "btn-danger"
+        }).done(submit);
+    } else {
+        submit();
+    }
 }
 
 function createRotationRole() {
@@ -2441,6 +2486,9 @@ $(document).on("click", "#save-rotation", saveRotation);
 $(document).on("click", "#reset-rotation-form", resetRotationForm);
 $(document).on("change", "#rotation-team", function () { loadRotationRoles(); });
 $(document).on("click", "#create-rotation-role", createRotationRole);
+$(document).on("change", "#rotation-role", showRotationRoleEditor);
+$(document).on("click", "#rename-rotation-role", () => changeRotationRole(false));
+$(document).on("click", "#delete-rotation-role", () => changeRotationRole(true));
 $(document).on("click", "#reload-rotations", refreshRotations);
 $(document).on("click", "#reload-overrides", loadOverrides);
 $(document).on("click", "#create-override", createOverride);

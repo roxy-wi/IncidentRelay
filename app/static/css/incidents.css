@@ -324,5 +324,6 @@ body.md-theme .incidents-service-resources a:hover { text-decoration: underline;
 }
 .incident-person-choice input { flex: none; margin: 0; }
 .incident-person-choice span { overflow-wrap: anywhere; }
+.incident-duty-schedules { display: block; overflow-wrap: anywhere; font-weight: 400; }
 .incident-choice-heading { font-weight: 600; }
 #incident-participant-duty-status:not(:empty) { display: block; margin-top: 4px; }

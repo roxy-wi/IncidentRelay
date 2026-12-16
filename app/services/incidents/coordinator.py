@@ -3,6 +3,7 @@
 from app.modules.db.models import (
     AlertGroupCoordinator, CmdbCoordinatorTeam, CoordinatorSetting, Group, OnCallRole, Team,
 )
+from app.modules.db.transactions import read_reference
 from app.services.authorization import (
     AccessDenied, authorize_group, authorize_team, current_authorization, refresh_authority,
 )
@@ -72,7 +73,7 @@ def set_coordinator(owner, role_id):
         CoordinatorSetting.delete().where(field == owner.id).execute()
         return
     group_id = owner.id if isinstance(owner, Group) else owner.team.group_id
-    if not _selectable_roles(group_id).where(OnCallRole.id == role_id).exists():
+    if not read_reference(_selectable_roles(group_id).where(OnCallRole.id == role_id)):
         raise InvalidCoordinator("Select an on-call role from an active team in this group")
     (CoordinatorSetting.insert({field: owner.id, CoordinatorSetting.role: role_id})
      .on_conflict(conflict_target=[field], update={CoordinatorSetting.role: role_id}).execute())
@@ -83,7 +84,7 @@ def record_orchestration_role(alert_group, role_id):
     if role_id is None or not alert_group.team_id:
         return
     roles = available_roles(alert_group.team.group_id).where(OnCallRole.id == role_id)
-    if roles.exists():
+    if read_reference(roles):
         (AlertGroupCoordinator.insert(alert_group=alert_group.id, role=role_id)
          .on_conflict(conflict_target=[AlertGroupCoordinator.alert_group],
                       update={AlertGroupCoordinator.role: role_id},

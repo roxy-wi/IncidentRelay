@@ -60,6 +60,21 @@ async function main() {
             await page.locator(`#${object}-name`).fill("Managed " + object);
             if (object === "rotation") {
                 await page.waitForFunction(() => document.querySelector("#rotation-role").value === "primary");
+                assert.equal(await page.locator("#rotation-edit-role").isVisible(), false);
+                await page.locator("#rotation-custom-role summary").click();
+                await page.locator("#rotation-role-name").fill("Temporary duty");
+                await page.locator("#rotation-role-slug").fill("temp_duty");
+                await page.locator("#create-rotation-role").click();
+                await page.waitForFunction(() => document.querySelector("#rotation-role").value === "temp_duty");
+                await page.locator("#rotation-edit-role summary").click();
+                await page.locator("#rotation-edit-role-name").fill("Renamed duty");
+                await page.locator("#rename-rotation-role").click();
+                await page.waitForFunction(() => document.querySelector("#rotation-role option:checked")?.textContent === "Renamed duty");
+                await page.locator("#rotation-edit-role summary").click();
+                await page.locator("#delete-rotation-role").click();
+                await page.locator("#app-dialog-confirm").click();
+                await page.waitForFunction(() => document.querySelector("#rotation-role").value === "primary");
+                assert.equal(await page.locator("#rotation-role option[value=temp_duty]").count(), 0);
                 await page.locator("#rotation-custom-role summary").click();
                 await page.locator("#rotation-role-name").fill("Database support");
                 await page.locator("#rotation-role-slug").fill("database_support");

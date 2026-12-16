@@ -24,6 +24,8 @@ def event_etag(event):
     raw = "|".join([
         str(event.get("team_id")),
         str(event.get("rotation_id")),
+        str(event.get("on_call_role")),
+        str(event.get("on_call_role_name")),
         str(event.get("layer_id") or event.get("override_id")),
         str(event.get("user_id")),
         str(event.get("start")),
@@ -86,17 +88,21 @@ def ics_escape(value):
 
 
 def fold_ics_line(line):
-    if len(line) <= 75:
+    """Fold at 75 UTF-8 octets, counting the space on continuation lines."""
+    if len(line.encode("utf-8")) <= 75:
         return line
 
-    chunks = [line[:75]]
-    cursor = 75
-
-    while cursor < len(line):
-        chunks.append(" " + line[cursor:cursor + 74])
-        cursor += 74
-
-    return "\r\n".join(chunks)
+    chunks = []
+    start = size = 0
+    for index, char in enumerate(line):
+        width = len(char.encode("utf-8"))
+        if size + width > 75:
+            chunks.append(line[start:index])
+            start = index
+            size = 1
+        size += width
+    chunks.append(line[start:])
+    return "\r\n ".join(chunks)
 
 
 def build_calendar_ics(calendar_name, events):
@@ -138,11 +144,17 @@ def build_vevent_lines(event, dtstamp=None):
 
     team_name = event.get("team_name") or event.get("team_slug") or "team"
     rotation_name = event.get("rotation_name") or f"rotation #{event.get('rotation_id')}"
+    role = event.get("on_call_role_name") or event.get("on_call_role")
+    summary = f"On-call: {user_label}"
 
     description_lines = [
         f"Team: {team_name}",
         f"Rotation: {rotation_name}",
     ]
+
+    if role:
+        summary += f" · {role}"
+        description_lines.append(f"On-call role: {role}")
 
     if event.get("layer_name"):
         description_lines.append(f"Layer: {event.get('layer_name')}")
@@ -159,7 +171,7 @@ def build_vevent_lines(event, dtstamp=None):
         f"DTSTAMP:{format_datetime(dtstamp)}",
         f"DTSTART:{format_datetime(start)}",
         f"DTEND:{format_datetime(end)}",
-        f"SUMMARY:{ics_escape('On-call: ' + user_label)}",
+        f"SUMMARY:{ics_escape(summary)}",
         f"DESCRIPTION:{ics_escape(chr(10).join(description_lines))}",
         f"LOCATION:{ics_escape(team_name)}",
         "TRANSP:OPAQUE",
