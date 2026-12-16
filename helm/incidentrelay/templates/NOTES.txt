@@ -16,9 +16,7 @@ Access the web UI:
   then open http://127.0.0.1:{{ .Values.service.port }}
 {{- end }}
 
-{{- $dbType := "" }}
-{{- if and (not .Values.existingConfigSecret) .Values.config .Values.config.database }}{{- $dbType = .Values.config.database.type | default "" }}{{- end }}
-{{- if eq ($dbType | toString) "sqlite" }}
+{{- if eq (include "incidentrelay.databaseType" .) "sqlite" }}
 
 NOTE: you are running SQLite. IncidentRelay 2.0 keeps scheduler,
 Telegram and Slack worker pods on the web pod's node so the shared

@@ -18,6 +18,7 @@ StorageClass, если используется стандартная конф�
 ## Что развёртывает чарт
 
 ```text
+Job         <release>-migrate-<revision>  миграции схемы базы данных
 Deployment  <release>-web        приложение Gunicorn + Flask
 Deployment  <release>-scheduler  напоминания, эскалации, периодические задания
 Deployment  <release>-telegram   воркер обратных вызовов Telegram (необязательно)
@@ -67,8 +68,8 @@ kubectl get pods -l app.kubernetes.io/instance=incidentrelay -w
 
 ## Безопасный запуск pod без root (с версии 2.3.1)
 
-По умолчанию чарт запускает все четыре компонента **и init container для
-пользовательских CA** без root: `runAsNonRoot: true`, UID/GID `10001`,
+По умолчанию все компоненты, включая Job миграций и init-контейнеры,
+работают без root. Чарт задаёт `runAsNonRoot: true`, UID/GID `10001`,
 `fsGroup: 10001` и `fsGroupChangePolicy: OnRootMismatch`. Повышение
 привилегий запрещено, Linux capabilities удалены, seccomp — `RuntimeDefault`.
 Параметры можно переопределить через `podSecurityContext` и `securityContext`
@@ -260,29 +261,37 @@ persistence:
 
 ## Миграции и масштабирование веб-компонента
 
-По умолчанию веб-pod запускает миграции в entrypoint перед запуском Gunicorn:
+Для SQLite и PostgreSQL чарт создаёт один Job на ревизию Helm. Job выполняет
+`python app/migrate.py migrate` с тем же образом, Secret конфигурации, `configFrom`,
+`web.extraEnv` и томом данных, что и web. Общие для всех компонентов настройки
+задавайте в `config`, `existingConfigSecret` или `configFrom`. Базу выбирает
+`database.type`. При `type: postgresql` файл SQLite на подключённом томе
+не используется. Миграции схемы не переносят данные между базами.
 
-```yaml
-web:
-  runMigrations: true
-  replicaCount: 1
-```
-
-Пока этот параметр включён, оставьте `replicaCount` равным `1`: несколько одновременно запускающихся pod'ов будут конкурировать при выполнении миграций. Чтобы запустить более одной реплики веб-компонента, отключите этот параметр и выполняйте миграции отдельно:
+В каждом pod веб-приложения и воркеров init-контейнер `wait-for-migrations`
+проверяет историю миграций и ждёт готовности схемы. Миграции применяет только
+Job. Если он завершился с ошибкой, проверьте логи, устраните причину и повторите
+обновление. Чтобы Helm дождался завершения Job и запуска компонентов, добавьте
+к команде установки или обновления `--wait --wait-for-jobs --timeout 20m`.
+На выполнение Job отведено 15 минут.
 
 ```bash
-kubectl exec deploy/incidentrelay-web -- python manage.py migrate
+kubectl logs -n <namespace> -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=migrate
 ```
+
+Удалите `web.runMigrations` из старых values. По умолчанию Job включён.
+Если миграции до развёртывания выполняет отдельный пайплайн, отключите Job
+и проверку схемы при старте.
 
 ```yaml
-web:
-  runMigrations: false
-  replicaCount: 3
-  strategy:
-    type: RollingUpdate
+migrationJob:
+  enabled: false
 ```
 
-`RollingUpdate` подходит только для PostgreSQL. При использовании общего тома SQLite оставьте стандартную стратегию `Recreate`: она не позволяет старому и новому pod'ам одновременно записывать один файл базы данных во время развёртывания.
+Для SQLite оставьте `persistence.enabled: true`, одну реплику web и стратегию
+`Recreate`. С PostgreSQL можно увеличить `web.replicaCount` и задать
+`web.strategy.type: RollingUpdate`. Если новая схема несовместима с работающей
+версией, перед обновлением остановите запись в базу из старых pod.
 
 ## Пробы состояния
 

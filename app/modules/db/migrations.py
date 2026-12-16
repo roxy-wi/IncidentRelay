@@ -63,6 +63,11 @@ def get_applied_migrations() -> List[str]:
     """
 
     ensure_migration_table()
+    return read_applied_migrations()
+
+
+def read_applied_migrations() -> List[str]:
+    """Read migration names without creating the table during startup checks."""
     return [item.name for item in Migration.select().order_by(Migration.id.asc())]
 
 

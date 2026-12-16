@@ -195,6 +195,11 @@ persistence:
   existingClaim: ""
   annotations: {}
 
+# One schema migration Job per release revision, for SQLite and PostgreSQL.
+# Disable only if your deployment pipeline applies migrations separately.
+migrationJob:
+  enabled: true
+
 web:
   replicaCount: 1
   # Recreate is the safe default while SQLite lives on the shared PVC:
@@ -203,11 +208,6 @@ web:
   # PostgreSQL feel free to switch to RollingUpdate.
   strategy:
     type: Recreate
-  # Run database migrations in the entrypoint before gunicorn starts.
-  # Keep replicaCount at 1 while this is on: several pods starting at
-  # once would race on the migrations. To scale web, set this to false
-  # and run migrations out of band (`python app/migrate.py migrate`).
-  runMigrations: true
   port: 8080
   gunicorn:
     workers: 1

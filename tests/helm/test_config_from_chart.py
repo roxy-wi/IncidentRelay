@@ -9,6 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "helm" / "incidentrelay"
 COMPONENTS = ("web", "scheduler", "slack", "telegram")
+CONFIG_CONTAINERS = 2 * len(COMPONENTS) + 1  # Services, schema checks and the single migration Job.
 
 requires_helm = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
 
@@ -81,18 +82,20 @@ def test_config_from_renders_secret_configmap_and_file_sources(tmp_path):
 
     assert result.returncode == 0, result.stderr
     rendered = result.stdout
-    assert rendered.count(_secret_env("INCIDENTRELAY__DATABASE__PASSWORD", "incidentrelay-db", "password")) == 4
+    assert rendered.count(
+        _secret_env("INCIDENTRELAY__DATABASE__PASSWORD", "incidentrelay-db", "password")
+    ) == CONFIG_CONTAINERS
     assert rendered.count(
         "            - name: INCIDENTRELAY__SERVER__PUBLIC_BASE_URL\n"
         "              valueFrom:\n"
         "                configMapKeyRef:\n"
         "                  key: public-base-url\n"
         "                  name: incidentrelay-settings\n"
-    ) == 4
+    ) == CONFIG_CONTAINERS
     assert rendered.count(
         "            - name: INCIDENTRELAY__SMTP__PASSWORD__FILE\n"
         '              value: "/mnt/secrets-store/smtp-password"\n'
-    ) == 4
+    ) == CONFIG_CONTAINERS
 
 
 @requires_helm
@@ -115,10 +118,10 @@ def test_secret_key_from_config_from_is_not_required_in_config(tmp_path):
     rendered = result.stdout
     assert rendered.count(
         _secret_env("INCIDENTRELAY__MAIN__SECRET_KEY", "incidentrelay-secrets", "secret-key")
-    ) == 4
+    ) == CONFIG_CONTAINERS
     # Empty shared keys are left to the application's fallback to main.secret_key
     # (see tests/docker), so the chart only passes the options from configFrom.
-    assert rendered.count("- name: INCIDENTRELAY__") == 4
+    assert rendered.count("- name: INCIDENTRELAY__") == CONFIG_CONTAINERS
     assert "secret_encryption_key = \n" in rendered
     assert "jwt_secret = separate-jwt-secret-for-helm-rendering" in rendered
 
@@ -138,8 +141,8 @@ def test_config_from_with_existing_config_secret_renders_only_the_given_options(
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.count("- name: INCIDENTRELAY__MAIN__SECRET_KEY\n") == 4
-    assert result.stdout.count("- name: INCIDENTRELAY__") == 4
+    assert result.stdout.count("- name: INCIDENTRELAY__MAIN__SECRET_KEY\n") == CONFIG_CONTAINERS
+    assert result.stdout.count("- name: INCIDENTRELAY__") == CONFIG_CONTAINERS
 
 
 @requires_helm

@@ -223,6 +223,17 @@ fi
 # root mkdir outside the two trusted runtime paths.
 mkdir -p "$PROMETHEUS_MULTIPROC_DIR"
 
+# Kubernetes runs migrations once per release. Neither of these short-lived
+# containers should continue into a web server or a background worker.
+case "$SERVICE" in
+  migrate)
+    exec python app/migrate.py migrate
+    ;;
+  wait-for-migrations)
+    exec python app/migrate.py wait
+    ;;
+esac
+
 if [ "${INCIDENTRELAY_RUN_MIGRATIONS:-0}" = "1" ]; then
   echo "Running database migrations..."
   python app/migrate.py migrate
@@ -258,7 +269,7 @@ case "$SERVICE" in
 
   *)
     echo "Unknown INCIDENTRELAY_SERVICE: $SERVICE"
-    echo "Allowed values: web, scheduler, telegram, max, slack, shell"
+    echo "Allowed values: web, scheduler, telegram, max, slack, migrate, wait-for-migrations, shell"
     exit 1
     ;;
 esac

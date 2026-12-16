@@ -74,9 +74,9 @@ def test_custom_ca_inline_bundle_renders_combined_trust_for_all_components(tmp_p
 
     assert "name: incidentrelay-custom-ca" in rendered
     assert "TEST-CUSTOM-CA" in rendered
-    assert rendered.count("name: build-ca-bundle") == 4
-    assert rendered.count("name: SSL_CERT_FILE") == 4
-    assert rendered.count("name: REQUESTS_CA_BUNDLE") == 4
+    assert rendered.count("name: build-ca-bundle") == 5
+    assert rendered.count("name: SSL_CERT_FILE") == 9
+    assert rendered.count("name: REQUESTS_CA_BUNDLE") == 9
     assert 'cat "$SYSTEM_CA_BUNDLE" > /ca-work/ca-bundle.crt' in rendered
     assert "cat /custom-ca/ca.crt >> /ca-work/ca-bundle.crt" in rendered
 
@@ -106,7 +106,7 @@ def test_custom_ca_existing_configmap_is_reused_without_rendering_another_config
     assert "name: company-ca" in rendered
     assert "key: \"company-root.pem\"" in rendered
     assert "name: incidentrelay-custom-ca\n" not in rendered
-    assert rendered.count("name: build-ca-bundle") == 4
+    assert rendered.count("name: build-ca-bundle") == 5
 
 
 @pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
