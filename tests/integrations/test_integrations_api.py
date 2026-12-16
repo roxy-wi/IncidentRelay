@@ -154,6 +154,12 @@ def test_slack_webhook_formats(client, db, monkeypatch):
     ]}]}).get_json()
     assert alert["title"] == "Deployment failed"
     assert alert["message"] == "Deployment failed\nhttps://example.com/log"
+    message = "\n \t\nDeployment failed\nSee logs"
+    section = {"type": "rich_text_section", "elements": [{"type": "text", "text": message}]}
+    response = client.post(url, json={"blocks": [{"type": "rich_text", "elements": [section]}]})
+    assert response.status_code == 200
+    assert response.get_json()["title"] == "Deployment failed"
+    assert response.get_json()["message"] == message
     dedup_keys = []
     for issue in ("123", "456", "123"):
         issue_url = f"https://example.com/issues/{issue}"

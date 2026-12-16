@@ -141,6 +141,7 @@ def slack_webhook_fields(data):
 
     message = "\n".join(filter(None, lines)) or _text(data.get("text"))
     title = next(filter(None, titles), "") or _text(data.get("text")) or message
+    title = title.lstrip()
     if title:
         defaults["title"] = title.splitlines()[0][:255]
     if message:
