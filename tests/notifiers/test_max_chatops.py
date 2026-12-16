@@ -2,6 +2,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from app.api.schemas.channels import ChannelCreateSchema, ChannelUpdateSchema
@@ -819,9 +820,19 @@ def test_helm_max_worker_renders_with_custom_ca():
         "--set", "config.main.secret_key=test-secret-key-for-rendering",
         "--set", "max.enabled=true", "--set", "customCA.bundle=TEST-CA",
     ], text=True)
-    assert "name: incidentrelay-max" in rendered
-    assert rendered.count("name: REQUESTS_CA_BUNDLE") == 5
-    assert "value: max" in rendered
+    deployment, = [
+        doc for doc in yaml.safe_load_all(rendered)
+        if doc and doc["kind"] == "Deployment" and doc["metadata"]["name"] == "incidentrelay-max"
+    ]
+    pod = deployment["spec"]["template"]["spec"]
+    worker, = pod["containers"]
+    init = {container["name"]: container for container in pod["initContainers"]}
+    assert "build-ca-bundle" in init
+    for container, service in ((worker, "max"), (init["wait-for-migrations"], "wait-for-migrations")):
+        env = {entry["name"]: entry.get("value") for entry in container["env"]}
+        assert env["INCIDENTRELAY_SERVICE"] == service
+        assert env["REQUESTS_CA_BUNDLE"] == "/etc/incidentrelay/ca/ca-bundle.crt"
+        assert env["SSL_CERT_FILE"] == env["REQUESTS_CA_BUNDLE"]
 
 
 def test_channel_api_masks_max_secrets_and_test_delivery(setup_max, client, auth_headers):

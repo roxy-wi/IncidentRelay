@@ -667,36 +667,66 @@ def test_background_notification_write_preserves_the_current_cycle(
 
 
 @pytest.mark.parametrize("reopen", [False, True])
-@pytest.mark.parametrize("mode", ["rotation", "policy", "exhausted"])
-def test_background_escalation_preserves_the_current_cycle(
-    intake, monkeypatch, reopen, mode
+@pytest.mark.parametrize("has_next_rule", [True, False], ids=["policy", "exhausted"])
+def test_stale_policy_escalation_leaves_the_current_cycle_untouched(
+    intake, monkeypatch, reopen, has_next_rule
 ):
     from app.services.alerts import escalation
     from tests.factories import (
+        add_user_to_team,
         create_escalation_policy,
         create_escalation_policy_rule,
         create_user,
     )
 
+    team, route, data = intake
+    user = create_user(group=team.group)
+    add_user_to_team(team, user)
+    policy = create_escalation_policy(team)
+    first = create_escalation_policy_rule(
+        policy, target_type="user", user=user, delay_seconds=0
+    )
+    if has_next_rule:
+        next_user = create_user(group=team.group)
+        add_user_to_team(team, next_user)
+        create_escalation_policy_rule(policy, position=2, target_type="user", user=next_user)
+    route.escalation_policy = policy
+    route.save()
+    stale = upsert_alert(dict(data)).group
+    assert stale.escalation_rule_id == first.id
+    assert stale.next_escalation_at <= utc_now()
+
+    upsert_alert(dict(data, status="resolved"))
+    if reopen:
+        reopened = upsert_alert(dict(data)).group
+        assert reopened.id == stale.id
+        assert reopened.current_episode_id != stale.current_episode_id
+    before = _snapshot()
+    monkeypatch.setattr(
+        escalation,
+        "_deliver_escalation_notification",
+        lambda group: pytest.fail("Stale policy step sent a notification"),
+    )
+
+    assert escalation.maybe_escalate_alert(stale) is False
+    assert _snapshot() == before
+
+
+@pytest.mark.parametrize("reopen", [False, True])
+def test_background_rotation_escalation_preserves_the_current_cycle(
+    intake, monkeypatch, reopen
+):
+    from app.services.alerts import escalation
+    from tests.factories import create_user
+
     team, _, data = intake
     user = create_user(group=team.group)
     stale = upsert_alert(dict(data)).group
-    if mode == "rotation":
-        team.escalation_enabled = True
-        team.escalation_after_reminders = 0
-        team.save()
-        stale.team = team
-        monkeypatch.setattr(escalation, "get_next_rotation_user", lambda *a: user)
-    else:
-        policy = create_escalation_policy(team)
-        rule = create_escalation_policy_rule(policy, target_type="user", user=user)
-        stale.escalation_policy = policy
-        stale.next_escalation_at = utc_now() - timedelta(seconds=1)
-        monkeypatch.setattr(
-            escalation.escalation_policy_service,
-            "get_next_rule_for_alert",
-            lambda group: (None if mode == "exhausted" else rule, 0),
-        )
+    team.escalation_enabled = True
+    team.escalation_after_reminders = 0
+    team.save()
+    stale.team = team
+    monkeypatch.setattr(escalation, "get_next_rotation_user", lambda *a: user)
     monkeypatch.setattr(escalation, "_deliver_escalation_notification", lambda group: 0)
     upsert_alert(dict(data, status="resolved"))
     if reopen:
@@ -704,7 +734,7 @@ def test_background_escalation_preserves_the_current_cycle(
     current = AlertGroup.get_by_id(stale.id)
     before = [list(model.select().dicts()) for model in (AlertGroupEpisode, ChangeJob)]
 
-    assert escalation.maybe_escalate_alert(stale) is (mode != "exhausted")
+    assert escalation.maybe_escalate_alert(stale) is True
 
     saved = AlertGroup.get_by_id(stale.id)
     assert (saved.status, saved.resolved_at, saved.current_episode_id) == (
