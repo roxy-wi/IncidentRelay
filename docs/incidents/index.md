@@ -90,6 +90,25 @@ Confirmation transfers the links and expires pending requests on the source.
 The source remains available at its original URL with its comments, participants,
 history and a link to the current canonical Incident. Both timelines record the merge.
 
+### Split an Incident
+
+When two problems need separate investigation, open **Operations → Split incident**.
+Enter a title and select at least one linked AlertGroup or affected service.
+Choose **Preview transfer** and check the names, links and relation types.
+Choose **Create incident and move links** to open the new Incident on the same team.
+
+The original Incident keeps its status, primary service, participants and comments.
+Only the selected links move. Each AlertGroup keeps its relation type, alerts,
+history, routing, notifications and escalation. Both timelines link to the other Incident.
+The action requires responder access to the Incident and selected resources.
+
+For the API, send `title`, `alert_group_ids` and/or `service_ids` to
+`POST /api/incidents/{incident_id}/split/preview`. Use the IDs of the groups and services.
+Send the same fields and the returned `preview_token` to
+`POST /api/incidents/{incident_id}/split`. Success returns HTTP 201 and both
+Incident IDs. On HTTP 409, reload the Incident and check its activity before
+previewing again. A repeated confirmation cannot create another Incident.
+
 ## Classifying an AlertGroup
 
 Open the AlertGroup and choose **Classify**. Select an outcome and optionally add a note.

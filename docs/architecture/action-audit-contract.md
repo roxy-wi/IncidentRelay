@@ -55,6 +55,7 @@ is a no-op and generates neither record. Similarly, `resolve` maps to
 | Move or consolidate Incident links during an AlertGroup merge | `incident.group_links_merge` | `incident_group_links_merged` (target group, source groups and resulting relation type) |
 | Reopen Incident via AlertGroup | `incident.reopen_by_alert_group` | `incident_reopened_by_alert_group` |
 | Merge operational Incidents | `incident.merge` for each Incident | `incident_merged_into` on the source and `incident_merged_from` on the target, with both Incident IDs |
+| Split an operational Incident | `incident.split` for each Incident with the transferred AlertGroup and service IDs | `incident_split_to` on the source and `incident_split_from` on the new Incident, with both Incident IDs |
 
 Internal integrations that call ACK/Resolve without an explicit source are
 recorded as `system`; upstream event handlers should identify their source.

@@ -1,4 +1,13 @@
 {
+  "incidents.split.action": "Scinder l’incident",
+  "incidents.split.title": "Titre du nouvel incident",
+  "incidents.split.hint": "Sélectionnez les groupes d’alertes et les services affectés à transférer. Le statut, l’historique et l’escalade des alertes restent inchangés.",
+  "incidents.split.preview": "Aperçu du transfert",
+  "incidents.split.confirm": "Créer l’incident et transférer les liens",
+  "incidents.split.summary": "{source} conserve son statut, ses participants et ses commentaires. Les liens sélectionnés seront transférés au nouvel incident « {target} » de la même équipe.",
+  "incidents.split.stale": "Le transfert n’a pas pu être confirmé. Rechargez l’incident et vérifiez les liens sélectionnés.",
+  "incidents.activity.events.incident_split_to": "Liens transférés vers un nouvel incident",
+  "incidents.activity.events.incident_split_from": "Créé en scindant l’incident",
   "incidents.assignment.source.group": "Paramètre du groupe",
   "incidents.assignment.source.service": "Paramètre du service",
   "incidents.assignment.source.orchestration": "Règle d’orchestration",

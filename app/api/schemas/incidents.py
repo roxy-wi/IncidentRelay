@@ -88,6 +88,27 @@ class IncidentMergeConfirmSchema(IncidentMergePreviewSchema):
     keep_target_primary: bool = False
 
 
+class IncidentSplitPreviewSchema(ApiModel):
+    """Move only explicitly selected links into a new incident."""
+
+    title: str = Field(min_length=1, max_length=255)
+    alert_group_ids: list[Annotated[int, Field(strict=True, ge=1)]] = Field(default_factory=list)
+    service_ids: list[Annotated[int, Field(strict=True, ge=1)]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_selection(self):
+        if not self.alert_group_ids and not self.service_ids:
+            raise ValueError("Select at least one alert group or affected service")
+        for ids in (self.alert_group_ids, self.service_ids):
+            if len(ids) != len(set(ids)):
+                raise ValueError("Select each link only once")
+        return self
+
+
+class IncidentSplitConfirmSchema(IncidentSplitPreviewSchema):
+    preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class IncidentLinkSchema(ApiModel):
     alert_group_id: int = Field(ge=1)
     relation_type: IncidentRelationType = "related"

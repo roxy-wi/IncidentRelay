@@ -696,6 +696,7 @@ function renderIncidentDetails(incident) {
             .text(i18n.t("incidents.merge.open", {id: incident.merged_into_id})));
     }
     renderIncidentMergeControls(incident);
+    renderIncidentSplitControls(incident);
     summary.append(incidentDetailItem(i18n.t("incidents.form.status"), incidentStatusLabel(incident.workflow_status)));
     summary.append(incidentDetailItem(i18n.t("incidents.form.priority"), String(incident.priority || "p3").toUpperCase()));
     summary.append(incidentDetailItem(i18n.t("incidents.form.team"), incident.team_name || incident.team_slug || "-"));
@@ -769,6 +770,11 @@ function renderIncidentAssignmentControl(incident, canRespond) {
 }
 
 function renderIncidentLinks(links, canRespond) {
+    renderIncidentSplitChoices("groups", links.filter(link => link.permissions?.can_change_relation_type
+        && link.alert_group && link.alert_group.status !== "merged").map(link => ({
+        id: link.alert_group_id, title: link.alert_group.title, relation_type: link.relation_type,
+        status: link.alert_group.status,
+    })));
     const target = $("#incident-linked-alert-groups").empty();
     $("#incident-linked-alert-groups-count").text(String(links.length));
     if (!links.length) {
@@ -784,7 +790,7 @@ function renderIncidentLinks(links, canRespond) {
                 .addClass("incident-linked-group-main")
                 .append($("<div>").addClass("incident-linked-group-title").text("#" + link.alert_group_id + " " + (group.title || "")))
                 .append($("<div>").addClass("incident-linked-group-meta").text(
-                    i18n.t("incidents.links." + (link.relation_type || "related")) + " · " + (group.status || "-") + " · " + (group.source || "-")
+                    i18n.t("incidents.links." + (link.relation_type || "related")) + " · " + statusLabel(group.status) + " · " + (group.source || "-")
                 ))
         );
         item.append(
@@ -854,8 +860,9 @@ function renderIncidentEvents(events) {
             detail.append($("<div>").addClass("table-subtitle").text(groupLabel
                 + i18n.t("incidents.links." + data.from) + " → " + i18n.t("incidents.links." + data.to)));
         }
-        const otherIncident = event.event_type === "incident_merged_into" ? data.target_incident_id
-            : event.event_type === "incident_merged_from" ? data.source_incident_id : null;
+        const otherIncident = ["incident_merged_into", "incident_split_to"].includes(event.event_type)
+            ? data.target_incident_id
+            : ["incident_merged_from", "incident_split_from"].includes(event.event_type) ? data.source_incident_id : null;
         if (otherIncident) {
             detail.append($("<a>").addClass("incidents-service-link").attr("href", buildIncidentDetailsUrl(otherIncident))
                 .text("#" + otherIncident));
@@ -1001,6 +1008,8 @@ function loadIncidentCollaboration(incident) {
         }, canWrite, function (item) { incidentCollaborationDelete("/stakeholders/" + item.id); });
     });
     incidentCollaborationGet(incident, "/affected-services", "#incident-services-list", function (items) {
+        renderIncidentSplitChoices("services", items.filter(item => item.permissions?.can_remove)
+            .map(item => ({id: item.service_id, name: item.service_name})));
         const target = $("#incident-services-list").empty();
         if (!items.length) { incidentCollectionMessage("#incident-services-list", i18n.t("incidents.workspace.empty_services")); return; }
         items.forEach(function (item) {

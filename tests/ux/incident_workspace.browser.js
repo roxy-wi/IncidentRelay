@@ -508,6 +508,7 @@ async function main() {
         await ready();
         assert.equal(await page.locator("#incident-participant-add").isVisible(), false);
         assert.equal(await page.locator("#incident-merge").isVisible(), false);
+        assert.equal(await page.locator("#incident-split").isVisible(), false);
         await page.locator("#incident-team-help summary").click();
         await waitForText("#incident-help-requests", "Database response · Accepted");
         assert.equal(await page.locator("#incident-help-form button").isVisible(), false);
@@ -548,6 +549,53 @@ async function main() {
             name: "Open canonical incident #" + fixture.mergeTarget,
         }).waitFor();
         assert.equal(await mergePanel.isVisible(), false);
+        const split = page.locator("#incident-split");
+        assert.equal(await split.isVisible(), false);
+        const added = await context.request.post(canonicalPath + "/affected-services", {
+            data: {service_id: fixture.serviceId},
+        });
+        assert(added.ok());
+        await page.goto("/incidents/" + fixture.mergeTarget);
+        await split.locator("summary").click();
+        const previewSplit = split.getByRole("button", {name: "Preview transfer"});
+        const confirmSplit = split.getByRole("button", {name: "Create incident and move links"});
+        const splitTitle = split.getByLabel("New incident title");
+        await split.locator("#incident-split-services input").waitFor();
+        await splitTitle.fill("Independent outage");
+        assert.equal(await previewSplit.isDisabled(), true);
+        await split.locator("#incident-split-groups input").first().check();
+        await previewSplit.click();
+        await confirmSplit.waitFor();
+        assert.equal(await previewSplit.isVisible(), false);
+        await waitForText("#incident-split-result", "Firing");
+        await split.locator("#incident-split-services input").check();
+        assert.equal(await confirmSplit.count(), 0);
+        assert.equal(await previewSplit.isVisible(), true);
+        await previewSplit.click();
+        await waitForText("#incident-split-result", "Workspace service");
+        assert.equal(await split.locator("#incident-split-result a").count(), 2);
+        const latest = await (await context.request.get(canonicalPath)).json();
+        const revision = await context.request.patch(canonicalPath, {
+            data: {title: "Concurrent change", row_version: latest.row_version},
+        });
+        assert(revision.ok());
+        await confirmSplit.click();
+        await waitForText("#incident-split-result", "Reload the incident");
+        assert.equal(await confirmSplit.count(), 0);
+        await split.locator("#incident-split-result button").click();
+        await waitForText("#incident-details-title", "Concurrent change");
+        await split.locator("summary").click();
+        await splitTitle.fill("Independent outage");
+        await split.locator("#incident-split-groups input").first().check();
+        await split.locator("#incident-split-services input").check();
+        await previewSplit.click();
+        await confirmSplit.click();
+        await waitForText("#incident-details-title", "Independent outage");
+        await waitForText("#incident-services-list", "Workspace service");
+        await waitForText("#incident-events", "Split from incident");
+        await page.locator("#incident-events").getByRole("link", {name: "#" + fixture.mergeTarget, exact: true}).click();
+        await waitForText("#incident-events", "Links moved to a new incident");
+        await waitForText("#incident-linked-alert-groups-count", "1");
         assert.deepEqual(errors, []);
         console.log("Workspace browser scenarios passed");
     } catch (error) {

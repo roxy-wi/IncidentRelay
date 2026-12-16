@@ -1,4 +1,13 @@
 {
+  "incidents.split.action": "Vorfall aufteilen",
+  "incidents.split.title": "Titel des neuen Vorfalls",
+  "incidents.split.hint": "Wählen Sie Alarmgruppen und betroffene Dienste aus. Status, Verlauf und Eskalation der Alarme bleiben unverändert.",
+  "incidents.split.preview": "Übertragung prüfen",
+  "incidents.split.confirm": "Vorfall erstellen und Verknüpfungen übertragen",
+  "incidents.split.summary": "{source} behält Status, Beteiligte und Kommentare. Die ausgewählten Verknüpfungen wechseln zum neuen Vorfall „{target}“ desselben Teams.",
+  "incidents.split.stale": "Die Übertragung konnte nicht bestätigt werden. Laden Sie den Vorfall neu und prüfen Sie die Auswahl.",
+  "incidents.activity.events.incident_split_to": "Verknüpfungen in einen neuen Vorfall übertragen",
+  "incidents.activity.events.incident_split_from": "Abgetrennt von Vorfall",
   "incidents.assignment.source.group": "Gruppenvorgabe",
   "incidents.assignment.source.service": "Diensteinstellung",
   "incidents.assignment.source.orchestration": "Orchestrierungsregel",

@@ -208,6 +208,26 @@
             </div>
             <div id="incident-merge-result" aria-live="polite"></div>
           </details>
+          <details id="incident-split" class="form-body is-hidden">
+            <summary>{{ _('incidents.split.action') }}</summary>
+            <div class="incidents-inline-form">
+              <div class="incidents-form-field">
+                <label for="incident-split-title">{{ _('incidents.split.title') }}</label>
+                <input id="incident-split-title" class="input" type="text" maxlength="255" autocomplete="off">
+              </div>
+              <div class="table-subtitle">{{ _('incidents.split.hint') }}</div>
+              <fieldset class="is-hidden">
+                <legend>{{ _('incidents.links.title') }}</legend>
+                <div id="incident-split-groups"></div>
+              </fieldset>
+              <fieldset class="is-hidden">
+                <legend>{{ _('incidents.workspace.affected_services') }}</legend>
+                <div id="incident-split-services"></div>
+              </fieldset>
+              <button type="button" id="incident-split-preview" class="btn btn-secondary" disabled>{{ _('incidents.split.preview') }}</button>
+            </div>
+            <div id="incident-split-result" aria-live="polite"></div>
+          </details>
         </section>
 
         <section class="card incidents-links-card workspace-section" data-section="alerts">

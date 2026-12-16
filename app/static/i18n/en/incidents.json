@@ -1,4 +1,13 @@
 {
+  "incidents.split.action": "Split incident",
+  "incidents.split.title": "New incident title",
+  "incidents.split.hint": "Select alert groups and affected services to move. Alert status, history and escalation stay unchanged.",
+  "incidents.split.preview": "Preview transfer",
+  "incidents.split.confirm": "Create incident and move links",
+  "incidents.split.summary": "{source} keeps its status, participants and comments. The selected links will move to a new incident “{target}” on the same team.",
+  "incidents.split.stale": "Transfer could not be confirmed. Reload the incident and review the selected links.",
+  "incidents.activity.events.incident_split_to": "Links moved to a new incident",
+  "incidents.activity.events.incident_split_from": "Split from incident",
   "incidents.assignment.source.group": "Group default",
   "incidents.assignment.source.service": "Service setting",
   "incidents.assignment.source.orchestration": "Orchestration rule",

@@ -637,6 +637,8 @@ PATCH  /api/incidents/{id}
 POST   /api/incidents/{id}/status
 POST   /api/incidents/{id}/close
 POST   /api/incidents/{id}/reopen
+POST   /api/incidents/{id}/split/preview
+POST   /api/incidents/{id}/split
 GET    /api/incidents/{id}/alert-groups
 POST   /api/incidents/{id}/alert-groups
 DELETE /api/incidents/{id}/alert-groups/{group_id}
@@ -930,18 +932,19 @@ Approved 2.5 scope: remove the legacy AlertGroup responder/stakeholder API and s
   Incident mapping exists; reconcile migrated, merged and intentionally skipped records;
 - never backfill an Incident solely to move legacy collaboration data.
 
-### IncidentRelay 2.6: Classification, relations and merge/split
+### IncidentRelay 2.6: Classification, relations and merge
 
 - AlertGroup classification and review policy;
 - review-required queue;
 - duplicate canonical AlertGroup/Incident targets;
 - `primary`, `related`, `symptom`, `duplicate` relations;
-- Incident merge and split;
+- Incident merge
 - technical AlertGroup merge/link reconciliation;
 - RBAC, audit, history and concurrency coverage.
 
 ### IncidentRelay 2.7: On-call Roles and Incident automation
 
+- #50 Incident split with a preview of selected AlertGroups and affected services
 - #59 On-call Roles and concurrent role-aware coverage;
 - role-aware Incident assignee/commander/responder suggestions;
 - persist concrete users rather than live schedule ownership links;

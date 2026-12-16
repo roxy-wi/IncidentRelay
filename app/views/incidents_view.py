@@ -17,6 +17,8 @@ from app.api.schemas.incidents import (
     IncidentLinkUpdateSchema,
     IncidentMergePreviewSchema,
     IncidentMergeConfirmSchema,
+    IncidentSplitPreviewSchema,
+    IncidentSplitConfirmSchema,
     IncidentTransitionSchema,
     IncidentUnlinkQuerySchema,
     IncidentUpdateSchema,
@@ -70,6 +72,7 @@ from app.services.incidents.responders import (
     team_help_options,
 )
 from app.services.incidents.merge import merge_incidents
+from app.services.incidents.split import split_incident
 from app.services.incidents.participants import assignment_options, assign_participants
 
 incidents_bp = Blueprint("incidents_api", __name__)
@@ -149,6 +152,36 @@ def preview_incident_merge(incident_id):
 @incidents_bp.post("/<int:incident_id>/merge")
 def confirm_incident_merge(incident_id):
     return _merge_incident(incident_id, preview=False)
+
+
+def _split_incident(incident_id, *, preview):
+    _, error = _get_incident_or_error(incident_id, respond=True)
+    if error:
+        return error
+    payload, error = validate_body(IncidentSplitPreviewSchema if preview else IncidentSplitConfirmSchema)
+    if error:
+        return error
+    try:
+        result = split_incident(
+            incident_id, user=_request_user(), api_token_id=current_api_token_id(), **payload.model_dump(),
+        )
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
+    except LookupError:
+        return make_error_response("not_found", "Incident not found", 404)
+    except IncidentValidationError as exc:
+        return _service_error(exc)
+    return jsonify(result), 200 if preview else 201
+
+
+@incidents_bp.post("/<int:incident_id>/split/preview")
+def preview_incident_split(incident_id):
+    return _split_incident(incident_id, preview=True)
+
+
+@incidents_bp.post("/<int:incident_id>/split")
+def confirm_incident_split(incident_id):
+    return _split_incident(incident_id, preview=False)
 
 
 @incidents_bp.route("", methods=["GET"])
@@ -1009,7 +1042,7 @@ def _activity_event_data(event, visible_groups):
             "participant_id", "stakeholder_id", "comment_id")
     data = {key: raw[key] for key in keys
             if key in raw and isinstance(raw[key], (str, int, bool, type(None)))}
-    if event.event_type in {"incident_merged_into", "incident_merged_from"}:
+    if event.event_type in {"incident_merged_into", "incident_merged_from", "incident_split_to", "incident_split_from"}:
         for key in ("source_incident_id", "target_incident_id"):
             if type(raw.get(key)) is int:
                 data[key] = raw[key]

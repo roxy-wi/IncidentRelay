@@ -1,4 +1,13 @@
 {
+  "incidents.split.action": "Dividir incidente",
+  "incidents.split.title": "Título del nuevo incidente",
+  "incidents.split.hint": "Seleccione los grupos de alertas y servicios afectados que desea trasladar. Se conservan el estado, el historial y el escalado de las alertas.",
+  "incidents.split.preview": "Revisar traslado",
+  "incidents.split.confirm": "Crear incidente y trasladar vínculos",
+  "incidents.split.summary": "{source} conserva su estado, participantes y comentarios. Los vínculos seleccionados pasarán al nuevo incidente «{target}» del mismo equipo.",
+  "incidents.split.stale": "No se pudo confirmar el traslado. Recargue el incidente y revise los vínculos seleccionados.",
+  "incidents.activity.events.incident_split_to": "Vínculos trasladados a un nuevo incidente",
+  "incidents.activity.events.incident_split_from": "Creado al dividir el incidente",
   "incidents.assignment.source.group": "Configuración del grupo",
   "incidents.assignment.source.service": "Configuración del servicio",
   "incidents.assignment.source.orchestration": "Regla de orquestación",

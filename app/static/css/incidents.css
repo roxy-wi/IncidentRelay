@@ -246,10 +246,18 @@ body.md-theme .incidents-inline-form > .btn {justify-self:end;width:auto;align-s
 
 /* Incident-specific content spacing; section headers use workspace_sections.css. */
 body.md-theme .incidents-workspace .incidents-operation-grid { padding: 20px; }
-body.md-theme #incident-merge { padding: 0 20px 20px; }
-body.md-theme #incident-merge summary { cursor: pointer; font-weight: 600; }
-body.md-theme #incident-merge[open] summary { margin-bottom: 12px; }
-body.md-theme #incident-merge-result { overflow-wrap: anywhere; }
+body.md-theme :is(#incident-merge, #incident-split) { padding: 0 20px 20px; }
+body.md-theme :is(#incident-merge, #incident-split) summary { cursor: pointer; font-weight: 600; }
+body.md-theme :is(#incident-merge, #incident-split)[open] summary { margin-bottom: 12px; }
+body.md-theme :is(#incident-merge-result, #incident-split-result) { overflow-wrap: anywhere; }
+body.md-theme #incident-split fieldset { border: 0; min-width: 0; margin: 0; padding: 0; }
+body.md-theme #incident-split legend { font-weight: 600; padding: 0 0 4px; }
+body.md-theme #incident-split fieldset > div { max-height: 14rem; overflow: auto; }
+body.md-theme #incident-split fieldset label {
+    display: flex; align-items: baseline; gap: 8px; padding: 5px 0;
+    cursor: pointer; overflow-wrap: anywhere; font-weight: normal;
+}
+body.md-theme #incident-split input[type="checkbox"] { flex: 0 0 auto; width: auto; }
 body.md-theme .incidents-workspace .incidents-linked-groups { padding: 20px 20px 16px; }
 body.md-theme .incidents-workspace .incidents-link-controls { padding: 0 20px 20px; }
 body.md-theme .incidents-workspace .incidents-collaboration-card > .incidents-collection,

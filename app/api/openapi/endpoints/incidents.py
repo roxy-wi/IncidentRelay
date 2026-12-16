@@ -616,6 +616,53 @@ def _merge_path(standard_errors, *, preview):
     }}
 
 
+def _split_path(standard_errors, *, preview):
+    identifier = {"type": "integer", "minimum": 1}
+    title = {"type": "string", "minLength": 1, "maxLength": 255}
+    ids = {"type": "array", "uniqueItems": True, "items": identifier}
+    token = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    fields = {"title": title, "alert_group_ids": ids, "service_ids": ids}
+    required = ["title"]
+    if preview:
+        group = {"type": "object", "properties": {
+            "id": identifier, "source_link_id": identifier, "title": title,
+            "relation_type": {"type": "string"}, "status": {"type": "string"},
+        }}
+        service = {"type": "object", "properties": {
+            "id": identifier, "source_link_id": identifier, "name": {"type": "string"},
+        }}
+        result = {
+            "source": {"type": "object", "properties": {"id": identifier, "title": title, "row_version": identifier}},
+            "target": {"type": "object", "properties": {"title": title, "team_id": identifier}},
+            "alert_groups": {"type": "array", "items": group},
+            "services": {"type": "array", "items": service},
+            "preview_token": token,
+        }
+    else:
+        fields["preview_token"] = token
+        required.append("preview_token")
+        result = {"source_incident_id": identifier, "target_incident_id": identifier}
+    return {"post": {
+        "tags": ["incidents"], "security": [{"bearerAuth": []}],
+        "summary": "Preview Incident split" if preview else "Confirm Incident split",
+        "description": (
+            "Move selected links from an open Incident to a new Incident on the same team. "
+            "Select at least one linked AlertGroup or affected service. Confirm with the same "
+            "selection, title and preview_token. A stale or repeated confirmation returns 409. "
+            "The original Incident remains open and technical alerts are unchanged."
+        ),
+        "parameters": [path_param("incident_id", "Source Incident id.")],
+        "requestBody": json_body("New Incident title and selected resource IDs.", {
+            "type": "object", "additionalProperties": False, "required": required, "properties": fields,
+            "anyOf": [{"required": [key], "properties": {key: {**ids, "minItems": 1}}}
+                      for key in ("alert_group_ids", "service_ids")],
+        }),
+        "responses": {"200" if preview else "201": response("Split preview." if preview else "Incident created.", {
+            "type": "object", "required": list(result), "properties": result,
+        }), **standard_errors},
+    }}
+
+
 def tags():
     return [
         {
@@ -726,6 +773,8 @@ def paths():
         },
         "/api/incidents/{incident_id}/merge/preview": _merge_path(standard_errors, preview=True),
         "/api/incidents/{incident_id}/merge": _merge_path(standard_errors, preview=False),
+        "/api/incidents/{incident_id}/split/preview": _split_path(standard_errors, preview=True),
+        "/api/incidents/{incident_id}/split": _split_path(standard_errors, preview=False),
         "/api/incidents/{incident_id}/status": {
             "post": {
                 "tags": ["incidents"],
