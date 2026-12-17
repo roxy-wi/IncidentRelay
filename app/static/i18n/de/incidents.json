@@ -1,4 +1,6 @@
 {
+  "incidents.activity.orchestration": "Ereignisorchestrierung",
+  "incidents.activity.automation_origin": "Orchestrierung Nr. {orchestration} · {rule} · Ausführung Nr. {execution}",
   "incidents.assignment.duty": "Bereitschaft nach Rolle suchen",
   "incidents.assignment.as_of": "Bereitschaft um {time}",
   "incidents.split.action": "Vorfall aufteilen",

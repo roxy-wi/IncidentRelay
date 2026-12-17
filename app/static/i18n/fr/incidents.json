@@ -1,4 +1,6 @@
 {
+  "incidents.activity.orchestration": "Orchestration des événements",
+  "incidents.activity.automation_origin": "Orchestration n° {orchestration} · {rule} · exécution n° {execution}",
   "incidents.assignment.duty": "Rechercher les personnes d’astreinte par rôle",
   "incidents.assignment.as_of": "Astreinte à {time}",
   "incidents.split.action": "Scinder l’incident",

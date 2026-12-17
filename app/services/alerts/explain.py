@@ -245,6 +245,20 @@ class AlertExplainTrace:
 
         return self
 
+    def incident_automation(self, execution_ids, result, group_id):
+        """Complete the pre-routing rule snapshots before flushing this intake."""
+        for step in self._pending_steps:
+            if step["stage"] != "orchestration":
+                continue
+            runtime = step["data"].get("orchestration") or {}
+            for run in runtime.get("executions", ()):
+                if run.get("execution_id") in execution_ids:
+                    run["trace"]["incident_automation"] = result
+        self.step(
+            "orchestration", "incident_automation", "success" if result["incident_id"] else "skipped",
+            "Incident automation", result["outcome"], alert_group_id=group_id, **result,
+        )
+
     def _flush_steps(self):
         if not self._pending_steps or self.row is None:
             return

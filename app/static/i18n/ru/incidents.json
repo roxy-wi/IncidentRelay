@@ -1,4 +1,6 @@
 {
+  "incidents.activity.orchestration": "Оркестрация событий",
+  "incidents.activity.automation_origin": "Оркестрация №{orchestration} · {rule} · выполнение №{execution}",
   "incidents.assignment.duty": "Искать дежурных по роли",
   "incidents.assignment.as_of": "Дежурства на {time}",
   "incidents.split.action": "Разделить инцидент",

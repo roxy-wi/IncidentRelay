@@ -32,10 +32,12 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
         {"name": "Stage only", "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "stage"},
          "actions": [{"type": "set_title", "value": "Staging"}]},
         {"name": "Production <API>", "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "prod"},
-         "actions": [{"type": "set_title", "value": "Proposed title"}]},
+         "actions": [{"type": "set_title", "value": "Proposed title"}, {"type": "declare_incident"}]},
     ], mode="shadow")
     _publish(group, [
-        {"name": "Page on call", "condition_tree": {}, "actions": [{"type": "set_severity", "value": "critical"}]},
+        {"name": "Page on call", "condition_tree": {}, "actions": [
+            {"type": "set_severity", "value": "critical"}, {"type": "declare_incident"},
+        ]},
     ], scope="service", service=service)
     full = upsert_alert(_event(route, dedup="explain-full"))
     monkeypatch.setattr(Config, "ALERT_EXPLAIN_TRACE_LEVEL", "compact")
@@ -59,6 +61,8 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
             "latestTrace": repeated.trace_id,
             "childId": repeated.alert_id,
             "orchestrationId": orchestration.id,
+            "routeId": route.id,
+            "source": route.source,
             "adminToken": create_access_token(admin)[0],
         }
         result = subprocess.run(

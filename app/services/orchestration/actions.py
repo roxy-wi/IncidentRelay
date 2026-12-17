@@ -38,6 +38,7 @@ MAX_REOPEN_WINDOW_SECONDS = 86_400
 FAILURE_MODES = frozenset({"continue", "stop_rule", "stop_orchestration"})
 PROCESS_DISPOSITIONS = frozenset({"process", "suppress", "pause", "drop"})
 EVENT_ACTIONS = frozenset({"trigger", "resolve"})
+INCIDENT_ACTIONS = frozenset({"declare_incident", "attach_to_open_incident"})
 TRACE_LEVELS = frozenset({"full", "compact", "disabled"})
 
 _TEXT_FIELD_ACTIONS = {
@@ -64,6 +65,7 @@ SUPPORTED_ACTION_TYPES = frozenset(
     | set(_TEXT_FIELD_ACTIONS)
     | set(_ROUTING_ACTIONS)
     | set(_POLICY_ACTIONS)
+    | INCIDENT_ACTIONS
     | {
         "set_coordinator",
         "set_event_action",
@@ -452,6 +454,9 @@ def validate_action(action: Any, *, path: str = "action") -> List[ValidationIssu
             )
         )
 
+    if action_type in INCIDENT_ACTIONS and action.keys() - {"type", "on_failure"}:
+        issues.append(ValidationIssue(path, "unexpected_parameter", "Incident actions take no target or value"))
+
     if action_type in _TEXT_FIELD_ACTIONS or action_type in {"set_event_action", "set_label", "set_custom_field", "add_note"}:
         issues.extend(_validate_value_source(action, path=path))
 
@@ -624,6 +629,13 @@ def _disposition_reason(
 
 def _execute_action(action: Mapping[str, Any], state: EventActionState, *, path: str) -> Tuple[Any, Any, Tuple[str, ...], str]:
     action_type = action["type"]
+
+    if action_type in INCIDENT_ACTIONS:
+        planned = state.result.setdefault("incident_actions", [])
+        before = list(planned)
+        if action_type not in planned:
+            planned.append(action_type)
+        return before, list(planned), (), "continue"
 
     if action_type in _TEXT_FIELD_ACTIONS:
         target = _TEXT_FIELD_ACTIONS[action_type]
@@ -889,8 +901,8 @@ def execute_actions(
                     index=index,
                     action_type=action_type,
                     success=True,
-                    code="action_applied",
-                    reason="action applied",
+                    code="action_planned" if action_type in INCIDENT_ACTIONS else "action_applied",
+                    reason="incident action planned" if action_type in INCIDENT_ACTIONS else "action applied",
                     before=before,
                     after=after,
                     references=references,

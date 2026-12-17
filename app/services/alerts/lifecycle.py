@@ -46,6 +46,7 @@ from app.services.alerts.priority import (
 from app.services.incidents.priority_policies.resolver import resolve_incident_priority
 from app.services.alerts.result import AlertProcessingResult
 from app.services.metrics import record_alert_group_action
+from app.services.incidents.automation import apply_incident_actions
 from app.services.incidents.coordinator import record_orchestration_role
 from app.services.orchestration.runtime import (
     attach_runtime_executions,
@@ -601,6 +602,8 @@ def _handle_existing_alert(
             created_group=created_group,
         )
 
+        apply_incident_actions(group, existing_alert, runtime, trace)
+
     refresh_alert_group_correlations_safely(group, reason="existing_alert_update")
 
     if getattr(group, "service_id", None):
@@ -1103,6 +1106,10 @@ def _upsert_alert(alert_data, trace, runtime=None):
                         "Another intake created this child Alert while this request waited for the grouping lock.",
                         alert_id=raced.id, group_id=raced.group_id,
                     )
+                    if runtime and runtime.incident_actions:
+                        locked_group = incident_core_repo.lock_alert_group(raced.group_id)
+                        require_intake_target(locked_group, route)
+                        apply_incident_actions(locked_group, raced, runtime, trace)
                     trace.processed(
                         group=raced.group, alert=raced, created_group=False,
                         outcome="updated",
@@ -1383,6 +1390,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
                 ),
                 created_group=created_group,
             )
+            apply_incident_actions(group, alert, runtime, trace)
     except Exception:
         logger.exception(
             "alert persistence failed",

@@ -661,6 +661,33 @@ Examples of invalid combinations:
 
 In hybrid mode such a candidate is rejected and legacy processing may continue. In orchestration compatibility mode the failure can block processing.
 
+### Create or link an Incident
+
+Add these actions to rules that select the signals you want to act on, for example by service and severity. Both actions use the final AlertGroup and take no parameters.
+
+| Actions | No matches | One match | Several matches |
+|---|---|---|---|
+| `declare_incident` | Create | Skip | Skip |
+| `attach_to_open_incident` | Skip | Link | Skip |
+| Both | Create | Link | Skip |
+
+To link to an existing Incident and create one if none matches, include both entries in the action list.
+
+```json
+[
+  {"type": "attach_to_open_incident"},
+  {"type": "declare_incident"}
+]
+```
+
+The team, service and case-sensitive title must match exactly. An AlertGroup without a service matches only Incidents without a service. Eligible statuses are `declared`, `investigating`, `identified` and `monitoring`. Actions from matching rules are evaluated together after routing. The order of these two actions does not matter.
+
+Creation adds a `primary` link. Linking to an existing Incident adds a `related` link. A current or previous link prevents another automated action for the same AlertGroup, preserving manual unlinks. Technical escalation and on-call assignment keep their own rules.
+
+Recovery, notification suppression, shelving and `drop` do not create an Incident. A paused event runs the action at activation if its published version is still active. If another operation holds the Incident lock, the execution records `busy`. The next matching event can retry.
+
+Simulation previews the decision for a new AlertGroup. Shadow mode only records the plan. Check execution history for the actual outcome or skip reason. Incident activity and audit identify the automated actor. Rule and execution references in Incident activity require permission to view executions.
+
 ### Set grouping
 
 `set_grouping` can define:

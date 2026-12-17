@@ -116,7 +116,12 @@ ACTION_SCHEMA = {
         "type": {
             "type": "string",
             "enum": sorted(SUPPORTED_ACTION_TYPES),
-            "description": "Deterministic built-in action type.",
+            "description": (
+                "Deterministic built-in action type. declare_incident creates an Incident only "
+                "when none is open with the same team, service and title. attach_to_open_incident "
+                "links the AlertGroup to a unique match. Combine both to link or create. Neither "
+                "takes parameters, overrides a previous link, or mutates data in simulation or shadow mode."
+            ),
             "example": "set_severity",
         },
         "value": {

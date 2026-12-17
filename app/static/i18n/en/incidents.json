@@ -1,4 +1,6 @@
 {
+  "incidents.activity.orchestration": "Event Orchestration",
+  "incidents.activity.automation_origin": "Orchestration #{orchestration} · {rule} · execution #{execution}",
   "incidents.assignment.duty": "Find on-call users by role",
   "incidents.assignment.as_of": "On duty as of {time}",
   "incidents.split.action": "Split incident",

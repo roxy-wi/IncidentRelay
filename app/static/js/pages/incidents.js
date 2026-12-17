@@ -871,7 +871,8 @@ function renderIncidentEvents(events) {
     }
     events.forEach(function (event) {
         const reopened = event.event_type === "incident_reopened_by_alert_group";
-        const actor = event.actor_id
+        const automated = event.data?.source === "orchestration";
+        const actor = automated ? i18n.t("incidents.activity.orchestration") : event.actor_id
             ? incidentUserLabel(event.actor, event.actor_id)
             : i18n.t("incidents.activity.system");
         const title = event.record_type === "comment" ? event.message
@@ -890,6 +891,13 @@ function renderIncidentEvents(events) {
                 + " · " + actor + " · " + formatDateTimeMinutes(event.created_at)
             ));
 
+        if (automated && data.execution_id && data.rule_path) {
+            detail.append($("<div>").addClass("table-subtitle").text(
+                i18n.t("incidents.activity.automation_origin", {
+                    orchestration: data.orchestration_id, rule: data.rule_path, execution: data.execution_id
+                })
+            ));
+        }
         if ((reopened || event.event_type === "incident_status_changed") && data.from && data.to) {
             detail.append($("<div>").addClass("table-subtitle")
                 .text(incidentStatusLabel(data.from) + " → " + incidentStatusLabel(data.to)));

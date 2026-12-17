@@ -27,6 +27,7 @@ from app.services.integrations.normalizers.registry import (
     normalize_for_source,
 )
 from app.services.orchestration.actions import EventActionState
+from app.services.incidents.automation import preview_incident_actions
 from app.services.incidents.coordinator import resolve_coordinator
 from app.services.orchestration.runtime import (
     RuntimeOrchestrationError,
@@ -314,7 +315,7 @@ def _selected_summary(
         }, errors
 
     selected_service = _service_for_context(route, service, event, context["event"])
-    return {
+    selected = {
         "coordinator": resolve_coordinator(
             orchestration.group_id, selected_service, context["result"].get("coordinator_role_id"),
         ),
@@ -325,7 +326,10 @@ def _selected_summary(
         "priority_policy": _entity_summary(priority),
         "notification_policy": _entity_summary(notification),
         "grouping": copy.deepcopy(grouping or {}),
-    }, errors
+    }
+    if context["result"].get("incident_actions"):
+        selected["incident_automation"] = preview_incident_actions(context, team, selected_service)
+    return selected, errors
 
 
 def _disposition(context: Mapping[str, Any]) -> Dict[str, Any]:

@@ -1,4 +1,6 @@
 {
+  "incidents.activity.orchestration": "Orquestación de eventos",
+  "incidents.activity.automation_origin": "Orquestación n.º {orchestration} · {rule} · ejecución n.º {execution}",
   "incidents.assignment.duty": "Buscar personal de guardia por rol",
   "incidents.assignment.as_of": "De guardia a las {time}",
   "incidents.split.action": "Dividir incidente",

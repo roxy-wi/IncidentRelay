@@ -1,4 +1,6 @@
 {
+  "incidents.activity.orchestration": "事件编排",
+  "incidents.activity.automation_origin": "编排 #{orchestration} · {rule} · 执行 #{execution}",
   "incidents.assignment.duty": "按角色查找值班人员",
   "incidents.assignment.as_of": "{time} 的值班情况",
   "incidents.split.action": "拆分事件",

@@ -66,6 +66,8 @@ async function main() {
         assert.match(await skipped.innerText(), /Not matched/i);
         assert.match(await skipped.innerText(), /labels.environment.*stage.*actual.*prod/);
         assert.match(await rules.innerText(), /set_title.*original.*→.*Proposed title/);
+        await details.getByRole("tab", {name: "Summary"}).click();
+        assert.match(await details.locator("#orchestration-execution-summary").innerText(), /Planned only/);
         await details.getByRole("tab", {name: "Changes"}).click();
         assert.match(await details.locator("#orchestration-execution-changes").innerText(), /event.title/);
         await details.getByRole("tab", {name: "Raw JSON"}).click();
@@ -80,6 +82,8 @@ async function main() {
         await runs.filter({hasText: "Page on call"}).getByRole("button").click();
         assert.match(await rules.innerText(), /set_severity.*critical/);
         assert.ok(await rules.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        await details.getByRole("tab", {name: "Summary"}).click();
+        assert.match(await details.locator("#orchestration-execution-summary").innerText(), /Incident created #\d+/);
         await details.locator(".app-modal-close").click();
         const summary = page.locator("#alert-explain-summary");
         await page.locator('[data-alert-details-tab="summary"]').click();
@@ -144,6 +148,13 @@ async function main() {
 
         await context.addCookies([{name: "incidentrelay_jwt", value: fixture.adminToken, url: fixture.baseUrl}]);
         await page.goto(workspace);
+        await page.locator('[data-orchestration-tab="simulator"]').click();
+        await page.locator("#orchestration-simulation-payload").fill(JSON.stringify({
+            source: fixture.source, forced_route_id: fixture.routeId, dedup_key: "preview",
+            title: "Test", labels: {environment: "prod"}
+        }));
+        await page.locator("#orchestration-run-simulation").click();
+        await page.locator("#orchestration-simulation-view").getByText("Would create an incident for a new alert group", {exact: true}).first().waitFor();
         await page.locator('[data-orchestration-tab="versions"]').click();
         await versionMenu.click();
         await page.getByRole("menuitem", {name: "Rollback"}).waitFor();

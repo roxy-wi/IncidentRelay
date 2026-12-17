@@ -126,6 +126,12 @@ function orchestrationExecutionTracePresentation(row, trace) {
     const state = context.result || {};
     const selected = orchestrationExecutionTraceSelected(context);
     const disposition = state.disposition || row.disposition || "process";
+    if (trace.incident_automation) {
+        selected.incident_automation = trace.incident_automation.outcome;
+        selected.incident_id = trace.incident_automation.incident_id;
+    } else if (state.incident_actions?.length) {
+        selected.incident_automation = trace.applied && ["pause", "drop"].includes(disposition) ? disposition : "planned";
+    }
     const errors = [];
     if (trace.error) { errors.push(typeof trace.error === "string" ? trace.error : orchestrationJson(trace.error)); }
     if (trace.rejected_reason) { errors.push(typeof trace.rejected_reason === "string" ? trace.rejected_reason : orchestrationJson(trace.rejected_reason)); }

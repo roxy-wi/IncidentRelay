@@ -1,9 +1,17 @@
 import copy
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
 
 import pytest
 
+from app.modules.common import utc_now
 from app.modules.db import alerts_repo, incidents_repo
 from app.modules.db.models import (
+    AuditLog,
+    Incident,
+    IncidentAlertGroupLink,
+    IncidentEvent,
     EventOrchestration,
     AlertEvent,
     Alert,
@@ -27,7 +35,9 @@ from app.modules.db.orchestrations_repo import (
     set_runtime_state,
 )
 from app.services.incidents.coordinator import alert_group_role_id, set_coordinator
+from app.services.incidents import core
 from app.services.incidents.core import create_incident_from_alert_group
+from app.services.orchestration.pending import process_due_pending_events
 from app.services.orchestration.cache import PublishedDefinitionCache
 from app.services.orchestration.simulator import simulate_event
 from app.services.orchestration.runtime import (
@@ -36,6 +46,7 @@ from app.services.orchestration.runtime import (
     run_service_orchestration,
 )
 from app.services.alerts.lifecycle import upsert_alert
+from app.services.alerts.shelving import shelve_alert_group
 from app.services.notifications.policies.resolver import resolve_notification_channels
 from app.services.routing.service_resolution import resolve_alert_service
 from tests.factories import (
@@ -79,7 +90,8 @@ def orchestration_tables(db):
     yield
 
 
-def _publish(group, rules, *, scope="global", service=None, mode="active", compatibility="hybrid"):
+def _publish(group, rules, *, scope="global", service=None, mode="active", compatibility="hybrid",
+             confirm_catch_all_drop=False):
     user = create_user(group=group)
     orchestration = create_orchestration(
         group_id=group.id,
@@ -90,7 +102,7 @@ def _publish(group, rules, *, scope="global", service=None, mode="active", compa
     )
     draft = get_or_create_draft(orchestration.id, actor_id=user.id)
     replace_draft_rules(draft.id, rules)
-    publish_draft(orchestration.id, actor_id=user.id)
+    publish_draft(orchestration.id, actor_id=user.id, confirm_catch_all_drop=confirm_catch_all_drop)
     return set_runtime_state(
         orchestration.id,
         enabled=True,
@@ -106,6 +118,261 @@ def _always(actions):
         "actions": actions,
         "processing_mode": "continue",
     }]
+
+
+def _incident_signal(route, key="first"):
+    return {
+        "source": route.source, "forced_route_id": route.id,
+        "dedup_key": key, "title": "Payment failed", "labels": {"host": key},
+    }
+
+
+def _incident_result():
+    return OrchestrationExecution.select().order_by(
+        OrchestrationExecution.id.desc(),
+    ).get().trace_json["incident_automation"]
+
+
+def test_automated_declaration_and_link_are_atomic_and_idempotent(db):
+    group = create_group()
+    team = create_team(group)
+    service = create_service(team)
+    route = create_route(team, service=service, group_by=["host"])
+    role = OnCallRole.get(team=create_team(group), slug="incident_commander")
+    orchestration = _publish(group, _always([
+        {"type": "set_coordinator", "coordinator_role_id": role.id},
+        {"type": "declare_incident"}, {"type": "attach_to_open_incident"},
+    ]))
+    first = _incident_signal(route)
+    second = _incident_signal(route, "second")
+
+    def preview(event):
+        return simulate_event(orchestration.id, event, version_id=orchestration.active_version_id)["selected"]
+
+    assert preview(first)["incident_automation"] == "would_create"
+    assert not Incident.select().exists()
+    initial = upsert_alert(dict(first))
+    incident = Incident.get()
+    assert (incident.team_id, incident.service_id) == (team.id, service.id)
+    assert incident.coordinator["role_id"] == role.id
+    assert _incident_result() == {"outcome": "created", "incident_id": incident.id}
+    assert preview(second)["incident_automation"] == "would_link"
+    assert IncidentAlertGroupLink.select().count() == 1
+    other = upsert_alert(dict(second))
+    assert other.group_id != initial.group_id
+    assert _incident_result() == {"outcome": "linked", "incident_id": incident.id}
+    upsert_alert(dict(first))
+    upsert_alert(dict(second))
+    assert _incident_result()["outcome"] == "previous_link"
+    assert Incident.select().count() == 1
+    assert AlertGroup.select().count() == 2
+    assert [(link.alert_group_id, link.relation_type) for link in
+            IncidentAlertGroupLink.select().order_by(IncidentAlertGroupLink.id)] == [
+        (initial.group_id, "primary"), (other.group_id, "related"),
+    ]
+    events = list(IncidentEvent.select().where(IncidentEvent.incident == incident))
+    assert len(events) == 3
+    for event in events:
+        assert event.user_id is None and event.data["source"] == "orchestration"
+        assert event.data["rule_path"] == "rules[0]"
+        assert OrchestrationExecution.get_by_id(event.data["execution_id"]).version_id == orchestration.active_version_id
+    audit = AuditLog.get(AuditLog.action == "incident.declare")
+    assert audit.data["orchestration_id"] == orchestration.id
+    assert audit.data["action"] == "declare_incident"
+    assert audit.user_id is None
+
+
+@pytest.mark.parametrize(("actions", "matches", "outcome"), [
+    (["declare_incident"], 1, "similar_open"),
+    (["attach_to_open_incident"], 0, "no_match"),
+    (["declare_incident", "attach_to_open_incident"], 2, "ambiguous"),
+])
+def test_incident_automation_never_guesses_or_changes_technical_state(db, actions, matches, outcome):
+    group = create_group()
+    team = create_team(group)
+    service = create_service(team)
+    route = create_route(team, service=service)
+    signal = _incident_signal(route)
+    _publish(group, _always([{"type": name} for name in actions]))
+    for _ in range(matches):
+        core.create_incident(team_id=team.id, service_id=service.id, title=signal["title"])
+    result = upsert_alert(signal)
+    assert result.group.status == result.alert.status == "firing"
+    assert _incident_result()["outcome"] == outcome
+    assert Incident.select().count() == matches
+    assert not IncidentAlertGroupLink.select().exists()
+
+
+def test_incident_automation_is_scoped_and_respects_manual_unlink(db):
+    group = create_group()
+    team = create_team(group)
+    route = create_route(team)
+    signal = _incident_signal(route)
+    _publish(group, _always([{"type": "attach_to_open_incident"}, {"type": "declare_incident"}]))
+    for owner in (create_team(create_group()), create_team(group)):
+        core.create_incident(team_id=owner.id, title=signal["title"])
+    core.create_incident(team_id=team.id, service_id=create_service(team).id, title=signal["title"])
+    result = upsert_alert(dict(signal))
+    link = IncidentAlertGroupLink.get()
+    assert link.incident.team_id == team.id and link.incident.service_id is None
+    core.unlink_alert_group(link.incident_id, result.group_id)
+    upsert_alert(dict(signal))
+    assert _incident_result()["outcome"] == "previous_link"
+    assert IncidentAlertGroupLink.select().count() == 1
+    assert IncidentAlertGroupLink.get().removed_at
+
+
+def test_link_ignores_resolved_incident_and_different_title_case(db):
+    group = create_group()
+    team = create_team(group)
+    signal = _incident_signal(create_route(team))
+    _publish(group, _always([{"type": "attach_to_open_incident"}]))
+    core.create_incident(team_id=team.id, title=signal["title"].lower())
+    old = core.create_incident(team_id=team.id, title=signal["title"])
+    for status in ("investigating", "resolved"):
+        old = core.transition_incident(old.id, status, expected_version=old.row_version)
+    current = core.create_incident(team_id=team.id, title=signal["title"])
+    upsert_alert(signal)
+    assert _incident_result() == {"outcome": "linked", "incident_id": current.id}
+    assert IncidentAlertGroupLink.get().incident_id == current.id
+
+
+def test_repeat_after_manual_shelve_does_not_declare(db):
+    group = create_group()
+    signal = _incident_signal(create_route(create_team(group)))
+    first = upsert_alert(dict(signal))
+    shelve_alert_group(first.group_id, duration_seconds=3600, message_updater=lambda *args, **kwargs: None)
+    _publish(group, _always([{"type": "declare_incident"}]))
+    assert upsert_alert(dict(signal)).group_id == first.group_id
+    assert _incident_result()["outcome"] == "suppress"
+    assert not Incident.select().exists()
+
+
+@pytest.mark.parametrize("mode", ["shadow", "drop", "suppress", "resolve"])
+def test_non_actionable_events_never_declare(db, mode):
+    group = create_group()
+    route = create_route(create_team(group))
+    actions = [{"type": "declare_incident"}]
+    if mode in {"drop", "suppress"}:
+        actions.append({"type": mode, "reason": "test"})
+    elif mode == "resolve":
+        actions.append({"type": "set_event_action", "value": "resolve"})
+    _publish(group, _always(actions), mode="shadow" if mode == "shadow" else "active",
+             confirm_catch_all_drop=mode == "drop")
+    upsert_alert(_incident_signal(route))
+    assert not Incident.select().exists()
+    assert not IncidentAlertGroupLink.select().exists()
+    if mode == "shadow":
+        trace = OrchestrationExecution.get().trace_json
+        assert not trace["applied"] and "incident_automation" not in trace
+        assert trace["result"]["rules"][0]["actions"][0]["code"] == "action_planned"
+
+
+@pytest.mark.parametrize("disable", [False, True])
+def test_paused_declaration_checks_publication_at_activation(db, disable):
+    group = create_group()
+    route = create_route(create_team(group))
+    orchestration = _publish(group, _always([{"type": "declare_incident"}, {"type": "pause", "seconds": 30}]))
+    upsert_alert(_incident_signal(route))
+    assert not Incident.select().exists()
+    if disable:
+        orchestration.enabled = False
+        orchestration.save(only=[EventOrchestration.enabled])
+    assert process_due_pending_events(now=utc_now() + timedelta(minutes=2))["activated"] == 1
+    assert AlertGroup.select().count() == 1
+    assert Incident.select().count() == (0 if disable else 1)
+    assert _incident_result()["outcome"] == ("unavailable" if disable else "created")
+
+
+def test_incident_automation_rolls_back_rejected_link(db, monkeypatch):
+    group = create_group()
+    route = create_route(create_team(group))
+    _publish(group, _always([{"type": "declare_incident"}]))
+
+    def reject(*args, **kwargs):
+        raise core.IncidentConflictError("concurrent link")
+
+    monkeypatch.setattr(core, "link_alert_group", reject)
+    assert upsert_alert(_incident_signal(route)).group_id
+    assert not Incident.select().exists()
+    assert not IncidentEvent.select().exists()
+    assert not AuditLog.select().where(AuditLog.action == "incident.declare").exists()
+    assert _incident_result()["outcome"] == "rejected"
+
+
+def test_automated_incident_activity_respects_execution_scope(client, admin_user, admin_headers):
+    from tests.security.test_token_authorization import personal_token
+
+    group = create_group()
+    route = create_route(create_team(group))
+    _publish(group, _always([{"type": "declare_incident"}]))
+    upsert_alert(_incident_signal(route))
+    url = f"/api/incidents/{Incident.get().id}"
+    limited, _ = personal_token(admin_user, scopes=["incidents:read"])
+    for headers, allowed in ((admin_headers, True), (limited, False)):
+        for suffix in ("", "/activity", "/events"):
+            response = client.get(url + suffix, headers=headers)
+            assert response.status_code == 200
+            events = response.json if suffix else response.json["events"]
+            data = next(item["data"] for item in events if item["event_type"] == "incident_declared")
+            assert data["source"] == "orchestration"
+            for key in ("execution_id", "orchestration_id", "rule_path", "version_id"):
+                assert (key in data) == allowed
+
+
+def test_incident_action_rejects_unscoped_target(db):
+    group = create_group()
+    with pytest.raises(OrchestrationValidationError):
+        _publish(group, _always([{"type": "attach_to_open_incident", "incident_id": 1}]))
+
+
+@pytest.mark.postgresql
+def test_busy_incident_defers_link_until_next_signal(db):
+    if "postgres" not in db.__class__.__name__.lower():
+        pytest.skip("requires PostgreSQL")
+    group = create_group()
+    team = create_team(group)
+    _publish(group, _always([{"type": "declare_incident"}, {"type": "attach_to_open_incident"}]))
+    signal = _incident_signal(create_route(team))
+    incident = core.create_incident(team_id=team.id, title=signal["title"])
+
+    def ingest():
+        with db.connection_context():
+            return upsert_alert(dict(signal)).group_id
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with core.mutable_incident(incident.id):
+            group_id = pool.submit(ingest).result(timeout=8)
+    assert _incident_result()["outcome"] == "busy"
+    assert not IncidentAlertGroupLink.select().exists()
+    assert Incident.select().count() == 1
+    assert upsert_alert(dict(signal)).group_id == group_id
+    assert _incident_result() == {"outcome": "linked", "incident_id": incident.id}
+    assert IncidentAlertGroupLink.get().alert_group_id == group_id
+
+
+@pytest.mark.postgresql
+def test_concurrent_declarations_across_routes_share_one_incident(db):
+    if "postgres" not in db.__class__.__name__.lower():
+        pytest.skip("requires PostgreSQL")
+    group = create_group()
+    team = create_team(group)
+    _publish(group, _always([{"type": "declare_incident"}, {"type": "attach_to_open_incident"}]))
+    events = [_incident_signal(create_route(team), key) for key in ("east", "west")]
+    barrier = Barrier(2)
+
+    def ingest(event):
+        with db.connection_context():
+            barrier.wait(timeout=10)
+            return upsert_alert(event).group_id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        groups = list(pool.map(ingest, events))
+    assert len(set(groups)) == 2
+    assert Incident.select().count() == 1
+    links = list(IncidentAlertGroupLink.select())
+    assert {link.alert_group_id for link in links} == set(groups)
+    assert sorted(link.relation_type for link in links) == ["primary", "related"]
 
 
 def test_coordinator_override_reaches_declaration_and_preserves_alert_ownership(db):

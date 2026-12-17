@@ -25,6 +25,8 @@ from app.api.schemas.incidents import (
 )
 from app.modules.db import incident_core_repo, incidents_repo
 from app.services.audit import current_api_token_id
+from app.services.authorization import current_authorization, token_allows_operation
+from app.services.orchestration.permissions import VIEW_EXECUTIONS, has_orchestration_permission
 from app.services.incidents.core import _audit
 from app.db import database_proxy as db
 from app.modules.common import as_utc_aware, utc_now
@@ -282,7 +284,7 @@ def get_incident(incident_id):
         serialize_incident_link(link, current_user=_request_user())
         for link in _visible_alert_group_links(incident)
     ]
-    payload["events"] = [serialize_incident_event(event) for event in incident_core_repo.list_events(incident.id)]
+    payload["events"] = _incident_events(incident)
     return jsonify(payload)
 
 
@@ -527,12 +529,35 @@ def unlink_incident_alert_group(incident_id, group_id):
     return jsonify({"unlinked": True, "link": serialize_incident_link(link, current_user=_request_user())})
 
 
+def _can_read_execution(incident):
+    """Incident readers may see the actor, but trace references require their own scope."""
+    token = current_authorization().token
+    return bool(incident.team_id and (
+        token is None or token_allows_operation(token, ["orchestrations:read"])
+    ) and has_orchestration_permission(_request_user(), incident.team.group_id, VIEW_EXECUTIONS))
+
+
+_EXECUTION_FIELDS = ("orchestration_id", "version_id", "execution_id", "rule_path")
+
+
+def _incident_events(incident):
+    events = [serialize_incident_event(event) for event in incident_core_repo.list_events(incident.id)]
+    automated = [
+        event for event in events
+        if isinstance(event["data"], dict) and event["data"].get("source") == "orchestration"
+    ]
+    if automated and not _can_read_execution(incident):
+        for event in automated:
+            event["data"] = {key: value for key, value in event["data"].items() if key not in _EXECUTION_FIELDS}
+    return events
+
+
 @incidents_bp.route("/<int:incident_id>/events", methods=["GET"])
 def list_incident_events(incident_id):
     incident, error = _get_incident_or_error(incident_id)
     if error:
         return error
-    return jsonify([serialize_incident_event(event) for event in incident_core_repo.list_events(incident.id)])
+    return jsonify(_incident_events(incident))
 
 
 # Collaboration data belongs to the operational Incident, never to AlertGroup.
@@ -1032,7 +1057,7 @@ def update_incident_responder_view(incident_id, responder_id):
 
 # Activity is a read model, not a migration or a duplication of technical comments.
 # Unlinked and unauthorized AlertGroups must never contribute technical data.
-def _activity_event_data(event, visible_groups):
+def _activity_event_data(event, visible_groups, *, can_read_execution=False):
     """Expose presentation fields, checking referenced objects independently."""
     raw = getattr(event, "data", None)
     raw = raw if isinstance(raw, dict) else {}
@@ -1042,6 +1067,8 @@ def _activity_event_data(event, visible_groups):
             "participant_id", "stakeholder_id", "comment_id")
     data = {key: raw[key] for key in keys
             if key in raw and isinstance(raw[key], (str, int, bool, type(None)))}
+    if can_read_execution and data.get("source") == "orchestration" and isinstance(event, IncidentEvent):
+        data.update({key: raw[key] for key in _EXECUTION_FIELDS if isinstance(raw.get(key), (int, str))})
     if event.event_type in {"incident_merged_into", "incident_merged_from", "incident_split_to", "incident_split_from"}:
         for key in ("source_incident_id", "target_incident_id"):
             if type(raw.get(key)) is int:
@@ -1075,10 +1102,11 @@ def _incident_activity_rows(incident, *, limit=200):
     """Merge bounded, attributed streams without copying technical comments."""
     visible_groups = {link.alert_group_id for link in _visible_alert_group_links(incident)}
     entries = []
+    can_read_execution = _can_read_execution(incident)
 
     def append_record(record, source_type, source_id, record_type, actor_id):
         if record_type == "event":
-            data, restricted = _activity_event_data(record, visible_groups)
+            data, restricted = _activity_event_data(record, visible_groups, can_read_execution=can_read_execution)
             event_type = record.event_type
             message = None if restricted else record.message
         else:
