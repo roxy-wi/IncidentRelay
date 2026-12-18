@@ -142,6 +142,11 @@ def test_slack_webhook_formats(client, db, monkeypatch):
         "project": "my-project",
         "имя_сервиса": "Биллинг",
     }
+    fields = payload["attachments"][0]["fields"]
+    fields.reverse()
+    assert client.post(url, json=payload).get_json()["dedup_key"] == alert["dedup_key"]
+    fields[0]["value"] = "Другой сервис"
+    assert client.post(url, json=payload).get_json()["dedup_key"] != alert["dedup_key"]
 
     alert = client.post(url, json={"blocks": [
         {"type": "header", "text": {"type": "plain_text", "text": "Deployment"}},

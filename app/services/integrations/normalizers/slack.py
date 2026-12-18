@@ -1,7 +1,7 @@
 import re
 from collections.abc import Mapping
 
-from app.services.integrations.normalizers.common import canonical_label_key
+from app.services.integrations.normalizers.common import canonical_label_key, stable_labels
 from app.services.urls import external_url
 
 
@@ -154,7 +154,7 @@ def slack_webhook_fields(data):
     if message:
         defaults["message"] = message
     if labels:
-        defaults["labels"] = labels
+        defaults["labels"] = stable_labels(labels)
     if link := slack_source_event_url(data):
         defaults["event_link"] = link
     return defaults
