@@ -126,7 +126,10 @@ def test_slack_webhook_formats(client, db, monkeypatch):
         "title_link": "https://example.com/issue/2",
         "text": "trigger_error",
         "color": "danger",
-        "fields": [{"title": "Project", "value": "my-project"}],
+        "fields": [
+            {"title": "Project", "value": "my-project"},
+            {"title": "Имя сервиса", "value": "Биллинг"},
+        ],
     }]}
     alert = client.post(url, json=payload).get_json()
     _, simulated, _ = normalize_simulation_payload(source="webhook", payload=payload)
@@ -134,7 +137,11 @@ def test_slack_webhook_formats(client, db, monkeypatch):
     assert alert["title"] == "ZeroDivisionError"
     assert alert["message"] == "trigger_error"
     assert alert["severity"] == "critical"
-    assert alert["labels"] == {"event_link": "https://example.com/issue/2", "project": "my-project"}
+    assert alert["labels"] == {
+        "event_link": "https://example.com/issue/2",
+        "project": "my-project",
+        "имя_сервиса": "Биллинг",
+    }
 
     alert = client.post(url, json={"blocks": [
         {"type": "header", "text": {"type": "plain_text", "text": "Deployment"}},
