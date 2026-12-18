@@ -5,10 +5,11 @@ description: Generic incoming webhook route setup, payload format and PagerDuty 
 
 # Generic webhook integration
 
-The Webhook route accepts two request formats at the same endpoint:
+The Webhook route accepts three request formats at the same endpoint:
 
 1. IncidentRelay generic webhook payload.
 2. PagerDuty Events API v2-compatible alert events.
+3. Slack Incoming Webhooks.
 
 Endpoint:
 
@@ -31,9 +32,14 @@ The same token is used differently by each format:
 | Format | Authentication |
 |---|---|
 | IncidentRelay generic webhook | `Authorization: Bearer ROUTE_TOKEN` |
+| Slack Incoming Webhooks | Bearer token, or `POST /api/integrations/webhook/ROUTE_TOKEN` for URL-only senders |
 | PagerDuty Events API v2-compatible | JSON field `routing_key: ROUTE_TOKEN` |
 
 `routing_key` is treated as a secret. IncidentRelay uses it to select the route and stores `[REDACTED]` instead of the token in the alert payload.
+
+## Slack Incoming Webhooks
+
+One message creates one alert. For example, `{"text":"Database unavailable"}` supplies both the title and message. For rich messages, the first attachment title or Block Kit header takes precedence over top-level `text`. Attachment text, section text, section fields and context text form the message body. The first `title_link` supplies the event link, and attachment fields such as `Project` become labels such as `project`. Named attachment colors `danger`, `warning` and `good` map to `critical`, `warning` and `info`. Color does not resolve an alert.
 
 ## IncidentRelay generic format
 

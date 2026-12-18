@@ -56,6 +56,34 @@ def webhook(client, headers, *, team=None, fingerprint="shared-fingerprint",
     return client.post("/api/integrations/webhook", json=payload, headers=headers)
 
 
+def test_secret_webhook_url_binds_route_without_headers(client, db):
+    team = create_team(create_group())
+    route = create_route(team, source="webhook", token_hash=hash_token("url-secret"))
+    other = create_team(create_group())
+    response = client.post("/api/integrations/webhook/url-secret", json={
+        "title": "URL intake", "team": other.slug, "fingerprint": "url-intake",
+    })
+    assert response.status_code == 200
+    alert = Alert.get()
+    assert alert.route_id == route.id
+    assert alert.team_id == team.id
+
+
+@pytest.mark.parametrize(("path_token", "routing_key"), [
+    ("invalid-secret", "valid-secret"),
+    ("valid-secret", "different-secret"),
+])
+@pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
+def test_secret_webhook_url_rejects_invalid_credentials(client, db, path_token, routing_key, content_type):
+    team = create_team(create_group())
+    create_route(team, source="webhook", token_hash=hash_token("valid-secret"))
+    response = client.post(f"/api/integrations/webhook/{path_token}", json={
+        "title": "URL intake", "routing_key": routing_key,
+    }, content_type=content_type, headers={"Authorization": "Bearer valid-secret"})
+    assert response.status_code == 401
+    assert Alert.select().count() == 0
+
+
 def publish_pause(group, user):
     orchestration = create_orchestration(
         group_id=group.id, name=unique("pause"), scope="global",

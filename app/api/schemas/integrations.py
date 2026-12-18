@@ -3,6 +3,7 @@ from typing import Annotated, Any, Dict, List, Literal
 from pydantic import BeforeValidator, ConfigDict, Field, model_validator
 
 from app.api.schemas.base import ApiModel
+from app.services.integrations.normalizers.slack import slack_webhook_fields
 
 
 def _empty_dict_if_none(value):
@@ -565,6 +566,10 @@ class GenericWebhookSchema(ApiModel):
     client: str | None = None
     client_url: str | None = None
 
+    def normalization_payload(self):
+        # A validated message without a title or action gets its defaults from Slack.
+        return self.model_dump(exclude_unset=self.title is None and not self.event_action)
+
     @model_validator(mode="after")
     def validate_supported_format(self):
         action = str(self.event_action or "").strip().lower()
@@ -608,10 +613,13 @@ class GenericWebhookSchema(ApiModel):
 
             return self
 
+        if self.title is None and slack_webhook_fields(self.model_extra or {}).get("title"):
+            return self
+
         if not str(self.title or "").strip():
             raise ValueError(
-                "Generic webhook payload must contain title, or use "
-                "PagerDuty Events API v2 event_action"
+                "Webhook payload must contain a title, a Slack message with text, "
+                "or a PagerDuty Events API v2 event_action"
             )
 
         return self

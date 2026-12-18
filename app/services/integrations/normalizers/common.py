@@ -95,7 +95,7 @@ def first_present(*values):
 def canonical_label_key(value):
     """Convert an arbitrary label key to lower snake_case."""
     return re.sub(
-        r"[^a-z0-9]+",
+        r"[\W_]+",
         "_",
         str(value or "").strip().lower(),
     ).strip("_")
