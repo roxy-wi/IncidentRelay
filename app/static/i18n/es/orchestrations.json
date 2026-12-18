@@ -1,4 +1,10 @@
 {
+  "orchestrations.classification.choose": "Elige una clasificación",
+  "orchestrations.classification.help": "Se conservan los cambios y las eliminaciones manuales. Incidente y Duplicado requieren un incidente vinculado de este equipo.",
+  "orchestrations.classification.would_classify": "Se clasificaría un nuevo grupo de alertas",
+  "orchestrations.classification.classified": "Clasificación aplicada",
+  "orchestrations.classification.reviewed": "Clasificación ya asignada o eliminada",
+  "orchestrations.classification.link_required": "No hay un vínculo activo con un incidente del equipo",
   "orchestrations.incident.label": "Incidente",
   "orchestrations.incident.declare_incident": "Crear un incidente si no hay ninguno abierto con el mismo equipo, servicio y título.",
   "orchestrations.incident.attach_to_open_incident": "Vincular al único incidente abierto con el mismo equipo, servicio y título.",

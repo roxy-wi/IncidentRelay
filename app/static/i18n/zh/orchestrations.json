@@ -1,4 +1,10 @@
 {
+  "orchestrations.classification.choose": "请选择分类",
+  "orchestrations.classification.help": "保留手动修改和清除操作。选择“事件”或“重复”时，需关联本团队的事件。",
+  "orchestrations.classification.would_classify": "将为新告警组设置分类",
+  "orchestrations.classification.classified": "已设置分类",
+  "orchestrations.classification.reviewed": "此前已设置或清除分类",
+  "orchestrations.classification.link_required": "没有与本团队事件的有效关联",
   "orchestrations.incident.label": "事故",
   "orchestrations.incident.declare_incident": "如果没有团队、服务和标题均相同的未解决事故，则创建事故。",
   "orchestrations.incident.attach_to_open_incident": "关联到团队、服务和标题均相同的唯一未解决事故。",

@@ -27,6 +27,7 @@ from app.services.integrations.normalizers.registry import (
     normalize_for_source,
 )
 from app.services.orchestration.actions import EventActionState
+from app.services.orchestration.alert_groups import preview_classification
 from app.services.incidents.automation import preview_incident_actions
 from app.services.incidents.coordinator import resolve_coordinator
 from app.services.orchestration.runtime import (
@@ -329,6 +330,8 @@ def _selected_summary(
     }
     if context["result"].get("incident_actions"):
         selected["incident_automation"] = preview_incident_actions(context, team, selected_service)
+    if context["result"].get("alert_group_classification"):
+        selected["classification_automation"] = preview_classification(context, team, selected.get("incident_automation"))
     return selected, errors
 
 

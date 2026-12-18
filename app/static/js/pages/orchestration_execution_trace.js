@@ -126,11 +126,23 @@ function orchestrationExecutionTracePresentation(row, trace) {
     const state = context.result || {};
     const selected = orchestrationExecutionTraceSelected(context);
     const disposition = state.disposition || row.disposition || "process";
+    const plannedOutcome = trace.applied && ["pause", "drop"].includes(disposition) ? disposition : "planned";
     if (trace.incident_automation) {
         selected.incident_automation = trace.incident_automation.outcome;
         selected.incident_id = trace.incident_automation.incident_id;
     } else if (state.incident_actions?.length) {
-        selected.incident_automation = trace.applied && ["pause", "drop"].includes(disposition) ? disposition : "planned";
+        selected.incident_automation = plannedOutcome;
+    }
+    if (trace.classification_automation) {
+        selected.classification_automation = trace.classification_automation;
+    } else if (state.alert_group_classification && orchestrationSimulationFlattenRules(execution.rules).some(
+        ({rule}) => asArray(rule.actions).some(action => action?.type === "set_alert_group_classification" && action.success)
+    )) {
+        // A service execution can inherit a classification from an earlier global rule.
+        selected.classification_automation = {
+            classification: state.alert_group_classification,
+            outcome: plannedOutcome
+        };
     }
     const errors = [];
     if (trace.error) { errors.push(typeof trace.error === "string" ? trace.error : orchestrationJson(trace.error)); }

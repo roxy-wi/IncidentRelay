@@ -20,6 +20,7 @@ from app.services.alerts.event_history import (
     ALERT_EVENT_HISTORY_LEVELS,
     resolve_alert_event_history_level,
 )
+from app.services.alerts.review_policy import ALERT_CLASSIFICATIONS
 
 
 MAX_ACTIONS_PER_RULE = 128
@@ -39,6 +40,8 @@ FAILURE_MODES = frozenset({"continue", "stop_rule", "stop_orchestration"})
 PROCESS_DISPOSITIONS = frozenset({"process", "suppress", "pause", "drop"})
 EVENT_ACTIONS = frozenset({"trigger", "resolve"})
 INCIDENT_ACTIONS = frozenset({"declare_incident", "attach_to_open_incident"})
+CLASSIFICATION_ACTION = "set_alert_group_classification"
+GROUP_ACTIONS = INCIDENT_ACTIONS | {CLASSIFICATION_ACTION}
 TRACE_LEVELS = frozenset({"full", "compact", "disabled"})
 
 _TEXT_FIELD_ACTIONS = {
@@ -65,7 +68,7 @@ SUPPORTED_ACTION_TYPES = frozenset(
     | set(_TEXT_FIELD_ACTIONS)
     | set(_ROUTING_ACTIONS)
     | set(_POLICY_ACTIONS)
-    | INCIDENT_ACTIONS
+    | GROUP_ACTIONS
     | {
         "set_coordinator",
         "set_event_action",
@@ -457,6 +460,15 @@ def validate_action(action: Any, *, path: str = "action") -> List[ValidationIssu
     if action_type in INCIDENT_ACTIONS and action.keys() - {"type", "on_failure"}:
         issues.append(ValidationIssue(path, "unexpected_parameter", "Incident actions take no target or value"))
 
+    if action_type == CLASSIFICATION_ACTION:
+        if action.keys() - {"type", "classification", "on_failure"}:
+            issues.append(ValidationIssue(path, "unexpected_parameter", "Only a fixed classification is accepted"))
+        if action.get("classification") not in ALERT_CLASSIFICATIONS:
+            issues.append(ValidationIssue(
+                f"{path}.classification", "invalid_classification",
+                "Choose a classification from " + ", ".join(ALERT_CLASSIFICATIONS),
+            ))
+
     if action_type in _TEXT_FIELD_ACTIONS or action_type in {"set_event_action", "set_label", "set_custom_field", "add_note"}:
         issues.extend(_validate_value_source(action, path=path))
 
@@ -629,6 +641,11 @@ def _disposition_reason(
 
 def _execute_action(action: Mapping[str, Any], state: EventActionState, *, path: str) -> Tuple[Any, Any, Tuple[str, ...], str]:
     action_type = action["type"]
+
+    if action_type == CLASSIFICATION_ACTION:
+        before = state.result.get("alert_group_classification")
+        state.result["alert_group_classification"] = action["classification"]
+        return before, action["classification"], (), "continue"
 
     if action_type in INCIDENT_ACTIONS:
         planned = state.result.setdefault("incident_actions", [])
@@ -901,8 +918,8 @@ def execute_actions(
                     index=index,
                     action_type=action_type,
                     success=True,
-                    code="action_planned" if action_type in INCIDENT_ACTIONS else "action_applied",
-                    reason="incident action planned" if action_type in INCIDENT_ACTIONS else "action applied",
+                    code="action_planned" if action_type in GROUP_ACTIONS else "action_applied",
+                    reason="alert group action planned" if action_type in GROUP_ACTIONS else "action applied",
                     before=before,
                     after=after,
                     references=references,

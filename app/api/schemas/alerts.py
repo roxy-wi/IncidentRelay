@@ -7,12 +7,7 @@ from pydantic import AwareDatetime, Field, StringConstraints, field_validator, m
 from app.api.schemas.base import ApiModel
 from app.modules.db.alert_search import parse_label_search
 from app.modules.db.query_filters import normalize_filter_values
-
-
-AlertClassification = Literal[
-    "incident", "false_positive", "duplicate", "known_issue",
-    "no_action_required", "planned_activity", "test_alert", "other",
-]
+from app.services.alerts.review_policy import AlertClassification
 
 
 class AlertReviewVersion(ApiModel):

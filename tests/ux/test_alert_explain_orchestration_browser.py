@@ -32,11 +32,13 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
         {"name": "Stage only", "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "stage"},
          "actions": [{"type": "set_title", "value": "Staging"}]},
         {"name": "Production <API>", "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "prod"},
-         "actions": [{"type": "set_title", "value": "Proposed title"}, {"type": "declare_incident"}]},
+         "actions": [{"type": "set_title", "value": "Proposed title"}, {"type": "declare_incident"},
+                     {"type": "set_alert_group_classification", "classification": "known_issue"}]},
     ], mode="shadow")
     _publish(group, [
         {"name": "Page on call", "condition_tree": {}, "actions": [
             {"type": "set_severity", "value": "critical"}, {"type": "declare_incident"},
+            {"type": "set_alert_group_classification", "classification": "incident"},
         ]},
     ], scope="service", service=service)
     full = upsert_alert(_event(route, dedup="explain-full"))

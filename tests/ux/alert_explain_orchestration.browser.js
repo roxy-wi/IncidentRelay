@@ -67,7 +67,7 @@ async function main() {
         assert.match(await skipped.innerText(), /labels.environment.*stage.*actual.*prod/);
         assert.match(await rules.innerText(), /set_title.*original.*→.*Proposed title/);
         await details.getByRole("tab", {name: "Summary"}).click();
-        assert.match(await details.locator("#orchestration-execution-summary").innerText(), /Planned only/);
+        assert.match(await details.locator("#orchestration-execution-summary").innerText(), /Known issue · Planned only/);
         await details.getByRole("tab", {name: "Changes"}).click();
         assert.match(await details.locator("#orchestration-execution-changes").innerText(), /event.title/);
         await details.getByRole("tab", {name: "Raw JSON"}).click();
@@ -84,6 +84,7 @@ async function main() {
         assert.ok(await rules.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
         await details.getByRole("tab", {name: "Summary"}).click();
         assert.match(await details.locator("#orchestration-execution-summary").innerText(), /Incident created #\d+/);
+        assert.match(await details.locator("#orchestration-execution-summary").innerText(), /Incident · Classification applied/);
         await details.locator(".app-modal-close").click();
         const summary = page.locator("#alert-explain-summary");
         await page.locator('[data-alert-details-tab="summary"]').click();
@@ -155,6 +156,31 @@ async function main() {
         }));
         await page.locator("#orchestration-run-simulation").click();
         await page.locator("#orchestration-simulation-view").getByText("Would create an incident for a new alert group", {exact: true}).first().waitFor();
+        await page.locator("#orchestration-simulation-summary").getByText("Known issue · Would classify a new alert group").waitFor();
+        await page.locator('[data-orchestration-tab="rules"]').click();
+        await page.locator('[data-rule-edit="1"]').click();
+        const classification = page.locator(".orchestration-action-classification");
+        assert.equal(await classification.inputValue(), "known_issue");
+        assert.equal(await classification.locator("option").count(), 9);
+        await classification.selectOption("planned_activity");
+        await page.locator("#orchestration-rule-save").click();
+        const definition = JSON.parse(await page.locator("#orchestration-definition-json").inputValue());
+        assert.deepEqual(definition.rules[1].actions.at(-1), {
+            type: "set_alert_group_classification", classification: "planned_activity"
+        });
+        await page.locator("#orchestration-add-rule").click();
+        await page.locator("#orchestration-action-add").click();
+        const search = page.locator("#orchestration-action-editor .ts-control input");
+        await search.fill("set_alert_group_classification");
+        await page.locator('.option[data-value="set_alert_group_classification"]:visible').click();
+        await page.locator("#orchestration-rule-save").click();
+        assert.ok(await classification.evaluate(select => select.validity.valueMissing));
+        await classification.selectOption("test_alert");
+        await page.locator("#orchestration-rule-save").click();
+        const added = JSON.parse(await page.locator("#orchestration-definition-json").inputValue());
+        assert.deepEqual(added.rules.at(-1).actions, [
+            {type: "set_alert_group_classification", classification: "test_alert"}
+        ]);
         await page.locator('[data-orchestration-tab="versions"]').click();
         await versionMenu.click();
         await page.getByRole("menuitem", {name: "Rollback"}).waitFor();

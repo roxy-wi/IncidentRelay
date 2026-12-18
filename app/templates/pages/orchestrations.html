@@ -1,4 +1,4 @@
-<div class="first-div-page-layout page-stack orchestration-page">
+<div class="first-div-page-layout page-stack orchestration-page" data-classifications='{{ alert_classifications|tojson }}'>
   <div class="summary-grid">
     <div class="summary-card summary-primary"><div class="summary-icon">⇄</div><div><div class="summary-title">{{ _('orchestrations.summary.total') }}</div><div id="orchestration-summary-total" class="summary-value">0</div><div class="summary-hint">{{ _('orchestrations.summary.total_hint') }}</div></div></div>
     <div class="summary-card summary-success"><div class="summary-icon">▶</div><div><div class="summary-title">{{ _('orchestrations.summary.active') }}</div><div id="orchestration-summary-active" class="summary-value">0</div><div class="summary-hint">{{ _('orchestrations.summary.active_hint') }}</div></div></div>

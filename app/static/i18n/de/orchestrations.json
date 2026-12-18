@@ -1,4 +1,10 @@
 {
+  "orchestrations.classification.choose": "Klassifizierung auswählen",
+  "orchestrations.classification.help": "Manuelle Änderungen und Löschungen bleiben erhalten. Vorfall und Duplikat erfordern einen verknüpften Vorfall dieses Teams.",
+  "orchestrations.classification.would_classify": "Würde eine neue Alarmgruppe klassifizieren",
+  "orchestrations.classification.classified": "Klassifizierung angewendet",
+  "orchestrations.classification.reviewed": "Bereits klassifiziert oder zurückgesetzt",
+  "orchestrations.classification.link_required": "Keine aktive Verknüpfung mit einem Vorfall des Teams",
   "orchestrations.incident.label": "Vorfall",
   "orchestrations.incident.declare_incident": "Vorfall erstellen, falls kein offener Vorfall mit gleichem Team, Dienst und Titel existiert.",
   "orchestrations.incident.attach_to_open_incident": "Mit dem einzigen offenen Vorfall mit gleichem Team, Dienst und Titel verknüpfen.",

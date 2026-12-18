@@ -178,6 +178,17 @@ def _validate_action_references(
     return errors
 
 
+def is_current_action(origin, group_id):
+    """Recheck a planned write, including events paused across a publication change."""
+    return EventOrchestration.select().where(
+        EventOrchestration.id == origin["orchestration_id"],
+        EventOrchestration.active_version_id == origin["version_id"],
+        EventOrchestration.group == group_id, EventOrchestration.enabled == True,
+        EventOrchestration.deleted == False, EventOrchestration.mode == "active",
+        EventOrchestration.compatibility_mode != "legacy",
+    ).exists()
+
+
 def validate_version(version_id: int) -> Dict[str, Any]:
     """Validate a persisted version without changing or publishing its rules.
 

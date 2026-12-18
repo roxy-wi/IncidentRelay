@@ -35,7 +35,7 @@ const ORCHESTRATION_ACTION_TYPES = [
     "set_label", "remove_label", "set_custom_field", "remove_custom_field",
     "set_team", "set_route", "set_service", "set_coordinator", "set_escalation_policy",
     "set_notification_policy", "set_priority_policy", "set_grouping",
-    "declare_incident", "attach_to_open_incident",
+    "declare_incident", "attach_to_open_incident", "set_alert_group_classification",
     "add_note", "suppress", "pause", "drop", "enqueue_webhook"
 ];
 
@@ -1000,6 +1000,15 @@ function orchestrationActionParamEditor(action, index) {
         container.append($("<input>").addClass("input orchestration-action-value").attr("placeholder", "value or {{ template }}").val(action.template !== undefined ? action.template : (action.value !== undefined ? action.value : "")));
     } else if (type === "set_event_action") {
         container.append($("<select>").addClass("input orchestration-action-value").append($("<option>").val("trigger").text("trigger"), $("<option>").val("resolve").text("resolve")).val(action.value || "trigger"));
+    } else if (type === "set_alert_group_classification") {
+        const select = $("<select>").addClass("input orchestration-action-classification")
+            .attr("aria-label", i18n.t("alert_details.review.title")).prop("required", true)
+            .append($("<option>").val("").text(i18n.t("orchestrations.classification.choose")));
+        $(".orchestration-page").data("classifications").forEach(function (value) {
+            select.append($("<option>").val(value).text(i18n.t("alert_details.review." + value)));
+        });
+        container.append(select.val(action.classification || ""),
+            $("<span>").addClass("row-subtitle").text(i18n.t("orchestrations.classification.help")));
     } else if (type === "set_trace_level") {
         container.append(
             $("<select>")
@@ -1181,6 +1190,9 @@ function syncOrchestrationActionEditor() {
             if (windowValue !== "") { action.window_seconds = Number(windowValue); }
             if (reopenValue !== "") { action.reopen_window_seconds = Number(reopenValue); }
         }
+        if (type === "set_alert_group_classification") {
+            action.classification = row.find(".orchestration-action-classification").val();
+        }
         const traceLevel = row.find(".orchestration-action-trace-level").val();
         if (type === "set_trace_level" && traceLevel) { action.level = traceLevel; }
         const eventHistory = row.find(".orchestration-action-event-history").val();
@@ -1199,6 +1211,8 @@ function syncOrchestrationActionEditor() {
 }
 
 function saveOrchestrationRule() {
+    const missing = document.querySelector("#orchestration-action-editor .orchestration-action-classification:invalid");
+    if (missing) { missing.reportValidity(); return; }
     syncOrchestrationConditionEditor();
     syncOrchestrationActionEditor();
     orchestrationRuleBuffer.name = $("#orchestration-rule-name").val() || "Rule";
@@ -1498,6 +1512,21 @@ function renderOrchestrationSimulationSummary(result, targetSelector, options) {
         selectionSection.find(".orchestration-simulation-kv-grid").append(
             orchestrationSimulationKeyValue(i18n.t("orchestrations.incident.label"),
                 label + (selected.incident_id ? " #" + selected.incident_id : ""))
+        );
+    }
+
+    if (selected.classification_automation) {
+        const {classification, outcome} = selected.classification_automation;
+        const name = i18n.t("alert_details.review." + classification);
+        let prefix = "orchestrations.classification.";
+        if (["pause", "drop", "planned", "unavailable", "inactive", "busy"].includes(outcome)) {
+            prefix = "orchestrations.incident.";
+        } else if (["disabled", "canonical_in_use"].includes(outcome)) {
+            prefix = "alert_details.review.";
+        }
+        selectionSection.find(".orchestration-simulation-kv-grid").append(
+            orchestrationSimulationKeyValue(i18n.t("alert_details.review.title"),
+                name + " · " + i18n.t(prefix + outcome, {}, outcome))
         );
     }
 

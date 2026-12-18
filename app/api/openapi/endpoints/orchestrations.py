@@ -5,6 +5,7 @@ from app.api.openapi.common import (
 )
 from app.services.integrations.normalizers.registry import SUPPORTED_NORMALIZER_SOURCES
 from app.services.alerts.event_history import ALERT_EVENT_HISTORY_LEVELS
+from app.services.alerts.review_policy import ALERT_CLASSIFICATIONS
 from app.services.orchestration.actions import (
     EVENT_ACTIONS,
     FAILURE_MODES,
@@ -145,6 +146,14 @@ ACTION_SCHEMA = {
         "service_id": {"type": "integer", "minimum": 1},
         "coordinator_role_id": {"type": "integer", "minimum": 1,
                                 "description": "Team duty selected by set_coordinator."},
+        "classification": {
+            "type": "string", "enum": list(ALERT_CLASSIFICATIONS),
+            "description": (
+                "Required for set_alert_group_classification. A fixed outcome for an unreviewed AlertGroup. "
+                "Incident and duplicate require an active Incident link in the same team. "
+                "The action respects the team's policy and preserves manual changes, including clears."
+            ),
+        },
         "label_key": {
             "type": "string", "minLength": 1, "maxLength": 128,
             "description": (

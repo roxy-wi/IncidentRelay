@@ -22,7 +22,7 @@ from app.modules.db.models import (
     Service,
     Team,
 )
-from app.services.orchestration.actions import INCIDENT_ACTIONS, ActionValidationError
+from app.services.orchestration.actions import CLASSIFICATION_ACTION, GROUP_ACTIONS, ActionValidationError
 from app.services.orchestration.cache import published_definition_cache
 from app.services.orchestration.engine import execute_rule_tree
 from app.services.orchestration.fields import build_context
@@ -82,6 +82,7 @@ class RuntimeResult:
     notification_policy: Any = None
     coordinator_role_id: Optional[int] = None
     incident_actions: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    classification_action: Optional[Dict[str, Any]] = None
     group_key: Optional[str] = None
     grouping_window_seconds: Optional[int] = None
     grouping_reopen_window_seconds: int = 0
@@ -101,6 +102,10 @@ class RuntimeResult:
     _context: Dict[str, Any] = field(default_factory=dict, repr=False)
 
     @property
+    def has_group_actions(self):
+        return bool(self.incident_actions or self.classification_action)
+
+    @property
     def execution_ids(self):
         return [step.execution_id for step in self.steps if step.execution_id]
 
@@ -116,6 +121,7 @@ class RuntimeResult:
             "notification_policy_id": getattr(self.notification_policy, "id", None),
             "coordinator_role_id": self.coordinator_role_id,
             **({"incident_actions": copy.deepcopy(self.incident_actions)} if self.incident_actions else {}),
+            **({"classification_action": dict(self.classification_action)} if self.classification_action else {}),
             "group_key": self.group_key,
             "grouping_window_seconds": self.grouping_window_seconds,
             "grouping_reopen_window_seconds": self.grouping_reopen_window_seconds,
@@ -570,18 +576,18 @@ def _refresh_entity_context(context, *, route, team, service):
     context["service"] = _entity_context(service)
 
 
-def _incident_action_origins(rules, step):
+def _group_action_origins(rules, step):
     """Keep provenance from successful steps, never from incoming event fields."""
     for rule in rules:
         for action in rule.actions:
-            if action.success and action.action_type in INCIDENT_ACTIONS:
-                yield action.action_type, {
+            if action.success and action.action_type in GROUP_ACTIONS:
+                yield action, {
                     "orchestration_id": step.orchestration_id,
                     "version_id": step.version_id,
                     "execution_id": step.execution_id,
                     "rule_path": rule.path,
                 }
-        yield from _incident_action_origins(rule.children, step)
+        yield from _group_action_origins(rule.children, step)
 
 
 def _evaluate_orchestrations(
@@ -679,8 +685,12 @@ def _evaluate_orchestrations(
         runtime.priority_policy = priority
         runtime.notification_policy = notification
         runtime.coordinator_role_id = context["result"].get("coordinator_role_id", runtime.coordinator_role_id)
-        if context["result"].get("incident_actions"):
-            runtime.incident_actions.update(_incident_action_origins(candidate.rules, step))
+        if context["result"].get("incident_actions") or context["result"].get("alert_group_classification"):
+            for action, origin in _group_action_origins(candidate.rules, step):
+                if action.action_type == CLASSIFICATION_ACTION:
+                    runtime.classification_action = {**origin, "classification": action.after}
+                else:
+                    runtime.incident_actions[action.action_type] = origin
         routing_result = (context.get("result") or {}).get("routing") or {}
 
         runtime.route_selected_by_orchestration = (
@@ -1133,6 +1143,7 @@ def restore_runtime_result(data: Mapping[str, Any]) -> RuntimeResult:
         ) if payload.get("notification_policy_id") else None,
         coordinator_role_id=payload.get("coordinator_role_id"),
         incident_actions=copy.deepcopy(payload.get("incident_actions") or {}),
+        classification_action=copy.deepcopy(payload.get("classification_action")),
         group_key=payload.get("group_key"),
         grouping_window_seconds=payload.get("grouping_window_seconds"),
         grouping_reopen_window_seconds=payload.get("grouping_reopen_window_seconds") or 0,

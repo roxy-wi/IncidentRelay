@@ -1,4 +1,10 @@
 {
+  "orchestrations.classification.choose": "Choose a classification",
+  "orchestrations.classification.help": "Manual changes and clears are preserved. Incident and Duplicate require a linked incident from this team.",
+  "orchestrations.classification.would_classify": "Would classify a new alert group",
+  "orchestrations.classification.classified": "Classification applied",
+  "orchestrations.classification.reviewed": "Previously classified or cleared",
+  "orchestrations.classification.link_required": "No active incident link for this team",
   "orchestrations.incident.label": "Incident",
   "orchestrations.incident.declare_incident": "Create an incident if no open incident matches the team, service and title.",
   "orchestrations.incident.attach_to_open_incident": "Link to the only open incident with the same team, service and title.",

@@ -4,12 +4,11 @@ import logging
 
 from app.db import database_proxy as db
 from app.modules.db import incident_core_repo
-from app.modules.db.models import (
-    EventOrchestration, Group, Incident, IncidentAlertGroupLink, OrchestrationExecution, Service, Team,
-)
+from app.modules.db.models import Incident, IncidentAlertGroupLink
 from app.services.alerts.maintenance_state import is_notification_lifecycle_suppressed
 from app.services.alerts.shelving import is_alert_group_shelved
 from app.services.incidents import core
+from app.services.orchestration.publication import is_current_action
 
 
 logger = logging.getLogger("oncall.alerts")
@@ -59,22 +58,6 @@ def _apply(group, alert, runtime):
     if (runtime.disposition != "process" or group.silenced or alert.silenced
             or is_alert_group_shelved(group) or is_notification_lifecycle_suppressed(group)):
         return "suppress", None
-    if (not runtime.group_id or not group.team_id or alert.team_id != group.team_id
-            or alert.group_id != group.id or alert.service_id != group.service_id):
-        return "unavailable", None
-    # The objects used during routing may predate the intake locks.
-    if not Team.select().join(Group, on=(Team.group == Group.id)).where(
-        Team.id == group.team_id, Team.group == runtime.group_id, Team.active == True, Team.deleted == False,
-        Group.active == True, Group.deleted == False,
-    ).exists():
-        return "unavailable", None
-    if group.service_id and not Service.select().where(
-        Service.id == group.service_id, Service.team == group.team_id,
-        Service.group.is_null() | (Service.group == runtime.group_id),
-        Service.enabled == True, Service.deleted == False,
-    ).exists():
-        return "unavailable", None
-
     # Intake holds the Team and AlertGroup locks. Serialize matching declarations
     # across routes and respect both current links and explicit manual unlinks.
     if IncidentAlertGroupLink.select().where(IncidentAlertGroupLink.alert_group == group.id).exists():
@@ -86,14 +69,7 @@ def _apply(group, alert, runtime):
         return decision, None
     action = "declare_incident" if decision == "create" else "attach_to_open_incident"
     origin = actions[action]
-    # Paused events may outlive their published version or its permissions.
-    if not EventOrchestration.select().where(
-        EventOrchestration.id == origin["orchestration_id"],
-        EventOrchestration.active_version_id == origin["version_id"],
-        EventOrchestration.group == runtime.group_id, EventOrchestration.enabled == True,
-        EventOrchestration.deleted == False, EventOrchestration.mode == "active",
-        EventOrchestration.compatibility_mode != "legacy",
-    ).exists():
+    if not is_current_action(origin, runtime.group_id):
         return "unavailable", None
     metadata = {"source": "orchestration", "action": action, **origin}
     if decision == "create":
@@ -114,10 +90,8 @@ def _apply(group, alert, runtime):
     return "linked", target_id
 
 
-def apply_incident_actions(group, alert, runtime, trace):
+def apply_incident_actions(group, alert, runtime):
     """Apply one decision inside the intake transaction, including paused activation."""
-    if not runtime or not runtime.incident_actions:
-        return
     try:
         with db.atomic():
             outcome, incident_id = _apply(group, alert, runtime)
@@ -125,11 +99,4 @@ def apply_incident_actions(group, alert, runtime, trace):
         logger.warning("Incident automation rejected for AlertGroup %s", group.id, exc_info=True)
         outcome, incident_id = "rejected", None
 
-    result = {"outcome": outcome, "incident_id": incident_id}
-    execution_ids = {origin["execution_id"] for origin in runtime.incident_actions.values() if origin["execution_id"]}
-    for execution in OrchestrationExecution.select().where(
-        OrchestrationExecution.id.in_(execution_ids), OrchestrationExecution.group == runtime.group_id,
-    ):
-        execution.trace_json = {**(execution.trace_json or {}), "incident_automation": result}
-        execution.save(only=[OrchestrationExecution.trace_json])
-    trace.incident_automation(execution_ids, result, group.id)
+    return {"outcome": outcome, "incident_id": incident_id}

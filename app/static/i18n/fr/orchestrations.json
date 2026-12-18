@@ -1,4 +1,10 @@
 {
+  "orchestrations.classification.choose": "Choisir une classification",
+  "orchestrations.classification.help": "Les modifications et suppressions manuelles sont conservées. Incident et Doublon nécessitent un incident lié de cette équipe.",
+  "orchestrations.classification.would_classify": "Un nouveau groupe d’alertes serait classé",
+  "orchestrations.classification.classified": "Classification appliquée",
+  "orchestrations.classification.reviewed": "Classification déjà attribuée ou retirée",
+  "orchestrations.classification.link_required": "Aucun lien actif avec un incident de cette équipe",
   "orchestrations.incident.label": "Incident",
   "orchestrations.incident.declare_incident": "Créer un incident si aucun incident ouvert ne correspond à l’équipe, au service et au titre.",
   "orchestrations.incident.attach_to_open_incident": "Associer à l’unique incident ouvert de la même équipe avec le même service et le même titre.",

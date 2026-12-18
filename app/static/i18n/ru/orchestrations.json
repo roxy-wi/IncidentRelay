@@ -1,4 +1,10 @@
 {
+  "orchestrations.classification.choose": "Выберите классификацию",
+  "orchestrations.classification.help": "Правило сохраняет ручную оценку и её снятие. Для «Инцидента» и «Дубликата» нужна связь с инцидентом команды.",
+  "orchestrations.classification.would_classify": "Будет назначена новой группе алертов",
+  "orchestrations.classification.classified": "Классификация назначена",
+  "orchestrations.classification.reviewed": "Классификацию уже назначали или сняли",
+  "orchestrations.classification.link_required": "Нет связи с активным инцидентом команды",
   "orchestrations.incident.label": "Инцидент",
   "orchestrations.incident.declare_incident": "Создать инцидент, если нет открытого с той же командой, сервисом и заголовком.",
   "orchestrations.incident.attach_to_open_incident": "Привязать к единственному открытому инциденту с той же командой, сервисом и заголовком.",

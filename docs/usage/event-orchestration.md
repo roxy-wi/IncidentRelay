@@ -688,6 +688,34 @@ Recovery, notification suppression, shelving and `drop` do not create an Inciden
 
 Simulation previews the decision for a new AlertGroup. Shadow mode only records the plan. Check execution history for the actual outcome or skip reason. Incident activity and audit identify the automated actor. Rule and execution references in Incident activity require permission to view executions.
 
+### Automatically classify an AlertGroup
+
+Add `set_alert_group_classification` to a global or service rule and choose a classification. This example marks alerts from a test environment and uses a separate action to suppress notifications.
+
+```json
+{
+  "name": "Test alert delivery",
+  "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "test"},
+  "actions": [
+    {"type": "set_alert_group_classification", "classification": "test_alert"},
+    {"type": "suppress", "reason": "Test environment"}
+  ]
+}
+```
+
+Classification leaves status, notifications and escalation unchanged. When several rules match, the last executed classification action wins. It applies to the whole AlertGroup after routing.
+
+| `classification` values | When the assessment applies |
+|---|---|
+| `false_positive`, `known_issue`, `no_action_required`, `planned_activity`, `test_alert`, `other` | No Incident link is required. |
+| `incident`, `duplicate` | The AlertGroup has an active link to an Incident owned by the same team. For duplicates, that Incident is the canonical target. Operators can select a canonical AlertGroup manually. |
+
+Both `declare_incident` and `attach_to_open_incident` run before classification regardless of action order. A missing link produces `link_required`. Classification itself never creates an Incident or selects one by title.
+
+The team's `off` policy disables the action. An automated assessment satisfies `required_before_manual_close`. Operators can change or clear it. Subsequent events preserve any previous decision, including an explicit clear.
+
+The rule runs on active alerts, including those with suppressed notifications. Recovery and `drop` skip classification. After `pause`, activation checks the published version and team policy again. Simulation previews a new AlertGroup and shadow mode records only the plan. Execution history shows the actual outcome or skip reason. The AlertGroup timeline and audit log record applied assessments.
+
 ### Set grouping
 
 `set_grouping` can define:
