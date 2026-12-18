@@ -1,3 +1,5 @@
+import pytest
+
 from app.services.integrations.auth import hash_token
 from app.services.orchestration.simulator import normalize_simulation_payload
 from tests.factories import create_group, create_route, create_team
@@ -173,6 +175,29 @@ def test_slack_webhook_formats(client, db, monkeypatch):
     assert dedup_keys[0] != dedup_keys[1]
     assert dedup_keys[0] == dedup_keys[2]
     assert client.post(url, json={"text": " ", "blocks": [None]}).status_code == 400
+
+
+@pytest.mark.parametrize("location", ["accessory", "fields", "elements"])
+def test_slack_nested_event_link_distinguishes_alerts(location):
+    keys = []
+    for issue in ("123", "456", "123"):
+        issue_url = f"https://example.com/issues/{issue}"
+        link_text = {"type": "mrkdwn", "text": f"<{issue_url}|Open issue>"}
+        if location == "accessory":
+            block = {
+                "type": "section", "text": {"type": "mrkdwn", "text": "Deployment failed"},
+                "accessory": {"type": "button", "text": {"type": "plain_text", "text": "Open issue"}, "url": issue_url},
+            }
+        elif location == "fields":
+            block = {"type": "section", "fields": [link_text]}
+        else:
+            block = {"type": "context", "elements": [link_text]}
+        payload = {"text": "Deployment failed", "blocks": [block]}
+        _, alert, _ = normalize_simulation_payload(source="webhook", payload=payload)
+        assert alert["labels"]["event_link"] == issue_url
+        keys.append(alert["dedup_key"])
+    assert keys[0] != keys[1]
+    assert keys[0] == keys[2]
 
 
 def librenms_payload(**overrides):

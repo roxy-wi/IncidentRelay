@@ -84,6 +84,13 @@ def _link_candidates(payload):
                 if element.get("type") == "button":
                     yield element.get("url")
             texts.append(_block_text(block.get("text")))
+            if block.get("type") == "section":
+                accessory = block.get("accessory")
+                if isinstance(accessory, Mapping) and accessory.get("type") == "button":
+                    yield accessory.get("url")
+                texts.extend(_block_text(field) for field in _objects(block.get("fields")))
+            elif block.get("type") == "context":
+                texts.extend(_block_text(element) for element in _objects(block.get("elements")))
         texts.append(container.get("text"))
 
     for text in texts:
