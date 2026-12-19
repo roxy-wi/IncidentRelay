@@ -688,6 +688,26 @@ Recovery, notification suppression, shelving and `drop` do not create an Inciden
 
 Simulation previews the decision for a new AlertGroup. Shadow mode only records the plan. Check execution history for the actual outcome or skip reason. Incident activity and audit identify the automated actor. Rule and execution references in Incident activity require permission to view executions.
 
+### Require manual confirmation of an incident draft
+
+Add this action to a global or service rule. It takes no parameters.
+
+```json
+{"type": "create_incident_draft"}
+```
+
+The rule proposes a title and priority for an active AlertGroup with no current or previous Incident link. Pending drafts do not count as Incidents or notify Incident stakeholders. Alert notifications and escalation follow their usual rules.
+
+1. In **Incidents**, select **Incident drafts** to open the filtered alert inbox.
+2. Open the AlertGroup. A responder on its team can edit the title and priority, add a description and select **Declare incident**. This creates an Incident with a `primary` link to the AlertGroup.
+3. If an Incident is unnecessary, select **Dismiss** and confirm. The alert stays active. The AlertGroup timeline and audit log record who made the decision.
+
+Each AlertGroup episode can have one draft. Repeated events preserve both pending drafts and dismissals. A draft can no longer be confirmed after recovery, a merge or a link to an Incident. A reopened group without any link history can get a new draft.
+
+An open Incident with the same team, service and title prevents a draft. With `attach_to_open_incident`, a unique match is linked automatically. With no matches, `create_incident_draft` takes precedence over `declare_incident`. Confirmation checks for matches again using the edited title.
+
+Simulation previews the decision and shadow mode records only the plan. Suppressed and shelved alerts do not generate drafts. After `pause` the rule runs at activation. A draft does not satisfy the link requirement for the `incident` or `duplicate` classification.
+
 ### Automatically classify an AlertGroup
 
 Add `set_alert_group_classification` to a global or service rule and choose a classification. This example marks alerts from a test environment and uses a separate action to suppress notifications.

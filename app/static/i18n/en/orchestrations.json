@@ -1,4 +1,9 @@
 {
+  "orchestrations.incident.create_incident_draft": "Prepare a draft for manual confirmation in the alert group details.",
+  "orchestrations.incident.would_draft": "Would create an incident draft",
+  "orchestrations.incident.drafted": "Incident draft created",
+  "orchestrations.incident.draft_pending": "Draft awaiting confirmation",
+  "orchestrations.incident.draft_dismissed": "Draft already dismissed",
   "orchestrations.classification.choose": "Choose a classification",
   "orchestrations.classification.help": "Manual changes and clears are preserved. Incident and Duplicate require a linked incident from this team.",
   "orchestrations.classification.would_classify": "Would classify a new alert group",

@@ -1,4 +1,9 @@
 {
+  "orchestrations.incident.create_incident_draft": "Einen Entwurf zur manuellen Bestätigung in den Details der Alarmgruppe erstellen.",
+  "orchestrations.incident.would_draft": "Ein Vorfallentwurf würde erstellt",
+  "orchestrations.incident.drafted": "Vorfallentwurf erstellt",
+  "orchestrations.incident.draft_pending": "Entwurf wartet auf Bestätigung",
+  "orchestrations.incident.draft_dismissed": "Entwurf bereits verworfen",
   "orchestrations.classification.choose": "Klassifizierung auswählen",
   "orchestrations.classification.help": "Manuelle Änderungen und Löschungen bleiben erhalten. Vorfall und Duplikat erfordern einen verknüpften Vorfall dieses Teams.",
   "orchestrations.classification.would_classify": "Würde eine neue Alarmgruppe klassifizieren",

@@ -35,7 +35,7 @@ const ORCHESTRATION_ACTION_TYPES = [
     "set_label", "remove_label", "set_custom_field", "remove_custom_field",
     "set_team", "set_route", "set_service", "set_coordinator", "set_escalation_policy",
     "set_notification_policy", "set_priority_policy", "set_grouping",
-    "declare_incident", "attach_to_open_incident", "set_alert_group_classification",
+    "declare_incident", "create_incident_draft", "attach_to_open_incident", "set_alert_group_classification",
     "add_note", "suppress", "pause", "drop", "enqueue_webhook"
 ];
 
@@ -1071,7 +1071,7 @@ function orchestrationActionParamEditor(action, index) {
                 .attr("title", i18n.t("orchestrations.rule_editor.reopen_window_help"))
                 .val(action.reopen_window_seconds === undefined ? "" : action.reopen_window_seconds)
         );
-    } else if (["declare_incident", "attach_to_open_incident"].includes(type)) {
+    } else if (["declare_incident", "create_incident_draft", "attach_to_open_incident"].includes(type)) {
         container.append($("<span>").addClass("row-subtitle").text(i18n.t("orchestrations.incident." + type)));
     } else if (["suppress", "drop"].includes(type)) {
         container.append($("<input>").addClass("input orchestration-action-reason").attr("placeholder", "reason").val(action.reason || ""));

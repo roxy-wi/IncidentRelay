@@ -1,4 +1,9 @@
 {
+  "orchestrations.incident.create_incident_draft": "准备事件草稿，供用户在告警组详情中手动确认。",
+  "orchestrations.incident.would_draft": "将创建事件草稿",
+  "orchestrations.incident.drafted": "已创建事件草稿",
+  "orchestrations.incident.draft_pending": "草稿等待确认",
+  "orchestrations.incident.draft_dismissed": "草稿已驳回",
   "orchestrations.classification.choose": "请选择分类",
   "orchestrations.classification.help": "保留手动修改和清除操作。选择“事件”或“重复”时，需关联本团队的事件。",
   "orchestrations.classification.would_classify": "将为新告警组设置分类",

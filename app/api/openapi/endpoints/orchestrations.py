@@ -120,8 +120,9 @@ ACTION_SCHEMA = {
             "description": (
                 "Deterministic built-in action type. declare_incident creates an Incident only "
                 "when none is open with the same team, service and title. attach_to_open_incident "
-                "links the AlertGroup to a unique match. Combine both to link or create. Neither "
-                "takes parameters, overrides a previous link, or mutates data in simulation or shadow mode."
+                "links the AlertGroup to a unique match. create_incident_draft requests manual confirmation "
+                "when no match exists and takes precedence over declare_incident. These actions have no "
+                "parameters and preserve previous links and decisions. Simulation and shadow mode only preview them."
             ),
             "example": "set_severity",
         },

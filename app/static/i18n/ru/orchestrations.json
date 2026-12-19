@@ -1,4 +1,9 @@
 {
+  "orchestrations.incident.create_incident_draft": "Подготовить черновик инцидента для ручного подтверждения в карточке группы алертов.",
+  "orchestrations.incident.would_draft": "Будет создан черновик инцидента",
+  "orchestrations.incident.drafted": "Создан черновик инцидента",
+  "orchestrations.incident.draft_pending": "Черновик ожидает подтверждения",
+  "orchestrations.incident.draft_dismissed": "Черновик уже отклонён",
   "orchestrations.classification.choose": "Выберите классификацию",
   "orchestrations.classification.help": "Правило сохраняет ручную оценку и её снятие. Для «Инцидента» и «Дубликата» нужна связь с инцидентом команды.",
   "orchestrations.classification.would_classify": "Будет назначена новой группе алертов",

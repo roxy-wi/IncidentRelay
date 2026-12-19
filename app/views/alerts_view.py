@@ -48,6 +48,7 @@ from app.services.alerts.alert_comments import (
     update_group_comment,
     delete_group_comment,
 )
+from app.services.incidents import drafts
 from app.services.incidents.manual import create_manual_alert_group
 from app.services.incidents.core import (
     IncidentConflictError,
@@ -82,6 +83,9 @@ ALERT_GROUP_ACTIVITY_EVENT_TYPES = frozenset({
     "alert_classification_set",
     "alert_classification_changed",
     "alert_classification_cleared",
+    "incident_draft_created",
+    "incident_draft_confirmed",
+    "incident_draft_dismissed",
     "priority_changed",
     "priority_auto_updated",
     "priority_auto_recalculated",
@@ -172,6 +176,8 @@ def list_alerts():
     payload, error = validate_query(AlertListQuerySchema)
     if error:
         return error
+    if payload.incident_draft and not drafts.can_read_drafts():
+        return make_error_response("forbidden", "Incident read permission is required", 403)
 
     if payload.team_id:
         error = require_team_read(payload.team_id)
@@ -196,6 +202,7 @@ def list_alerts():
         severity=payload.severity,
         priority=payload.priority,
         classification=payload.classification,
+        incident_draft=payload.incident_draft,
         service_id=payload.service_id,
         service_slug=payload.service_slug,
         service_status=payload.service_status,
@@ -213,8 +220,10 @@ def list_alerts():
     )
 
     items = []
+    pending = drafts.pending_group_ids(page["items"])
     for group in page["items"]:
         item = serialize_alert_group(group, current_user=current_user)
+        item["has_incident_draft"] = group.id in pending
         review = getattr(group, "list_review", None)
         item["classification"] = review.classification if review else None
         item["review_required"] = bool(group.review_required)
@@ -368,6 +377,7 @@ def get_alert(alert_id):
         notifications=notifications,
         current_user=_request_user(),
     )
+    payload["incident_draft"] = drafts.pending_details(group)
     if events_page is not None:
         payload["events_pagination"] = events_page["pagination"]
     return jsonify(payload)
@@ -511,6 +521,36 @@ def get_alert_group_active_incident(alert_id):
             current_user=user,
         )
     )
+
+
+@alerts_bp.post("/<int:alert_id>/incident-drafts/<uuid:draft_id>/confirm")
+def confirm_incident_draft(alert_id, draft_id):
+    payload, error = validate_body(IncidentFromAlertGroupSchema, allow_empty=True)
+    if error:
+        return error
+    return _decide_incident_draft(alert_id, draft_id, payload)
+
+
+@alerts_bp.post("/<int:alert_id>/incident-drafts/<uuid:draft_id>/dismiss")
+def dismiss_incident_draft(alert_id, draft_id):
+    return _decide_incident_draft(alert_id, draft_id, None)
+
+
+def _decide_incident_draft(alert_id, draft_id, confirmation):
+    group, error = _require_alert_group_respond(alert_id)
+    if error:
+        return error
+    try:
+        draft = drafts.decide(group.id, draft_id, confirmation=confirmation)
+    except LookupError:
+        return make_error_response("not_found", "Incident draft not found", 404)
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
+    except IncidentConflictError as exc:
+        return make_error_response("conflict", str(exc), 409)
+    except IncidentValidationError as exc:
+        return make_error_response("validation_error", str(exc), 400)
+    return jsonify({"id": str(draft.id), "state": draft.state, "incident_id": draft.incident_id})
 
 
 @alerts_bp.route("/<int:alert_id>/create-incident", methods=["POST"])

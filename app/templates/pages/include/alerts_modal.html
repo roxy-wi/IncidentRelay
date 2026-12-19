@@ -121,6 +121,39 @@
           data-alert-details-panel="summary"
           role="tabpanel"
         >
+          <section id="alert-incident-draft" class="details-section details-card is-hidden" aria-labelledby="alert-draft-heading">
+            <div class="details-section-header">
+              <h3 id="alert-draft-heading">{{ _('alert_details.draft.title') }}</h3>
+              <span class="help-text" data-draft-context></span>
+            </div>
+            <p class="help-text">{{ _('alert_details.draft.hint') }}</p>
+            <div data-draft-preview></div>
+            <form id="alert-draft-form" class="is-hidden">
+              <div class="alert-review-fields">
+                <div class="alert-review-field">
+                  <label for="alert-draft-title">{{ _('incidents.form.title') }}</label>
+                  <input id="alert-draft-title" class="input" required maxlength="255" pattern=".*\S.*">
+                </div>
+                <div class="alert-review-field">
+                  <label for="alert-draft-priority">{{ _('incidents.form.priority') }}</label>
+                  <select id="alert-draft-priority" class="input"></select>
+                </div>
+              </div>
+              <div class="alert-review-field">
+                <label for="alert-draft-description">{{ _('incidents.form.description') }}</label>
+                <textarea id="alert-draft-description" class="input" maxlength="10000" rows="2"></textarea>
+              </div>
+              <div class="modal-actions">
+                <button type="submit" class="btn btn-primary">{{ _('alert_details.draft.confirm') }}</button>
+                <button type="button" class="btn btn-secondary" data-draft-dismiss>{{ _('alert_details.draft.dismiss') }}</button>
+              </div>
+            </form>
+            <div class="is-hidden" data-draft-conflict>
+              <p class="field-error-text" role="alert">{{ _('alert_details.draft.conflict') }}</p>
+              <button type="button" class="btn btn-secondary" data-draft-reload>{{ _('common.reload') }}</button>
+            </div>
+          </section>
+
           <div id="alert-details-overview">
             {% if initial_alert_id %}
               <div class="ui-loading-state ui-loading-state-compact" role="status" aria-live="polite">

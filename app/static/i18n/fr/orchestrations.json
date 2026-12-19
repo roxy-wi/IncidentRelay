@@ -1,4 +1,9 @@
 {
+  "orchestrations.incident.create_incident_draft": "Préparer un brouillon à confirmer manuellement dans les détails du groupe d’alertes.",
+  "orchestrations.incident.would_draft": "Un brouillon d’incident serait créé",
+  "orchestrations.incident.drafted": "Brouillon d’incident créé",
+  "orchestrations.incident.draft_pending": "Brouillon en attente de confirmation",
+  "orchestrations.incident.draft_dismissed": "Brouillon déjà rejeté",
   "orchestrations.classification.choose": "Choisir une classification",
   "orchestrations.classification.help": "Les modifications et suppressions manuelles sont conservées. Incident et Doublon nécessitent un incident lié de cette équipe.",
   "orchestrations.classification.would_classify": "Un nouveau groupe d’alertes serait classé",

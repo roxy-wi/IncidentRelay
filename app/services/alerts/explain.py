@@ -254,7 +254,7 @@ class AlertExplainTrace:
             for run in runtime.get("executions", ()):
                 if run.get("execution_id") in execution_ids:
                     run["trace"][code] = result
-        applied = result["outcome"] in {"created", "linked", "classified"}
+        applied = result["outcome"] in {"created", "linked", "classified", "drafted"}
         self.step(
             "orchestration", code, "success" if applied else "skipped",
             "Incident automation" if code == "incident_automation" else "Alert group classification",

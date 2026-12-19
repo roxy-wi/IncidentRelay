@@ -147,6 +147,9 @@ async function main() {
         await alertLink.click();
         await page.locator('.alert-child-item.is-highlighted[data-child-alert-id="' + fixture.childId + '"]').waitFor();
 
+        await page.goto("/alerts/" + fixture.draftId);
+        await page.locator("[data-draft-preview]").filter({hasText: "Disk full"}).waitFor();
+        assert.equal(await page.locator("#alert-draft-form").isVisible(), false);
         await context.addCookies([{name: "incidentrelay_jwt", value: fixture.adminToken, url: fixture.baseUrl}]);
         await page.goto(workspace);
         await page.locator('[data-orchestration-tab="simulator"]').click();
@@ -176,10 +179,14 @@ async function main() {
         await page.locator("#orchestration-rule-save").click();
         assert.ok(await classification.evaluate(select => select.validity.valueMissing));
         await classification.selectOption("test_alert");
+        await page.locator("#orchestration-action-add").click();
+        await search.last().fill("create_incident_draft");
+        await page.locator('.option[data-value="create_incident_draft"]:visible').click();
         await page.locator("#orchestration-rule-save").click();
         const added = JSON.parse(await page.locator("#orchestration-definition-json").inputValue());
         assert.deepEqual(added.rules.at(-1).actions, [
-            {type: "set_alert_group_classification", classification: "test_alert"}
+            {type: "set_alert_group_classification", classification: "test_alert"},
+            {type: "create_incident_draft"}
         ]);
         await page.locator('[data-orchestration-tab="versions"]').click();
         await versionMenu.click();
@@ -190,6 +197,31 @@ async function main() {
         await page.getByRole("menuitem", {name: "Delete", exact: true}).waitFor();
         await page.getByRole("menuitem", {name: "Edit", exact: true}).click();
         assert.equal(await page.locator("#orchestration-webhook-name").inputValue(), "Page responder");
+        await page.goto("/incidents");
+        await page.locator('a[href="/alerts?incident_draft=1"]').click();
+        const inbox = page.locator("#alerts-table-view tbody tr").filter({hasText: "Incident draft"});
+        await inbox.nth(1).waitFor();
+        assert.ok(await page.locator("#incident-draft-filter").isChecked());
+        assert.equal(await page.locator("#alerts-table-view tbody tr").count(), 2);
+        await inbox.filter({hasText: "Slow requests"}).locator(".alerts-id-link").click();
+        await page.locator("[data-draft-dismiss]").click();
+        await page.locator("#app-dialog-confirm").click();
+        await page.locator("#alert-incident-draft").waitFor({state: "hidden"});
+        await page.locator("#close-alert-details").click();
+        await inbox.nth(1).waitFor({state: "detached"});
+        await inbox.filter({hasText: "Disk full"}).locator(".alerts-id-link").click();
+        const title = page.locator("#alert-draft-title");
+        await title.waitFor();
+        assert.equal(await title.inputValue(), "Disk full");
+        assert.equal(await page.locator("#modal-alert-create-incident").isVisible(), false);
+        await title.fill("Storage outage");
+        await page.locator("#alert-draft-priority").selectOption("p1");
+        await page.locator("#alert-draft-description").fill("Writes blocked");
+        await page.locator('#alert-draft-form button[type="submit"]').click();
+        await page.waitForURL(/\/incidents\/\d+/);
+        await page.goto("/alerts?incident_draft=1");
+        await page.locator("#alerts-table .empty-table-cell").waitFor();
+        assert.equal(await inbox.count(), 0);
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

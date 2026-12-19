@@ -135,6 +135,7 @@ class AlertListQuerySchema(ApiModel):
     assigned_to_me: bool = False
     involvement: Literal["assigned", "responder", "stakeholder", "any"] | None = None
     shelved: bool = False
+    incident_draft: bool = False
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=25, ge=1, le=100)
     sort: str = Field(

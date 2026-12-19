@@ -330,6 +330,14 @@ def _require_available_primary(incident_id, relation_type):
         raise IncidentConflictError("incident already has an active primary alert group")
 
 
+def matching_open_incidents(team_id, service_id, title):
+    """Use the same exact match at intake and when confirming a draft."""
+    return Incident.select(Incident.id).where(
+        Incident.team == team_id, Incident.service == service_id, Incident.title == title,
+        Incident.workflow_status.in_(("declared", "investigating", "identified", "monitoring")),
+    )
+
+
 def _require_link_responder(user, team_id):
     authority = refresh_authority(lock=True)
     actor = authority.user if authority.token else User.get_or_none(

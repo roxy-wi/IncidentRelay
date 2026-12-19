@@ -22,6 +22,21 @@ def test_openapi_alerts_are_documented_as_groups():
     assert "resolved_count" in item_schema["properties"]
 
 
+def test_incident_draft_queue_and_decisions_are_documented():
+    paths = build_openapi_spec()["paths"]
+    listing = paths["/api/alert-groups"]["get"]
+    assert "incident_draft" in {param["name"] for param in listing["parameters"]}
+    assert "has_incident_draft" in _json_schema(listing)["properties"]["items"]["items"]["properties"]
+    detail = paths["/api/alert-groups/{alert_id}"]["get"]
+    assert _json_schema(detail)["properties"]["incident_draft"]["properties"]["id"]["format"] == "uuid"
+    for action in ("confirm", "dismiss"):
+        operation = paths["/api/alert-groups/{alert_id}/incident-drafts/{draft_id}/" + action]["post"]
+        assert operation["security"] == [{"bearerAuth": []}]
+        assert "409" in operation["responses"]
+        assert ("requestBody" in operation) == (action == "confirm")
+        assert "incident_id" in _json_schema(operation)["properties"]
+
+
 def test_openapi_alert_group_detail_contains_child_alerts():
     spec = build_openapi_spec()
 

@@ -11,6 +11,7 @@ import pytest
 from werkzeug.serving import make_server
 
 from app.login import create_access_token
+from app.modules.db.models import Incident, IncidentDraft
 from app.services.alerts.lifecycle import upsert_alert
 from app.services.orchestration.webhooks import create_webhook_action
 from app.settings import Config
@@ -48,6 +49,16 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
     compact = upsert_alert(_event(route, dedup="explain-compact"))
     orphan = upsert_alert({**_event(route, dedup="orphan-resolve"), "status": "resolved"})
     assert orphan.alert_id is None
+    draft_team = create_team(group)
+    add_user_to_team(draft_team, viewer, "viewer")
+    draft_service = create_service(draft_team)
+    draft_route = create_route(draft_team, service=draft_service)
+    _publish(group, [
+        {"name": "Review", "condition_tree": {}, "actions": [{"type": "create_incident_draft"}]},
+    ], scope="service", service=draft_service)
+    proposal = upsert_alert(_event(draft_route, title="Disk full", dedup="draft-one"))
+    other = upsert_alert(_event(draft_route, title="Slow requests", dedup="draft-two"))
+    assert IncidentDraft.select().count() == 2
     create_webhook_action(group_id=group.id, name="Page responder", url="https://example.com/oncall")
 
     server = make_server("127.0.0.1", 0, app, threaded=True)
@@ -66,6 +77,7 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
             "routeId": route.id,
             "source": route.source,
             "adminToken": create_access_token(admin)[0],
+            "draftId": proposal.group_id,
         }
         result = subprocess.run(
             [shutil.which("node") or "node", "tests/ux/alert_explain_orchestration.browser.js"],
@@ -74,6 +86,9 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
             capture_output=True, text=True, encoding="utf-8", timeout=90,
         )
         assert result.returncode == 0, result.stderr
+        assert IncidentDraft.get(IncidentDraft.alert_group == other.group_id).state == "dismissed"
+        incident = Incident.get(Incident.title == "Storage outage")
+        assert incident.priority.slug == "p1" and incident.description == "Writes blocked"
     finally:
         server.shutdown()
         thread.join(timeout=5)

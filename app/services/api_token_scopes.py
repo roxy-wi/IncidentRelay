@@ -180,6 +180,8 @@ def required_scopes_for_path(path, method):
         return ["changes:read", "alerts:read"] if method in READ_METHODS else None
     if re.fullmatch(r"/api/alert-groups/\d+/incident", path):
         return ["alerts:read", "incidents:read"] if method in READ_METHODS else None
+    if re.fullmatch(r"/api/alert-groups/\d+/incident-drafts/[0-9a-fA-F-]{36}/(confirm|dismiss)", path):
+        return ["alerts:write", "incidents:write"] if method == "POST" else None
     if re.fullmatch(r"/api/alert-groups/\d+/create-incident", path):
         return ["alerts:write", "incidents:write"] if method == "POST" else None
     if re.fullmatch(r"/api/incidents/\d+/assignment-options", path):

@@ -1,4 +1,9 @@
 {
+  "orchestrations.incident.create_incident_draft": "Preparar un borrador para su confirmación manual en los detalles del grupo de alertas.",
+  "orchestrations.incident.would_draft": "Se crearía un borrador de incidente",
+  "orchestrations.incident.drafted": "Borrador de incidente creado",
+  "orchestrations.incident.draft_pending": "Borrador pendiente de confirmación",
+  "orchestrations.incident.draft_dismissed": "Borrador ya descartado",
   "orchestrations.classification.choose": "Elige una clasificación",
   "orchestrations.classification.help": "Se conservan los cambios y las eliminaciones manuales. Incidente y Duplicado requieren un incidente vinculado de este equipo.",
   "orchestrations.classification.would_classify": "Se clasificaría un nuevo grupo de alertas",

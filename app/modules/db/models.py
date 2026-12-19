@@ -2315,6 +2315,33 @@ class AlertGroupCoordinator(BaseModel):
         table_name = "alert_group_coordinator"
 
 
+class IncidentDraft(BaseModel):
+    """A proposal for one AlertGroup episode, separate from declared Incidents."""
+
+    id = UUIDField(primary_key=True, default=uuid.uuid4)
+    alert_group = ForeignKeyField(AlertGroup, backref="incident_drafts", on_delete="CASCADE")
+    # Zero represents legacy groups without an episode. Keep the snapshot even after recovery.
+    episode_id = IntegerField(default=0)
+    owner_group = ForeignKeyField(Group, on_delete="CASCADE")
+    team = ForeignKeyField(Team, on_delete="CASCADE")
+    service = ForeignKeyField(Service, null=True, on_delete="CASCADE")
+    title = CharField()
+    priority_slug = CharField(null=True)
+    origin = JSONTextField()
+    created_at = DateTimeField(default=utc_now)
+    state = CharField(default="pending")
+    decided_at = DateTimeField(null=True)
+    decided_by = ForeignKeyField(User, null=True, on_delete="SET NULL")
+    incident = ForeignKeyField(Incident, null=True, on_delete="SET NULL")
+
+    class Meta:
+        table_name = "incident_draft"
+        indexes = (
+            (("alert_group", "episode_id"), True),
+            (("team", "state"), False),
+        )
+
+
 class AlertGroupReview(BaseModel):
     """Latest operator assessment, versioned independently of the signal lifecycle."""
 

@@ -18,6 +18,7 @@ from app.modules.db.models import (
     AlertComment,
     Group,
     IncidentAlertGroupLink,
+    IncidentDraft,
     IncidentResponder,
     IncidentStakeholder,
     Rotation,
@@ -155,6 +156,36 @@ def alert_group_involvement_condition(involvement, user_id):
     return conditions[involvement]
 
 
+def pending_incident_drafts():
+    """Select actionable proposals for the current episode and its original owner."""
+    return (
+        IncidentDraft.select()
+        .join(AlertGroup)
+        .join(Team, on=(Team.id == AlertGroup.team))
+        .join(Group, on=(Group.id == Team.group))
+        .join_from(IncidentDraft, Service, JOIN.LEFT_OUTER, on=(Service.id == IncidentDraft.service))
+        .where(
+            IncidentDraft.state == "pending",
+            IncidentDraft.episode_id == fn.COALESCE(AlertGroup.current_episode, 0),
+            IncidentDraft.team == AlertGroup.team,
+            IncidentDraft.owner_group == Team.group,
+            Team.active, ~Team.deleted, Group.active, ~Group.deleted,
+            (IncidentDraft.service.is_null() & AlertGroup.service.is_null())
+            | (
+                (IncidentDraft.service == AlertGroup.service)
+                & Service.enabled & ~Service.deleted
+                & (Service.team == Team.id)
+                & (Service.group.is_null() | (Service.group == Team.group))
+            ),
+            AlertGroup.status.in_(("firing", "acknowledged")),
+            AlertGroup.merged_into.is_null(),
+            ~fn.EXISTS(IncidentAlertGroupLink.select(IncidentAlertGroupLink.id).where(
+                IncidentAlertGroupLink.alert_group == AlertGroup.id,
+            )),
+        )
+    )
+
+
 def build_alert_groups_query(
     team_id=None,
     team_ids=None,
@@ -173,6 +204,7 @@ def build_alert_groups_query(
     involvement=None,
     involvement_user_id=None,
     classification=None,
+    incident_draft=False,
 ):
     """Build the base alert groups query with filters."""
 
@@ -210,6 +242,9 @@ def build_alert_groups_query(
 
     if assigned_to_user_id:
         query = query.where(AlertGroup.assignee == assigned_to_user_id)
+
+    if incident_draft:
+        query = query.where(AlertGroup.id.in_(pending_incident_drafts().select(IncidentDraft.alert_group)))
 
     outcomes = normalize_filter_values(classification)
     if outcomes:
@@ -472,6 +507,7 @@ def paginate_alert_groups(
     involvement=None,
     involvement_user_id=None,
     classification=None,
+    incident_draft=False,
 ):
     """Return alert groups with backend pagination, filtering and sorting."""
 
@@ -484,6 +520,7 @@ def paginate_alert_groups(
         team_id=team_id,
         team_ids=team_ids,
         classification=classification,
+        incident_draft=incident_draft,
         status=status,
         source=source,
         severity=severity,
