@@ -1514,6 +1514,8 @@ Test with the optional label removed.
 
 ### A selected route is rejected
 
+If `set_team` or `set_route` returns `403 Alert intake access denied`, check the sender's credentials. A route token only authorizes its own route, even in `hybrid` mode. For [one Alertmanager receiver serving multiple teams](../integrations/alertmanager.md#one-receiver-for-multiple-teams), use a PAT with `alerts:write` whose owner can respond on both the starting and destination teams.
+
 Confirm that:
 
 - the route is enabled;

@@ -5,30 +5,21 @@ description: Настройка маршрута для Prometheus Alertmanager 
 
 # Интеграция с Alertmanager
 
-Alertmanager — это входящий источник алертов.
-
-Эндпоинт:
+В обоих вариантах маршрутизации Alertmanager отправляет алерты на один и тот же адрес.
 
 ```text
 POST /api/integrations/alertmanager
 ```
 
-Аутентификация использует токен приёма маршрута:
+Для одного маршрута IncidentRelay используйте **токен приёма маршрута**. Чтобы направлять алерты [нескольким командам через один receiver](#alertmanager-pat), используйте **персональный API-токен (PAT)**. Оба токена передаются в одном и том же HTTP-заголовке.
 
 ```text
-Authorization: Bearer ROUTE_TOKEN
+Authorization: Bearer <token>
 ```
 
 ## Настройка маршрута
 
-Создайте маршрут с:
-
-```text
-Source: alertmanager
-```
-
-Привяжите хотя бы один канал уведомлений и скопируйте токен приёма маршрута в конфигурацию вебхука Alertmanager.
-
+Создайте маршрут с источником `alertmanager` и привяжите хотя бы один канал уведомлений. Если маршрут один, сохраните его токен приёма в файле, указанном в параметре `credentials_file` ниже.
 
 ## Пример конфигурации Alertmanager
 
@@ -56,7 +47,7 @@ receivers:
             credentials_file: /etc/alertmanager/secrets/incidentrelay-route-token
 ```
 
-Файл credentials должен содержать только токен маршрута IncidentRelay, без префикса `Bearer `. Хранить токен в подключаемом secret-файле предпочтительнее, чем коммитить его в `alertmanager.yml`.
+В файле, указанном в `credentials_file`, храните только значение токена. Префикс `Bearer ` добавляет Alertmanager. Используйте подключаемый файл с секретом, чтобы токен не попал в репозиторий.
 
 Для небольшой тестовой инсталляции токен можно указать непосредственно в конфигурации:
 
@@ -91,6 +82,37 @@ route:
 ```bash
 amtool check-config /etc/alertmanager/alertmanager.yml
 ```
+
+<a id="alertmanager-pat"></a>
+
+## Один receiver для нескольких команд
+
+Допустим, обычно алерты получает Infra, а за сервис API отвечает Web. В Alertmanager можно оставить один receiver и один URL вебхука. В IncidentRelay каждой команде нужен свой маршрут. Токен маршрута Infra разрешает приём только на этот маршрут, поэтому попытка выбрать Web через `set_team` вернёт `403 Alert intake access denied`.
+
+1. В одной группе IncidentRelay включите для каждой команды маршрут с источником `alertmanager`. Проверьте, что условия маршрута Web подходят под входящие метки. При выборе Web значение `labels.team` сохраняется.
+2. Создайте отдельную учётную запись. Назначьте ей роль **Наблюдатель группы** в общей группе и **Участник реагирования** в командах Infra и Web. PAT использует текущие права владельца. Чтобы ограничить доступ этими двумя командами, не давайте учётной записи более широких прав.
+3. Войдите под этой учётной записью. Откройте [Профиль → API-токены → Создать токен](../usage/profile-and-tokens.md), выберите группу и укажите только право `alerts:write`. В файле, указанном в `credentials_file`, замените токен маршрута на PAT. Оставьте прежний URL вебхука и тип авторизации Bearer.
+4. В каждом алерте передавайте slug исходной команды в `labels.team`. Если метки `team` нет, можно использовать `labels.oncall_team`. По этому значению IncidentRelay определяет, для какой группы запустить глобальные правила. Одного ограничения PAT по группе для этого недостаточно.
+5. В разделе [Event Orchestration](../usage/event-orchestration.md) создайте глобальное правило для этой группы. Выберите совпадение **всех** условий из таблицы и добавьте оба действия. Опубликуйте оркестрацию и включите её в режиме `active` с режимом совместимости `hybrid`.
+
+| Настройка правила | Значение |
+| --- | --- |
+| Условие | `event.source` равно `alertmanager` |
+| Условие | `labels.app` равно `api` |
+| Действие | `set_team` → Web |
+| Действие | `set_service` → API |
+
+Для этого элемента массива `alerts` IncidentRelay найдёт группу по метке `team` и направит алерт в Web по метке `app`.
+
+```json
+{
+  "status": "firing",
+  "fingerprint": "api-latency-1",
+  "labels": {"alertname": "HighLatency", "team": "infra", "app": "api"}
+}
+```
+
+В разделе **Алерты** проверьте, что у алерта указаны команда Web и сервис API. При восстановлении передавайте тот же `fingerprint` и те же метки маршрутизации со статусом `resolved`. Если получаете `Alert did not match any active route`, проверьте маршрут целевой команды, его источник и условия сопоставления.
 
 ## Назначение сервиса
 
@@ -176,7 +198,7 @@ runbook_url
 | Поле IncidentRelay | Источник |
 |---|---|
 | `source` | `alertmanager` |
-| `team_slug` | `labels.team`, `labels.oncall_team` или верхнеуровневое `team` |
+| `team_slug` | При использовании PAT берётся из `labels.team` или `labels.oncall_team` каждого алерта. Токен маршрута задаёт slug своей команды. |
 | `external_id` | `fingerprint` или `labels.alertname` |
 | `title` | `annotations.summary`, затем `labels.alertname` |
 | `message` | `annotations.description` или `annotations.message` |

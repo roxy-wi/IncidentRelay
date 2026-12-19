@@ -5,30 +5,21 @@ description: Prometheus Alertmanager route setup and payload handling.
 
 # Alertmanager integration
 
-Alertmanager is an incoming alert source.
-
-Endpoint:
+Alertmanager sends alerts to the same endpoint for both routing options.
 
 ```text
 POST /api/integrations/alertmanager
 ```
 
-Authentication uses a route intake token:
+Use a **route intake token** for a single IncidentRelay route. To send alerts to [multiple teams through one receiver](#one-receiver-for-multiple-teams), use a **personal API token (PAT)**. Both use the same HTTP header.
 
 ```text
-Authorization: Bearer ROUTE_TOKEN
+Authorization: Bearer <token>
 ```
 
 ## Route setup
 
-Create a route with:
-
-```text
-Source: alertmanager
-```
-
-Attach at least one notification channel and copy the route intake token into Alertmanager webhook configuration.
-
+Create a route with source `alertmanager` and attach at least one notification channel. For a single route, copy its intake token into the credentials file used below.
 
 ## Alertmanager configuration example
 
@@ -56,7 +47,7 @@ receivers:
             credentials_file: /etc/alertmanager/secrets/incidentrelay-route-token
 ```
 
-The credentials file must contain only the IncidentRelay route token, without the `Bearer ` prefix. Keeping the token in a mounted secret file is preferred over committing it to `alertmanager.yml`.
+Store only the token value in the file referenced by `credentials_file`. Alertmanager adds the `Bearer ` prefix. Use a mounted secret file to keep credentials out of version control.
 
 For a small test installation, the token can also be configured inline:
 
@@ -91,6 +82,35 @@ After changing the configuration, validate it before reloading Alertmanager:
 ```bash
 amtool check-config /etc/alertmanager/alertmanager.yml
 ```
+
+## One receiver for multiple teams
+
+Suppose Infra normally handles alerts, but Web owns the API service. You can keep one Alertmanager receiver and webhook URL. Each team still needs its own IncidentRelay route. An Infra route token restricts intake to that route, so trying to switch to Web with `set_team` returns `403 Alert intake access denied`.
+
+1. In the same IncidentRelay group, enable an `alertmanager` route for each team. Check that the Web route's matchers accept the incoming labels. Selecting Web does not rewrite `labels.team`.
+2. Give a dedicated account **Group Viewer** in that group and **Team Responder** on Infra and Web. The PAT uses the account's current permissions. To limit access to these two teams, give the account no broader roles.
+3. Sign in as that account. In [Profile → API tokens → Generate token](../usage/profile-and-tokens.md), select the group and grant only `alerts:write`. Replace the route token in the receiver's `credentials_file` with the PAT. Keep the same webhook URL and Bearer authentication.
+4. Include the starting team's slug in each alert's `labels.team`, or use `labels.oncall_team` if `team` is absent. IncidentRelay uses that slug to find the group whose global rules to run. The group restriction on the PAT alone does not select an orchestration.
+5. In [Event Orchestration](../usage/event-orchestration.md), create a global rule in that group. Match **all** of the conditions below, add the two actions, then publish and enable the orchestration in `active` mode with `hybrid` compatibility.
+
+| Rule setting | Value |
+| --- | --- |
+| Condition | `event.source` equals `alertmanager` |
+| Condition | `labels.app` equals `api` |
+| Action | `set_team` → Web |
+| Action | `set_service` → API |
+
+For example, the following item in the webhook's `alerts` array starts in Infra's group and matches the rule.
+
+```json
+{
+  "status": "firing",
+  "fingerprint": "api-latency-1",
+  "labels": {"alertname": "HighLatency", "team": "infra", "app": "api"}
+}
+```
+
+In **Alerts**, verify that the alert belongs to Web and shows the API service. Send the same fingerprint and routing labels on recovery with `status` set to `resolved`. If you get `Alert did not match any active route`, check the destination team's route, source and matchers.
 
 ## Service assignment
 
@@ -176,7 +196,7 @@ Grafana-managed alert webhooks can include fields such as `dashboardURL`, `panel
 | IncidentRelay field | Source |
 |---|---|
 | `source` | `alertmanager` |
-| `team_slug` | `labels.team`, `labels.oncall_team`, or top-level `team` |
+| `team_slug` | With a PAT, each alert's `labels.team` or `labels.oncall_team`. A route token supplies its own team's slug. |
 | `external_id` | `fingerprint` or `labels.alertname` |
 | `title` | `annotations.summary`, then `labels.alertname` |
 | `message` | `annotations.description` or `annotations.message` |
