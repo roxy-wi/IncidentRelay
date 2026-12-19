@@ -332,7 +332,7 @@ def _require_available_primary(incident_id, relation_type):
 
 def matching_open_incidents(team_id, service_id, title):
     """Use the same exact match at intake and when confirming a draft."""
-    return Incident.select(Incident.id).where(
+    return Incident.select(Incident.id, Incident.coordinator).where(
         Incident.team == team_id, Incident.service == service_id, Incident.title == title,
         Incident.workflow_status.in_(("declared", "investigating", "identified", "monitoring")),
     )

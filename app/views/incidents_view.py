@@ -537,7 +537,9 @@ def _can_read_execution(incident):
     ) and has_orchestration_permission(_request_user(), incident.team.group_id, VIEW_EXECUTIONS))
 
 
-_EXECUTION_FIELDS = ("orchestration_id", "version_id", "execution_id", "rule_path")
+_EXECUTION_FIELDS = (
+    "orchestration_id", "version_id", "execution_id", "rule_path", "on_call_team_id", "on_call_role_id",
+)
 
 
 def _incident_events(incident):
@@ -1160,13 +1162,21 @@ def _incident_activity_rows(incident, *, limit=200):
     entries.sort(key=lambda item: (item["_sort_at"], item["source_type"],
                                    item["record_type"], item["record_id"]), reverse=True)
     entries = entries[:limit]
-    actor_ids = {item["actor_id"] for item in entries if item["actor_id"]}
-    actors = {user.id: {"id": user.id, "username": user.username,
-                       "display_name": user.display_name, "color": user_color(user)}
-              for user in User.select().where(User.id.in_(actor_ids))} if actor_ids else {}
+    user_ids = {item["actor_id"] for item in entries if item["actor_id"]}
+    participant_events = [
+        item for item in entries if item["source_type"] == "Incident"
+        and item["event_type"] in {"participant_added", "participant_removed"}
+        and type(item["data"].get("user_id")) is int
+    ]
+    user_ids.update(item["data"]["user_id"] for item in participant_events)
+    users = {user.id: {"id": user.id, "username": user.username,
+                      "display_name": user.display_name, "color": user_color(user)}
+             for user in User.select().where(User.id.in_(user_ids))} if user_ids else {}
+    for item in participant_events:
+        item["data"]["participant"] = users.get(item["data"]["user_id"])
     for entry in entries:
         del entry["_sort_at"]
-        entry["actor"] = actors.get(entry["actor_id"])
+        entry["actor"] = users.get(entry["actor_id"])
     return entries
 
 

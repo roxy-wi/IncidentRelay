@@ -35,7 +35,8 @@ const ORCHESTRATION_ACTION_TYPES = [
     "set_label", "remove_label", "set_custom_field", "remove_custom_field",
     "set_team", "set_route", "set_service", "set_coordinator", "set_escalation_policy",
     "set_notification_policy", "set_priority_policy", "set_grouping",
-    "declare_incident", "create_incident_draft", "attach_to_open_incident", "set_alert_group_classification",
+    "declare_incident", "create_incident_draft", "attach_to_open_incident", "assign_incident_participant",
+    "set_alert_group_classification",
     "add_note", "suppress", "pause", "drop", "enqueue_webhook"
 ];
 
@@ -861,6 +862,7 @@ function orchestrationActionOptions(select, selected) {
 
 function orchestrationCatalogOptions(type) {
     const map = {
+        assign_incident_participant: "coordinator_roles",
         set_coordinator: "coordinator_roles", set_team: "teams", set_route: "routes", set_service: "services",
         set_escalation_policy: "escalation_policies",
         set_notification_policy: "notification_policies",
@@ -1000,6 +1002,25 @@ function orchestrationActionParamEditor(action, index) {
         container.append($("<input>").addClass("input orchestration-action-value").attr("placeholder", "value or {{ template }}").val(action.template !== undefined ? action.template : (action.value !== undefined ? action.value : "")));
     } else if (type === "set_event_action") {
         container.append($("<select>").addClass("input orchestration-action-value").append($("<option>").val("trigger").text("trigger"), $("<option>").val("resolve").text("resolve")).val(action.value || "trigger"));
+    } else if (type === "assign_incident_participant") {
+        const role = $("<select>").addClass("input orchestration-participant-role")
+            .attr("aria-label", i18n.t("incidents.workspace.role_label")).prop("required", true)
+            .append($("<option>").val("").text(i18n.t("orchestrations.participant.choose")));
+        ["commander", "responder", "communications"].forEach(function (value) {
+            role.append($("<option>").val(value).text(i18n.t("incidents.workspace.role." + value)));
+        });
+        const duty = $("<select>").addClass("input orchestration-action-reference")
+            .attr("aria-label", i18n.t("incidents.assignment.duty"))
+            .append($("<option>").val("default").text(i18n.t("orchestrations.participant.default_duty")));
+        const duties = orchestrationCatalogOptions(type);
+        duties.forEach(function (item) {
+            duty.append($("<option>").val(item.id).text(item.name));
+        });
+        if (action.on_call_role_id && !duties.some(item => item.id === action.on_call_role_id)) {
+            duty.append($("<option>").val(action.on_call_role_id).text("#" + action.on_call_role_id));
+        }
+        container.append(role.val(action.role || ""), duty.val(action.on_call_role_id || "default"),
+            $("<span>").addClass("row-subtitle").text(i18n.t("orchestrations.participant.help")));
     } else if (type === "set_alert_group_classification") {
         const select = $("<select>").addClass("input orchestration-action-classification")
             .attr("aria-label", i18n.t("alert_details.review.title")).prop("required", true)
@@ -1174,7 +1195,12 @@ function syncOrchestrationActionEditor() {
             }
         }
         const ref = Number(row.find(".orchestration-action-reference").val() || 0);
-        const refKeys = {set_coordinator: "coordinator_role_id", set_team: "team_id", set_route: "route_id", set_service: "service_id", set_escalation_policy: "escalation_policy_id", set_notification_policy: "notification_policy_id", set_priority_policy: "priority_policy_id", enqueue_webhook: "action_id"};
+        const refKeys = {
+            assign_incident_participant: "on_call_role_id", set_coordinator: "coordinator_role_id",
+            set_team: "team_id", set_route: "route_id", set_service: "service_id",
+            set_escalation_policy: "escalation_policy_id", set_notification_policy: "notification_policy_id",
+            set_priority_policy: "priority_policy_id", enqueue_webhook: "action_id"
+        };
         if ((type === "set_team" || type === "set_service") && row.find(".orchestration-reference-mode").val() === "label") {
             action.label_key = row.find(".orchestration-label-key").val() || "";
         } else if (refKeys[type] && ref) {
@@ -1189,6 +1215,9 @@ function syncOrchestrationActionEditor() {
             if (dedupKey) { action.dedup_key = dedupKey; }
             if (windowValue !== "") { action.window_seconds = Number(windowValue); }
             if (reopenValue !== "") { action.reopen_window_seconds = Number(reopenValue); }
+        }
+        if (type === "assign_incident_participant") {
+            action.role = row.find(".orchestration-participant-role").val();
         }
         if (type === "set_alert_group_classification") {
             action.classification = row.find(".orchestration-action-classification").val();
@@ -1211,7 +1240,7 @@ function syncOrchestrationActionEditor() {
 }
 
 function saveOrchestrationRule() {
-    const missing = document.querySelector("#orchestration-action-editor .orchestration-action-classification:invalid");
+    const missing = document.querySelector("#orchestration-action-editor select[required]:invalid");
     if (missing) { missing.reportValidity(); return; }
     syncOrchestrationConditionEditor();
     syncOrchestrationActionEditor();
@@ -1514,6 +1543,16 @@ function renderOrchestrationSimulationSummary(result, targetSelector, options) {
                 label + (selected.incident_id ? " #" + selected.incident_id : ""))
         );
     }
+
+    Object.entries(selected.participant_automation || {}).forEach(function ([role, decision]) {
+        const {outcome, count} = decision;
+        const prefix = ["pause", "drop", "suppress", "planned", "unavailable", "inactive", "busy"].includes(outcome)
+            ? "orchestrations.incident." : "orchestrations.participant.";
+        selectionSection.find(".orchestration-simulation-kv-grid").append(
+            orchestrationSimulationKeyValue(i18n.t("incidents.workspace.role." + role),
+                i18n.t(prefix + outcome, {count}, outcome))
+        );
+    });
 
     if (selected.classification_automation) {
         const {classification, outcome} = selected.classification_automation;

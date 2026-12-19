@@ -5,17 +5,21 @@ import os
 import shutil
 import subprocess
 import threading
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from werkzeug.serving import make_server
 
 from app.login import create_access_token
-from app.modules.db.models import Incident, IncidentDraft
+from app.modules.common import utc_now
+from app.modules.db.models import Incident, IncidentDraft, OnCallRole
 from app.services.alerts.lifecycle import upsert_alert
 from app.services.orchestration.webhooks import create_webhook_action
 from app.settings import Config
-from tests.factories import add_user_to_team, create_group, create_route, create_service, create_team, create_user
+from tests.factories import (
+    add_user_to_team, create_group, create_rotation, create_route, create_service, create_team, create_user,
+)
 from tests.orchestration.test_orchestration_runtime import _publish
 from tests.orchestration.test_orchestration_simulator import _event
 
@@ -29,16 +33,23 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
     viewer = create_user(group=group, group_role="viewer")
     admin = create_user(group=group, is_admin=True)
     add_user_to_team(team, viewer)
+    rotation = create_rotation(team, users=[viewer], start_at=utc_now() - timedelta(days=2))
+    rotation.on_call_role = "incident_responder"
+    rotation.save()
+    duty = OnCallRole.get(team=team, slug="incident_responder")
+    assign = {"type": "assign_incident_participant", "role": "responder"}
     orchestration = _publish(group, [
         {"name": "Stage only", "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "stage"},
          "actions": [{"type": "set_title", "value": "Staging"}]},
         {"name": "Production <API>", "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "prod"},
          "actions": [{"type": "set_title", "value": "Proposed title"}, {"type": "declare_incident"},
+                     assign,
                      {"type": "set_alert_group_classification", "classification": "known_issue"}]},
     ], mode="shadow")
     _publish(group, [
         {"name": "Page on call", "condition_tree": {}, "actions": [
             {"type": "set_severity", "value": "critical"}, {"type": "declare_incident"},
+            {**assign, "on_call_role_id": duty.id},
             {"type": "set_alert_group_classification", "classification": "incident"},
         ]},
     ], scope="service", service=service)
@@ -54,7 +65,9 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
     draft_service = create_service(draft_team)
     draft_route = create_route(draft_team, service=draft_service)
     _publish(group, [
-        {"name": "Review", "condition_tree": {}, "actions": [{"type": "create_incident_draft"}]},
+        {"name": "Review", "condition_tree": {}, "actions": [
+            {"type": "create_incident_draft"}, {**assign, "on_call_role_id": duty.id},
+        ]},
     ], scope="service", service=draft_service)
     proposal = upsert_alert(_event(draft_route, title="Disk full", dedup="draft-one"))
     other = upsert_alert(_event(draft_route, title="Slow requests", dedup="draft-two"))
@@ -75,6 +88,8 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
             "childId": repeated.alert_id,
             "orchestrationId": orchestration.id,
             "routeId": route.id,
+            "dutyId": duty.id,
+            "participant": viewer.display_name or viewer.username,
             "source": route.source,
             "adminToken": create_access_token(admin)[0],
             "draftId": proposal.group_id,

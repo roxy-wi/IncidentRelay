@@ -891,6 +891,11 @@ function renderIncidentEvents(events) {
                 + " · " + actor + " · " + formatDateTimeMinutes(event.created_at)
             ));
 
+        if (event.source_type === "Incident" && ["participant_added", "participant_removed"].includes(event.event_type)) {
+            detail.append($("<div>").addClass("table-subtitle").text(
+                incidentUserLabel(data.participant, data.user_id) + " · " + i18n.t("incidents.workspace.role." + data.role)
+            ));
+        }
         if (automated && data.execution_id && data.rule_path) {
             detail.append($("<div>").addClass("table-subtitle").text(
                 i18n.t("incidents.activity.automation_origin", {

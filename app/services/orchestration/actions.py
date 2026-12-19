@@ -41,7 +41,9 @@ PROCESS_DISPOSITIONS = frozenset({"process", "suppress", "pause", "drop"})
 EVENT_ACTIONS = frozenset({"trigger", "resolve"})
 INCIDENT_ACTIONS = frozenset({"declare_incident", "attach_to_open_incident", "create_incident_draft"})
 CLASSIFICATION_ACTION = "set_alert_group_classification"
-GROUP_ACTIONS = INCIDENT_ACTIONS | {CLASSIFICATION_ACTION}
+PARTICIPANT_ACTION = "assign_incident_participant"
+PARTICIPANT_ROLES = ("commander", "responder", "communications")
+GROUP_ACTIONS = INCIDENT_ACTIONS | {CLASSIFICATION_ACTION, PARTICIPANT_ACTION}
 TRACE_LEVELS = frozenset({"full", "compact", "disabled"})
 
 _TEXT_FIELD_ACTIONS = {
@@ -460,6 +462,20 @@ def validate_action(action: Any, *, path: str = "action") -> List[ValidationIssu
     if action_type in INCIDENT_ACTIONS and action.keys() - {"type", "on_failure"}:
         issues.append(ValidationIssue(path, "unexpected_parameter", "Incident actions take no target or value"))
 
+    if action_type == PARTICIPANT_ACTION:
+        if action.keys() - {"type", "role", "on_call_role_id", "on_failure"}:
+            issues.append(ValidationIssue(path, "unexpected_parameter", "Only a role and an optional duty are accepted"))
+        if action.get("role") not in PARTICIPANT_ROLES:
+            issues.append(ValidationIssue(
+                f"{path}.role", "invalid_participant_role", "Choose a role from " + ", ".join(PARTICIPANT_ROLES),
+            ))
+        if "on_call_role_id" in action:
+            duty = action["on_call_role_id"]
+            if type(duty) is not int or not 1 <= duty <= 2_147_483_647:
+                issues.append(ValidationIssue(
+                    f"{path}.on_call_role_id", "invalid_reference", "A fixed positive on-call role ID is required",
+                ))
+
     if action_type == CLASSIFICATION_ACTION:
         if action.keys() - {"type", "classification", "on_failure"}:
             issues.append(ValidationIssue(path, "unexpected_parameter", "Only a fixed classification is accepted"))
@@ -641,6 +657,13 @@ def _disposition_reason(
 
 def _execute_action(action: Mapping[str, Any], state: EventActionState, *, path: str) -> Tuple[Any, Any, Tuple[str, ...], str]:
     action_type = action["type"]
+
+    if action_type == PARTICIPANT_ACTION:
+        assignments = state.result.setdefault("participant_actions", {})
+        role = action["role"]
+        before = assignments.get(role)
+        assignments[role] = {"role": role, "on_call_role_id": action.get("on_call_role_id")}
+        return before, assignments[role], (), "continue"
 
     if action_type == CLASSIFICATION_ACTION:
         before = state.result.get("alert_group_classification")

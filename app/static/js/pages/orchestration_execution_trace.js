@@ -133,6 +133,18 @@ function orchestrationExecutionTracePresentation(row, trace) {
     } else if (state.incident_actions?.length) {
         selected.incident_automation = plannedOutcome;
     }
+    selected.participant_automation = {...trace.participant_automation};
+    if (state.participant_actions) {
+        // A service execution may inherit roles from a global rule. Show only its own actions.
+        orchestrationSimulationFlattenRules(execution.rules).forEach(({rule}) => {
+            asArray(rule.actions).forEach(action => {
+                const role = action?.after?.role;
+                if (action?.type === "assign_incident_participant" && action.success && role) {
+                    selected.participant_automation[role] ||= {outcome: plannedOutcome};
+                }
+            });
+        });
+    }
     if (trace.classification_automation) {
         selected.classification_automation = trace.classification_automation;
     } else if (state.alert_group_classification && orchestrationSimulationFlattenRules(execution.rules).some(

@@ -10,12 +10,13 @@ from app.db import database_proxy
 from app.modules.common import utc_now
 from app.modules.db import models as db_models
 from app.modules.db import orchestrations_repo
-from app.modules.db.transactions import read_reference
 from app.modules.db.models import (
     EventOrchestration,
     EventOrchestrationRule,
     EventOrchestrationVersion,
 )
+from app.modules.db.transactions import read_reference
+from app.services.orchestration.actions import PARTICIPANT_ACTION
 from app.services.orchestration.validation import (
     issues_to_messages,
     validate_rule_definition,
@@ -23,6 +24,7 @@ from app.services.orchestration.validation import (
 
 _REFERENCE_ACTIONS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "set_coordinator": ("OnCallRole", ("coordinator_role_id",)),
+    PARTICIPANT_ACTION: ("OnCallRole", ("on_call_role_id",)),
     "set_team": ("Team", ("team_id", "value")),
     "set_route": ("AlertRoute", ("route_id", "value")),
     "set_service": ("Service", ("service_id", "value")),
@@ -67,7 +69,7 @@ def _extract_reference_id(action: Dict[str, Any], keys: Sequence[str]) -> Any:
     return None
 
 
-def references_coordinator_role(group_id, role_id):
+def references_on_call_role(group_id, role_id):
     """Check editable and live rules, excluding superseded versions."""
     rules = (EventOrchestrationRule.select(EventOrchestrationRule.actions_json)
              .join(EventOrchestrationVersion).join(EventOrchestration)
@@ -76,9 +78,12 @@ def references_coordinator_role(group_id, role_id):
                     | (EventOrchestrationVersion.id == EventOrchestration.active_version_id)))
     for rule in rules:
         for node in _walk_json(rule.actions_json):
-            if not isinstance(node, dict) or (node.get("type") or node.get("action")) != "set_coordinator":
+            if not isinstance(node, dict):
                 continue
-            value = _extract_reference_id(node, ("coordinator_role_id",))
+            action_type = node.get("type") or node.get("action")
+            if action_type not in ("set_coordinator", PARTICIPANT_ACTION):
+                continue
+            value = _extract_reference_id(node, _REFERENCE_ACTIONS[action_type][1])
             try:
                 identifier = int(value)
             except (TypeError, ValueError, OverflowError):
@@ -128,6 +133,9 @@ def _validate_action_references(
         model_name, id_keys = reference_spec
         reference_id = _extract_reference_id(node, id_keys)
         if reference_id in (None, ""):
+            if action_type == PARTICIPANT_ACTION and "on_call_role_id" not in node:
+                # The default duty depends on the target Incident.
+                continue
             if action_type in {"set_team", "set_service"} and "label_key" in node:
                 # Rule validation checks the key. Its value is known only at intake.
                 continue
@@ -147,15 +155,15 @@ def _validate_action_references(
             errors.append(f"{rule_path}: {action_type} reference id must be an integer")
             continue
 
-        if action_type == "set_coordinator":
+        if model_name == "OnCallRole":
             entity = read_reference(model.select().where(model.id == reference_id))
         else:
             entity = model.get_or_none(model.id == reference_id)
         if entity is None:
             errors.append(f"{rule_path}: referenced {model_name} does not exist")
             continue
-        if action_type == "set_coordinator" and (not entity.team.active or entity.team.deleted):
-            errors.append(f"{rule_path}: referenced coordinator team is inactive")
+        if model_name == "OnCallRole" and (not entity.team.active or entity.team.deleted):
+            errors.append(f"{rule_path}: referenced on-call team is inactive")
             continue
         if action_type == "enqueue_webhook" and (
             not bool(getattr(entity, "enabled", False))

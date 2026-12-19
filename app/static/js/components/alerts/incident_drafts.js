@@ -14,6 +14,9 @@ function renderIncidentDraft(alert, modal) {
     section.find("[data-draft-preview], [data-draft-context]").empty();
     if (!draft) return;
 
+    const roles = (draft.participant_roles || []).map(role => i18n.t("incidents.workspace.role." + role));
+    section.find("[data-draft-roles]").toggleClass("is-hidden", !roles.length)
+        .text(roles.length ? i18n.t("orchestrations.participant.draft", {roles: roles.join(", ")}) : "");
     section.find("[data-draft-context]").text([
         alert.team_name || alert.team_slug,
         alert.service_id ? alertServiceLabel(alert) : "",

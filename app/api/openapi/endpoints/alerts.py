@@ -6,6 +6,7 @@ from app.api.schemas.incidents import IncidentPrioritySlug
 from app.api.schemas.teams import ClassificationPolicy
 from app.api.openapi.endpoints.business_services import BUSINESS_SERVICE_IMPACT_SCHEMA
 from app.api.openapi.endpoints.incidents import INCIDENT_RELATION_TYPE_SCHEMA
+from app.services.orchestration.actions import PARTICIPANT_ROLES
 
 
 def review_schema(*, writable=False):
@@ -782,6 +783,10 @@ def alert_group_schema(include_details=False):
                 "title": {"type": "string"},
                 "priority": {"type": "string", "nullable": True},
                 "created_at": {"type": "string", "format": "date-time"},
+                "participant_roles": {
+                    "type": "array", "items": {"type": "string", "enum": list(PARTICIPANT_ROLES)},
+                    "description": "Roles whose on-call coverage will be checked when confirming this draft.",
+                },
             },
         }
         properties["events_pagination"] = {

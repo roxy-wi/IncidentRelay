@@ -332,8 +332,9 @@ def _selected_summary(
         "notification_policy": _entity_summary(notification),
         "grouping": copy.deepcopy(grouping or {}),
     }
-    if context["result"].get("incident_actions"):
-        selected["incident_automation"] = preview_incident_actions(context, team, selected_service)
+    selected.update(preview_incident_actions(
+        context, orchestration.group_id, team, selected_service, selected["coordinator"],
+    ))
     if context["result"].get("alert_group_classification"):
         selected["classification_automation"] = preview_classification(context, team, selected.get("incident_automation"))
     return selected, errors

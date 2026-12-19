@@ -85,6 +85,10 @@ active assignment per user/role pair. A user may hold different roles.
 Creation returns `201`; a conflicting or
 duplicate assignment returns `409`. This does not send a responder invitation.
 
+To fill an incident role automatically, add [`assign_incident_participant`](../usage/event-orchestration.md#assign-on-call-users-to-an-incident)
+to an orchestration rule. The system checks coverage at assignment time. A shift change
+does not replace the people assigned to an incident.
+
 `GET /api/incidents/17/participants` lists accepted assignments. Remove one with
 `DELETE /api/incidents/17/participants/<participant_id>` (`204`). This resolves the
 assignment and retains its history; repeating removal returns `404`.

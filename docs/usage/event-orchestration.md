@@ -629,6 +629,7 @@ value: platform
 | Action | Result |
 | --- | --- |
 | `set_coordinator` | Select the incident coordinator duty by `coordinator_role_id` from the current group. The alert keeps its responding team. |
+| `assign_incident_participant` | Assign on-call users to a specific incident role. |
 | `set_team` | Select a team in the current group. |
 | `set_route` | Select a route in the current group. The route source must match the event source. |
 | `set_service` | Select an enabled service in the current group. |
@@ -707,6 +708,40 @@ Each AlertGroup episode can have one draft. Repeated events preserve both pendin
 An open Incident with the same team, service and title prevents a draft. With `attach_to_open_incident`, a unique match is linked automatically. With no matches, `create_incident_draft` takes precedence over `declare_incident`. Confirmation checks for matches again using the edited title.
 
 Simulation previews the decision and shadow mode records only the plan. Suppressed and shelved alerts do not generate drafts. After `pause` the rule runs at activation. A draft does not satisfy the link requirement for the `incident` or `duplicate` classification.
+
+### Assign on-call users to an incident
+
+To assign a commander and responders when declaring an incident, add these three actions to a rule.
+
+```json
+[
+  {"type": "declare_incident"},
+  {"type": "assign_incident_participant", "role": "commander"},
+  {"type": "assign_incident_participant", "role": "responder"}
+]
+```
+
+Select an incident role in the editor. Keep the default duty or select a specific team and on-call role within the current group.
+
+| Incident role | Default duty | Who gets assigned |
+| --- | --- | --- |
+| `commander` | Coordinator team and duty saved on the incident | The sole eligible user. If several qualify, choose the commander manually. |
+| `responder` | The incident team's `incident_responder` | All eligible users on duty |
+| `communications` | The incident team's `customer_communications` | All eligible users on duty |
+
+For example, to use another team's duty for communications, replace `42` with that on-call role ID.
+
+```json
+{"type": "assign_incident_participant", "role": "communications", "on_call_role_id": 42}
+```
+
+The last matching action for each incident role wins. The `set_coordinator` action alone only configures the coordinator duty. Assigning participants leaves the incident assignee and alert escalation policy unchanged.
+
+Assignments run after declaration or linking through `attach_to_open_incident`. Used alone, the action requires an existing active link to an open incident owned by the same team. For `create_incident_draft`, the system checks coverage at confirmation. For `pause`, it checks at activation. If the assignment rule version is no longer active at that time, the system skips that assignment.
+
+If nobody is on duty, the incident is still created. The next matching event can retry an unfilled role. Any previous assignment or request for help preserves the decision for that role. A handoff leaves existing participants in place, and repeated alerts cannot restore removed participants.
+
+Simulation previews a new alert group. Shadow mode records only the plan. Explain shows each role's outcome or reason for skipping it. The incident activity and audit log record who was assigned.
 
 ### Automatically classify an AlertGroup
 

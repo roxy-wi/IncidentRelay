@@ -245,7 +245,7 @@ class AlertExplainTrace:
 
         return self
 
-    def group_action(self, execution_ids, code, result, group_id):
+    def group_action(self, execution_ids, code, result, group_id, *, role=None):
         """Complete the pre-routing rule snapshots before flushing this intake."""
         for step in self._pending_steps:
             if step["stage"] != "orchestration":
@@ -253,12 +253,15 @@ class AlertExplainTrace:
             runtime = step["data"].get("orchestration") or {}
             for run in runtime.get("executions", ()):
                 if run.get("execution_id") in execution_ids:
-                    run["trace"][code] = result
-        applied = result["outcome"] in {"created", "linked", "classified", "drafted"}
+                    if role:
+                        run["trace"].setdefault(code, {})[role] = result
+                    else:
+                        run["trace"][code] = result
+        applied = result["outcome"] in {"created", "linked", "classified", "drafted", "assigned"}
         self.step(
             "orchestration", code, "success" if applied else "skipped",
-            "Incident automation" if code == "incident_automation" else "Alert group classification",
-            result["outcome"], alert_group_id=group_id, **result,
+            "Alert group classification" if code == "classification_automation" else "Incident automation",
+            result["outcome"], alert_group_id=group_id, **result, **({"role": role} if role else {}),
         )
 
     def _flush_steps(self):

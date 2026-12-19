@@ -68,6 +68,9 @@ def test_openapi_action_schema_tracks_safe_supported_actions():
         SUPPORTED_ACTION_TYPES
     )
     assert "enqueue_webhook" in action["properties"]["type"]["enum"]
+    assert "assign_incident_participant" in action["properties"]["type"]["enum"]
+    assert set(action["properties"]["role"]["enum"]) == {"commander", "responder", "communications"}
+    assert action["properties"]["on_call_role_id"]["minimum"] == 1
     assert "set_alert_group_classification" in action["properties"]["type"]["enum"]
     assert set(action["properties"]["classification"]["enum"]) == {
         "incident", "duplicate", "known_issue", "false_positive",

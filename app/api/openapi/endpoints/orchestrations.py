@@ -9,6 +9,7 @@ from app.services.alerts.review_policy import ALERT_CLASSIFICATIONS
 from app.services.orchestration.actions import (
     EVENT_ACTIONS,
     FAILURE_MODES,
+    PARTICIPANT_ROLES,
     PROCESS_DISPOSITIONS,
     SUPPORTED_ACTION_TYPES,
     TRACE_LEVELS,
@@ -147,6 +148,18 @@ ACTION_SCHEMA = {
         "service_id": {"type": "integer", "minimum": 1},
         "coordinator_role_id": {"type": "integer", "minimum": 1,
                                 "description": "Team duty selected by set_coordinator."},
+        "role": {
+            "type": "string", "enum": list(PARTICIPANT_ROLES),
+            "description": "Incident role required by assign_incident_participant.",
+        },
+        "on_call_role_id": {
+            "type": "integer", "minimum": 1,
+            "description": (
+                "Optional on-call role for assign_incident_participant from an active team in this group. "
+                "Defaults to the saved coordinator duty for commander, or the Incident team's "
+                "incident_responder or customer_communications duty for the other roles."
+            ),
+        },
         "classification": {
             "type": "string", "enum": list(ALERT_CLASSIFICATIONS),
             "description": (

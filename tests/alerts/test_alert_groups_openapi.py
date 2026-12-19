@@ -29,6 +29,8 @@ def test_incident_draft_queue_and_decisions_are_documented():
     assert "has_incident_draft" in _json_schema(listing)["properties"]["items"]["items"]["properties"]
     detail = paths["/api/alert-groups/{alert_id}"]["get"]
     assert _json_schema(detail)["properties"]["incident_draft"]["properties"]["id"]["format"] == "uuid"
+    roles = _json_schema(detail)["properties"]["incident_draft"]["properties"]["participant_roles"]
+    assert set(roles["items"]["enum"]) == {"commander", "responder", "communications"}
     for action in ("confirm", "dismiss"):
         operation = paths["/api/alert-groups/{alert_id}/incident-drafts/{draft_id}/" + action]["post"]
         assert operation["security"] == [{"bearerAuth": []}]

@@ -22,7 +22,9 @@ from app.modules.db.models import (
     Service,
     Team,
 )
-from app.services.orchestration.actions import CLASSIFICATION_ACTION, GROUP_ACTIONS, ActionValidationError
+from app.services.orchestration.actions import (
+    CLASSIFICATION_ACTION, GROUP_ACTIONS, PARTICIPANT_ACTION, ActionValidationError,
+)
 from app.services.orchestration.cache import published_definition_cache
 from app.services.orchestration.engine import execute_rule_tree
 from app.services.orchestration.fields import build_context
@@ -82,6 +84,7 @@ class RuntimeResult:
     notification_policy: Any = None
     coordinator_role_id: Optional[int] = None
     incident_actions: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    participant_actions: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     classification_action: Optional[Dict[str, Any]] = None
     group_key: Optional[str] = None
     grouping_window_seconds: Optional[int] = None
@@ -103,7 +106,7 @@ class RuntimeResult:
 
     @property
     def has_group_actions(self):
-        return bool(self.incident_actions or self.classification_action)
+        return bool(self.incident_actions or self.classification_action or self.participant_actions)
 
     @property
     def execution_ids(self):
@@ -121,6 +124,7 @@ class RuntimeResult:
             "notification_policy_id": getattr(self.notification_policy, "id", None),
             "coordinator_role_id": self.coordinator_role_id,
             **({"incident_actions": copy.deepcopy(self.incident_actions)} if self.incident_actions else {}),
+            **({"participant_actions": copy.deepcopy(self.participant_actions)} if self.participant_actions else {}),
             **({"classification_action": dict(self.classification_action)} if self.classification_action else {}),
             "group_key": self.group_key,
             "grouping_window_seconds": self.grouping_window_seconds,
@@ -685,10 +689,13 @@ def _evaluate_orchestrations(
         runtime.priority_policy = priority
         runtime.notification_policy = notification
         runtime.coordinator_role_id = context["result"].get("coordinator_role_id", runtime.coordinator_role_id)
-        if context["result"].get("incident_actions") or context["result"].get("alert_group_classification"):
+        group_keys = ("incident_actions", "participant_actions", "alert_group_classification")
+        if any(key in context["result"] for key in group_keys):
             for action, origin in _group_action_origins(candidate.rules, step):
                 if action.action_type == CLASSIFICATION_ACTION:
                     runtime.classification_action = {**origin, "classification": action.after}
+                elif action.action_type == PARTICIPANT_ACTION:
+                    runtime.participant_actions[action.after["role"]] = {**origin, **action.after}
                 else:
                     runtime.incident_actions[action.action_type] = origin
         routing_result = (context.get("result") or {}).get("routing") or {}
@@ -1143,6 +1150,7 @@ def restore_runtime_result(data: Mapping[str, Any]) -> RuntimeResult:
         ) if payload.get("notification_policy_id") else None,
         coordinator_role_id=payload.get("coordinator_role_id"),
         incident_actions=copy.deepcopy(payload.get("incident_actions") or {}),
+        participant_actions=copy.deepcopy(payload.get("participant_actions") or {}),
         classification_action=copy.deepcopy(payload.get("classification_action")),
         group_key=payload.get("group_key"),
         grouping_window_seconds=payload.get("grouping_window_seconds"),

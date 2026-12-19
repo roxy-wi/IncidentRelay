@@ -16,7 +16,7 @@ from app.services.authorization import (
 )
 from app.services.calendar_service import utc_isoformat
 from app.services.oncall import coverage_person, current_coverage, next_coverage
-from app.services.orchestration.publication import references_coordinator_role
+from app.services.orchestration.publication import references_on_call_role
 
 
 class UnknownOnCallRole(ValueError):
@@ -123,7 +123,7 @@ def _check_role_references(role):
     if (CoordinatorSetting.select().where(CoordinatorSetting.role == role.id).exists()
             or AlertGroupCoordinator.select().where(AlertGroupCoordinator.role == role.id).exists()):
         raise RoleConflict("role_in_coordinator")
-    if references_coordinator_role(role.team.group_id, role.id):
+    if references_on_call_role(role.team.group_id, role.id):
         raise RoleConflict("role_in_orchestration")
     if _mapped_in_directory(role):
         raise RoleConflict("role_in_directory")

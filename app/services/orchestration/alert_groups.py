@@ -3,7 +3,7 @@
 from app.modules.db.models import Group, OrchestrationExecution, Service, Team
 from app.services.alerts.classification import apply_automated_review
 from app.services.alerts.review_policy import LINKED_CLASSIFICATIONS
-from app.services.incidents.automation import apply_incident_actions
+from app.services.incidents.automation import apply_incident_actions, apply_participant_actions
 from app.services.orchestration.publication import is_current_action
 
 
@@ -58,19 +58,29 @@ def _classify(group, alert, team, runtime):
 
 
 def apply_group_actions(group, alert, runtime, trace):
-    """Apply links before assessments regardless of the order in the rule."""
+    """Apply links before assignments and assessments regardless of rule order."""
     if not runtime or not runtime.has_group_actions:
         return
     team = _target_team(group, alert, runtime)
     results = {}
+    incident_outcome = None
     if runtime.incident_actions:
         result = apply_incident_actions(group, alert, runtime) if team else {
             "outcome": "unavailable", "incident_id": None,
         }
+        incident_outcome = result["outcome"]
         ids = {origin["execution_id"] for origin in runtime.incident_actions.values() if origin["execution_id"]}
         for execution_id in ids:
             results[execution_id] = {"incident_automation": result}
         trace.group_action(ids, "incident_automation", result, group.id)
+    if runtime.participant_actions:
+        assignments = apply_participant_actions(group, alert, runtime, team, incident_outcome)
+        for role, details in assignments.items():
+            execution_id = runtime.participant_actions[role]["execution_id"]
+            if execution_id:
+                fields = results.setdefault(execution_id, {})
+                fields.setdefault("participant_automation", {})[role] = details
+            trace.group_action({execution_id}, "participant_automation", details, group.id, role=role)
     if runtime.classification_action:
         origin = runtime.classification_action
         result = {"classification": origin["classification"], "outcome": _classify(group, alert, team, runtime)}
