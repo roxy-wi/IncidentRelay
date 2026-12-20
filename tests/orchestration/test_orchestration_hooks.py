@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from importlib import import_module
 from threading import Event
 
 import pytest
@@ -32,6 +33,23 @@ from tests.orchestration.test_orchestration_runtime import _always, _incident_si
 DURATION = {"type": "duration", "seconds": 300}
 ESCALATION = {"type": "escalation", "level": 1}
 DECLARE = {"type": "declare_incident", "trigger": DURATION}
+
+
+def test_hook_migration_preserves_queued_work_and_guards_rollback(db):
+    migration = import_module("app.migrations.20261219010000_orchestration_hooks")
+    migration.downgrade()
+    migration.upgrade()
+    team = create_team(create_group())
+    _publish(team.group, _always([DECLARE]))
+    upsert_alert(_incident_signal(create_route(team)))
+    hook = OrchestrationHook.get()
+
+    migration.upgrade()
+    with pytest.raises(RuntimeError, match="Cannot drop stored orchestration hooks"):
+        migration.downgrade()
+    assert OrchestrationHook.get_by_id(hook.id).plan == hook.plan
+    assert process_due_hooks(now=hook.due_at)["done"] == 1
+    assert Incident.get().team_id == team.id
 
 
 def test_duration_schedules_once_without_resetting_or_replaying_intake(db):

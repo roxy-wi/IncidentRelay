@@ -13,7 +13,7 @@ from werkzeug.serving import make_server
 
 from app.login import create_access_token
 from app.modules.common import utc_now
-from app.modules.db.models import Incident, IncidentDraft, OnCallRole
+from app.modules.db.models import Incident, IncidentAlertGroupLink, IncidentDraft, OnCallRole
 from app.services.alerts.lifecycle import upsert_alert
 from app.services.orchestration.webhooks import create_webhook_action
 from app.settings import Config
@@ -84,6 +84,7 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
             "token": create_access_token(viewer)[0],
             "compactId": compact.group_id,
             "alertId": full.group_id,
+            "automatedIncidentId": IncidentAlertGroupLink.get(alert_group=full.group_id).incident_id,
             "firstTrace": full.trace_id,
             "latestTrace": repeated.trace_id,
             "childId": repeated.alert_id,

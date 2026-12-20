@@ -123,8 +123,8 @@ ACTION_SCHEMA = {
                 "Deterministic built-in action type. declare_incident creates an Incident only "
                 "when none is open with the same team, service and title. attach_to_open_incident "
                 "links the AlertGroup to a unique match. create_incident_draft requests manual confirmation "
-                "when no match exists and takes precedence over declare_incident. These actions have no "
-                "parameters and preserve previous links and decisions. Simulation and shadow mode only preview them."
+                "when no match exists and takes precedence over declare_incident. These actions accept an "
+                "optional trigger and preserve previous links and decisions. Simulation and shadow mode only preview them."
             ),
             "example": "set_severity",
         },
@@ -151,8 +151,10 @@ ACTION_SCHEMA = {
                                 "description": "Team duty selected by set_coordinator."},
         "trigger": {
             "description": (
-                "For AlertGroup actions only. Omit for immediate execution. Schedule once per episode, "
-                "rule version and threshold, measured from episode start or the first escalation (level 1)."
+                "For declare_incident, attach_to_open_incident, create_incident_draft, assign_incident_participant "
+                "and set_alert_group_classification. Omit for immediate execution. Duration counts seconds "
+                "from episode start. Escalation level 1 is the first escalation after initial assignment. "
+                "Schedule once per episode, published rule version and threshold."
             ),
             "oneOf": [
                 {

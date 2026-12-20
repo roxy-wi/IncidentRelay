@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from peewee import PostgresqlDatabase, SqliteDatabase
 
-from app.modules.db.models import AlertGroup, AlertGroupEpisode, Group
+from app.modules.db.models import AlertGroup, AlertGroupEpisode, Group, IncidentDraft, Team
 from app.settings import Config
 
 
@@ -94,6 +94,32 @@ def test_transfer_preserves_data_and_rolls_back_on_invalid_reference(source, des
     repeated = transfer()
     assert repeated.returncode != 0 and "not empty" in repeated.stderr
     assert destination.execute_sql("SELECT count(*) FROM alert_group").fetchone() == (1,)
+
+
+def test_transfer_preserves_incident_draft_uuid_and_advances_team_sequence(source, destination):
+    sqlite = SqliteDatabase(source)
+    models = [Group, Team, AlertGroup, AlertGroupEpisode, IncidentDraft]
+    with sqlite, sqlite.bind_ctx(models, bind_refs=False, bind_backrefs=False):
+        owner = Group.create(slug="operations", name="Operations")
+        team = Team.create(id=27, group=owner, slug="database", name="Database")
+        group = AlertGroup.create(source="test", group_key_hash="hash", group_key="key",
+                                  title="Replication delay", severity="critical", team=team)
+        episode = AlertGroupEpisode.create(alert_group=group, ordinal=1)
+        draft = IncidentDraft.create(
+            alert_group=group, episode_id=episode.id, owner_group=owner, team=team,
+            title=group.title, priority_slug="p1", origin={"source": "orchestration"},
+        )
+
+    result = run_python("tools/migrate_sqlite_to_postgres.py", str(source),
+                        backend="postgresql", database=destination.database)
+
+    assert result.returncode == 0, result.stderr
+    assert destination.execute_sql(
+        "SELECT id::text, alert_group_id, episode_id, team_id, state FROM incident_draft"
+    ).fetchall() == [(str(draft.id), group.id, episode.id, team.id, "pending")]
+    assert destination.execute_sql(
+        "SELECT nextval(pg_get_serial_sequence('team', 'id'))"
+    ).fetchone() == (28,)
 
 
 def test_connection_options_select_postgres_with_sqlite_config(tmp_path, source, destination, monkeypatch):

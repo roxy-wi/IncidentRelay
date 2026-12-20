@@ -4,6 +4,44 @@ const assert = require("node:assert/strict");
 const {chromium} = require("playwright");
 const fixture = JSON.parse(process.env.ALERT_EXPLAIN_FIXTURE);
 
+async function checkIncidentAutomation(page) {
+    await page.goto("/incidents/" + fixture.automatedIncidentId);
+    const activity = page.locator("#incident-events .event-item");
+    for (const title of ["Incident declared", "AlertGroup linked", "Participant added"]) {
+        const event = activity.filter({has: page.getByText(title, {exact: true})});
+        await event.waitFor();
+        const text = await event.innerText();
+        assert.match(text, /Event Orchestration/);
+        assert.match(text, /Orchestration #\d+ · .+ · execution #\d+/);
+    }
+}
+
+async function checkParticipantAudit(page) {
+    const action = "incident.participant_add";
+    const label = "Incident participant added";
+    await page.goto("/admin/audit-log");
+    const filter = page.locator("#audit-log-action");
+    const [response] = await Promise.all([
+        page.waitForResponse(result => {
+            const url = new URL(result.url());
+            return url.pathname === "/api/admin/audit-logs" && url.searchParams.get("action") === action;
+        }),
+        filter.selectOption({label}),
+    ]);
+    const {items} = await response.json();
+    assert.ok(items.length && items.every(item => item.action === action));
+    await page.waitForURL(url => url.searchParams.get("action") === action);
+    assert.equal(await filter.inputValue(), action);
+    const row = page.locator("#audit-log-table tr").first();
+    await row.getByText(label, {exact: true}).waitFor();
+    assert.deepEqual(await page.locator("#audit-log-table .audit-log-action").allTextContents(),
+        items.map(() => label));
+    await row.locator(".audit-log-view-details").click();
+    assert.equal(await page.locator("#audit-log-details-subtitle").textContent(), label);
+    await page.locator("#audit-log-details-summary").getByText(label, {exact: true}).waitFor();
+    assert.equal(await page.evaluate(() => auditLogActionLabel("future.action")), "future.action");
+}
+
 async function main() {
     const browser = await chromium.launch({channel: process.env.PLAYWRIGHT_CHANNEL || undefined});
     try {
@@ -156,6 +194,7 @@ async function main() {
         await page.locator("[data-draft-roles]").filter({hasText: "Responder"}).waitFor();
         assert.equal(await page.locator("#alert-draft-form").isVisible(), false);
         await context.addCookies([{name: "incidentrelay_jwt", value: fixture.adminToken, url: fixture.baseUrl}]);
+        await checkIncidentAutomation(page);
         await page.goto(workspace);
         await page.locator('[data-orchestration-tab="simulator"]').click();
         await page.locator("#orchestration-simulation-payload").fill(JSON.stringify({
@@ -236,6 +275,7 @@ async function main() {
         await inbox.filter({hasText: "Disk full"}).locator(".alerts-id-link").click();
         const title = page.locator("#alert-draft-title");
         await title.waitFor();
+        assert.ok(await page.locator("[data-draft-reload]").evaluate(button => button.classList.contains("btn-reload")));
         assert.equal(await title.inputValue(), "Disk full");
         assert.equal(await page.locator("#modal-alert-create-incident").isVisible(), false);
         await title.fill("Storage outage");
@@ -248,6 +288,7 @@ async function main() {
         await page.goto("/alerts?incident_draft=1");
         await page.locator("#alerts-table .empty-table-cell").waitFor();
         assert.equal(await inbox.count(), 0);
+        await checkParticipantAudit(page);
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

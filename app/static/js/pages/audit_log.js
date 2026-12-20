@@ -112,6 +112,11 @@ function fillAuditLogSelect(selector, items, getValue, getLabel, emptyKey) {
 }
 
 
+function auditLogActionLabel(action) {
+    return action ? i18n.t("audit.action_labels." + action, {}, action) : "—";
+}
+
+
 function renderAuditLogFilterOptions(filters) {
     fillAuditLogSelect(
         "#audit-log-group",
@@ -133,7 +138,7 @@ function renderAuditLogFilterOptions(filters) {
         "#audit-log-action",
         filters.actions,
         function (action) { return action; },
-        function (action) { return action; },
+        auditLogActionLabel,
         "audit.filters.all_actions"
     );
 
@@ -233,7 +238,7 @@ function renderAuditLogTable(items) {
             $("<td>").append(
                 $("<span>")
                     .addClass("badge badge-info audit-log-action")
-                    .text(item.action || "—")
+                    .text(auditLogActionLabel(item.action))
             )
         );
         row.append($("<td>").append(object));
@@ -295,14 +300,15 @@ function openAuditLogDetails(auditId) {
     $("#audit-log-details-title").text(
         i18n.t("audit.details.entry", {id: item.id})
     );
-    $("#audit-log-details-subtitle").text(item.action || "");
+    const actionLabel = auditLogActionLabel(item.action);
+    $("#audit-log-details-subtitle").text(actionLabel);
 
     const summary = $("#audit-log-details-summary");
     summary.empty()
         .append(auditLogDetailsItem(i18n.t("audit.details.time"), formatDateTimeMinutes(item.created_at)))
         .append(auditLogDetailsItem(i18n.t("audit.details.actor"), "")
             .find(".details-value").empty().append(UserAppearance.label(item.actor, auditLogActorLabel(item))).end())
-        .append(auditLogDetailsItem(i18n.t("audit.details.action"), item.action))
+        .append(auditLogDetailsItem(i18n.t("audit.details.action"), actionLabel))
         .append(auditLogDetailsItem(i18n.t("audit.details.object"), auditLogObjectLabel(item)))
         .append(auditLogDetailsItem(
             i18n.t("audit.details.group"),

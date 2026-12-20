@@ -689,7 +689,7 @@ Simulation previews the decision for a new AlertGroup. Shadow mode only records 
 
 ### Require manual confirmation of an incident draft
 
-Add this action to a global or service rule. It takes no parameters.
+Add this action to a global or service rule. Omit `trigger` to propose a draft immediately.
 
 ```json
 {"type": "create_incident_draft"}

@@ -46,11 +46,16 @@ def copy_table(source, cursor, table, target_columns):
         data.seek(0)
         cursor.copy_expert(command, data)
 
-    if "id" in columns:
+    if "id" not in columns:
+        return
+
+    # PostgreSQL must not even plan MAX(id) for UUID keys such as incident_draft.id.
+    cursor.execute("SELECT pg_get_serial_sequence(%s, 'id')", (name,))
+    sequence = cursor.fetchone()[0]
+    if sequence is not None:
         cursor.execute(
-            "SELECT setval(pg_get_serial_sequence(%s, 'id'), "
-            f"GREATEST(MAX(id), 1), COALESCE(MAX(id) >= 1, false)) FROM {name}",
-            (name,),
+            f"SELECT setval(%s, GREATEST(MAX(id), 1), COALESCE(MAX(id) >= 1, false)) FROM {name}",
+            (sequence,),
         )
 
 

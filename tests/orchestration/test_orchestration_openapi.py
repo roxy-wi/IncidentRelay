@@ -80,6 +80,20 @@ def test_openapi_action_schema_tracks_safe_supported_actions():
     assert "python" not in action["properties"]["type"]["enum"]
 
 
+def test_openapi_describes_optional_duration_and_escalation_triggers():
+    action = build_openapi_spec()["components"]["schemas"]["OrchestrationAction"]
+    assert "trigger" not in action.get("required", [])
+    variants = action["properties"]["trigger"]["oneOf"]
+    fields = {"duration": "seconds", "escalation": "level"}
+    assert {variant["properties"]["type"]["enum"][0] for variant in variants} == set(fields)
+    for variant in variants:
+        properties = variant["properties"]
+        field = fields[properties["type"]["enum"][0]]
+        assert variant["additionalProperties"] is False
+        assert set(variant["required"]) == set(properties) == {"type", field}
+        assert properties[field] == {"type": "integer", "minimum": 1, "maximum": 2_147_483_647}
+
+
 def test_openapi_versions_include_editor_and_publisher_metadata():
     version = build_openapi_spec()["components"]["schemas"][
         "OrchestrationVersion"

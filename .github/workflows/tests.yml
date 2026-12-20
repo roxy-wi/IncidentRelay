@@ -107,6 +107,8 @@ jobs:
             tests/ux/test_silences_browser.py \
             tests/ux/test_team_create_permissions.py \
             tests/ux/test_route_service_rules_browser.py \
+            tests/ux/test_escalation_role_browser.py \
+            tests/ux/test_searchable_selects_browser.py \
             tests/ux/test_alert_explain_orchestration_browser.py \
             --junitxml=pytest-browser-results.xml
 

@@ -1,6 +1,6 @@
 ---
 title: Incident Management
-description: Operational Incident collaboration and technical AlertGroup boundaries in 2.5.
+description: Incident collaboration, team duties, automated response and technical AlertGroup boundaries.
 ---
 
 # Incident management
