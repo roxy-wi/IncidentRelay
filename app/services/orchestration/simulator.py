@@ -335,6 +335,16 @@ def _selected_summary(
     selected.update(preview_incident_actions(
         context, orchestration.group_id, team, selected_service, selected["coordinator"],
     ))
+    if context["result"].get("hooks"):
+        event = context["event"]
+        outcome = context["result"].get("disposition", "process")
+        if event.get("event_action") == "resolve" or (
+            event.get("event_action") != "trigger" and event.get("status", "firing") != "firing"
+        ):
+            outcome = "inactive"
+        elif outcome == "process":
+            outcome = "would_schedule" if team else "unavailable"
+        selected["hooks"] = [dict(action, outcome=outcome) for action in context["result"]["hooks"]]
     if context["result"].get("alert_group_classification"):
         selected["classification_automation"] = preview_classification(context, team, selected.get("incident_automation"))
     return selected, errors
@@ -671,6 +681,19 @@ def event_from_alert(alert: Alert) -> Dict[str, Any]:
 
 def event_from_execution(execution: OrchestrationExecution) -> Dict[str, Any]:
     trace = execution.trace_json or {}
+    if trace.get("hook"):
+        # A scheduled run has no incoming payload. Replay the original matching
+        # event only while its independently retained trace is still available.
+        original = OrchestrationExecution.get_or_none(
+            OrchestrationExecution.id == trace["hook"]["origin_execution_id"],
+            OrchestrationExecution.group == execution.group_id,
+            OrchestrationExecution.version == execution.version_id,
+            OrchestrationExecution.alert_group_id == execution.alert_group_id,
+        )
+        if not original or not (original.trace_json or {}).get("initial_context"):
+            raise OrchestrationSimulationNotFound("The original intake execution is no longer available")
+        execution = original
+        trace = original.trace_json
     context = trace.get("initial_context") or {}
     event = copy.deepcopy(context.get("event") or {})
     if context.get("raw") and not event.get("payload"):

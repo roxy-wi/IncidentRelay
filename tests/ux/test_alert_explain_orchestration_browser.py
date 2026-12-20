@@ -43,6 +43,7 @@ def test_alert_explain_orchestration_in_browser(app, db, monkeypatch):
          "actions": [{"type": "set_title", "value": "Staging"}]},
         {"name": "Production <API>", "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "prod"},
          "actions": [{"type": "set_title", "value": "Proposed title"}, {"type": "declare_incident"},
+                     {"type": "attach_to_open_incident", "trigger": {"type": "escalation", "level": 2}},
                      assign,
                      {"type": "set_alert_group_classification", "classification": "known_issue"}]},
     ], mode="shadow")

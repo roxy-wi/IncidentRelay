@@ -66,6 +66,19 @@ def _rule(name="critical"):
     }
 
 
+def test_default_compatibility_is_hybrid_and_creation_keeps_rules_disabled(client, admin_headers):
+    created = client.post(
+        "/api/event-orchestrations",
+        headers=admin_headers,
+        json={"group_id": create_group().id, "name": "Default routing"},
+    )
+    assert created.status_code == 201
+    body = created.get_json()
+    assert body["compatibility_mode"] == "hybrid"
+    assert body["mode"] == "disabled"
+    assert body["enabled"] is False
+
+
 def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers):
     group = create_group(slug="control-plane")
     session = client.get("/api/auth/me", headers=admin_headers)
@@ -89,6 +102,7 @@ def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers
     assert created.status_code == 201
     orchestration = created.get_json()
     orchestration_id = orchestration["id"]
+    assert orchestration["compatibility_mode"] == "legacy"
     assert orchestration["draft"]["definition"]["rules"] == []
     assert orchestration["permissions"]["publish"] is True
 
@@ -123,7 +137,7 @@ def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers
     runtime = client.patch(
         f"/api/event-orchestrations/{orchestration_id}/runtime",
         headers=admin_headers,
-        json={"mode": "shadow", "compatibility_mode": "hybrid"},
+        json={"mode": "shadow"},
     )
     assert runtime.status_code == 200
     runtime_body = runtime.get_json()

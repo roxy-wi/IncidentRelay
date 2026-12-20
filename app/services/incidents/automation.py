@@ -71,7 +71,8 @@ def preview_incident_actions(context, group_id, team, service, coordinator):
     return preview
 
 
-def _skip_reason(group, alert, runtime):
+def group_action_skip_reason(group, alert, runtime):
+    """Check technical eligibility at intake and again at scheduled execution."""
     if (alert.status != "firing" or group.status not in {"firing", "acknowledged"}
             or group.merged_into_id):
         return "inactive"
@@ -82,7 +83,7 @@ def _skip_reason(group, alert, runtime):
 
 
 def _apply(group, alert, runtime):
-    reason = _skip_reason(group, alert, runtime)
+    reason = group_action_skip_reason(group, alert, runtime)
     if reason:
         return reason, None
     # Intake holds the Team and AlertGroup locks. Serialize matching declarations
@@ -147,7 +148,7 @@ def apply_incident_actions(group, alert, runtime):
 def apply_participant_actions(group, alert, runtime, team, incident_outcome):
     """Assign only through the locked group's actual, current Incident link."""
     actions = runtime.participant_actions
-    reason = _skip_reason(group, alert, runtime) if team else "unavailable"
+    reason = group_action_skip_reason(group, alert, runtime) if team else "unavailable"
     if not reason and incident_outcome == "drafted":
         reason = "deferred"
     if not reason:

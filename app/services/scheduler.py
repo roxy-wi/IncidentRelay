@@ -24,6 +24,7 @@ from app.services.service_catalog.impact_snapshots import capture_scheduled_serv
 from app.services.heartbeats.service import process_overdue_heartbeats
 from app.services.silences import process_silence_lifecycle
 from app.modules.common import utc_now
+from app.services.orchestration.hooks import process_due_hooks
 from app.services.orchestration.pending import (
     cleanup_orchestration_retention,
     process_due_pending_events,
@@ -585,6 +586,15 @@ def service_impact_snapshot_job():
 
 
 
+def orchestration_hook_job():
+    """Run due AlertGroup triggers using transactional per-hook locking."""
+    with db.connection_context():
+        result = process_due_hooks(limit=int(Config.ORCHESTRATION_PENDING_BATCH_SIZE))
+    if any(result.values()):
+        logger.info("Orchestration hooks processed", extra={"extra": {"event_type": "scheduler", **result}})
+    return result
+
+
 def orchestration_pending_event_job():
     """Activate due paused orchestration events under a database lock."""
     if db.is_closed():
@@ -891,6 +901,18 @@ def start_scheduler():
             id="service_impact_snapshot_job",
             replace_existing=True,
         )
+
+    _scheduler.add_job(
+        orchestration_hook_job,
+        "interval",
+        seconds=int(Config.ORCHESTRATION_PENDING_CHECK_INTERVAL_SECONDS),
+        # Only prevent overlap inside this process. Replicas share the database queue.
+        max_instances=1,
+        coalesce=True,
+        next_run_time=utc_now(),
+        id="orchestration_hook_job",
+        replace_existing=True,
+    )
 
     _scheduler.add_job(
         orchestration_pending_event_job,

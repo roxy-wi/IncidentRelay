@@ -13,6 +13,7 @@ from app.services.orchestration.actions import (
     PROCESS_DISPOSITIONS,
     SUPPORTED_ACTION_TYPES,
     TRACE_LEVELS,
+    TRIGGER_FIELDS,
 )
 from app.services.orchestration.conditions import SUPPORTED_OPERATORS
 
@@ -148,6 +149,22 @@ ACTION_SCHEMA = {
         "service_id": {"type": "integer", "minimum": 1},
         "coordinator_role_id": {"type": "integer", "minimum": 1,
                                 "description": "Team duty selected by set_coordinator."},
+        "trigger": {
+            "description": (
+                "For AlertGroup actions only. Omit for immediate execution. Schedule once per episode, "
+                "rule version and threshold, measured from episode start or the first escalation (level 1)."
+            ),
+            "oneOf": [
+                {
+                    "type": "object", "additionalProperties": False, "required": ["type", field],
+                    "properties": {
+                        "type": {"type": "string", "enum": [kind]},
+                        field: {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                    },
+                }
+                for kind, field in TRIGGER_FIELDS.items()
+            ],
+        },
         "role": {
             "type": "string", "enum": list(PARTICIPANT_ROLES),
             "description": "Incident role required by assign_incident_participant.",
@@ -319,7 +336,7 @@ CREATE_SCHEMA = {
         "compatibility_mode": {
             "type": "string",
             "enum": ORCHESTRATION_COMPATIBILITY_MODES,
-            "default": "legacy",
+            "default": "hybrid",
         },
     },
     "additionalProperties": False,
@@ -379,7 +396,7 @@ RUNTIME_SCHEMA = {
         "compatibility_mode": {
             "type": "string",
             "enum": ORCHESTRATION_COMPATIBILITY_MODES,
-            "default": "legacy",
+            "default": "hybrid",
         },
     },
     "additionalProperties": False,

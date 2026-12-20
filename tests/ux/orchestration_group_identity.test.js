@@ -177,6 +177,7 @@ changes.get(createPicker).call(field(createPicker));
 ui.configureOrchestrationEditor(null);
 ui.apiPost = (url, data, done) => {
     assert.equal(data.group_id, Number(field(createPicker).val()));
+    assert.equal(data.compatibility_mode, "hybrid");
     done({id: 10});
 };
 ui.submitOrchestrationCreate();
@@ -189,6 +190,34 @@ field(createPicker).val(1);
 changes.get(createPicker).call(field(createPicker));
 ui.submitOrchestrationCreate();
 assert.equal(ui.orchestrationGroupId(), 1);
+
+// A metadata-only edit must never turn a previously inactive rule on.
+ui.populateOrchestrationServiceSelect = () => {};
+for (const mode of ["active", "disabled", "shadow"]) {
+    const stored = {id: 41, group_id: 1, mode, compatibility_mode: "legacy", permissions: {publish: true}};
+    const visible = ui.orchestrationForDisplay(stored);
+    assert.equal(visible.mode, mode === "shadow" ? "shadow" : "disabled");
+    assert.equal(visible.enabled, mode === "shadow");
+    assert.equal(visible.compatibility_mode, "hybrid");
+    assert.equal(stored.compatibility_mode, "legacy");
+    const patches = [];
+    ui.apiRequest = (method, url, data, done) => {
+        assert.equal(method, "PATCH");
+        patches.push({url, data});
+        done(stored);
+    };
+    ui.configureOrchestrationEditor(visible);
+    field("#orchestration-create-name").val("Renamed");
+    ui.submitOrchestrationCreate();
+    assert.deepEqual(patches.map(p => p.url), ["/api/event-orchestrations/41"]);
+    field("#orchestration-create-mode").val("active");
+    ui.submitOrchestrationCreate();
+    assert.equal(patches.at(-1).url, "/api/event-orchestrations/41/runtime");
+    assert.equal(patches.at(-1).data.compatibility_mode, "hybrid");
+    assert.equal(patches.at(-1).data.mode, "active");
+}
+const active = {id: 41, group_id: 1, mode: "active", compatibility_mode: "orchestration"};
+assert.equal(ui.orchestrationForDisplay(active), active);
 
 // Changing the list filter invalidates an outstanding detail or catalog response.
 for (const waitingForCatalog of [false, true]) {

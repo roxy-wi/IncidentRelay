@@ -3630,7 +3630,7 @@ class EventOrchestration(SoftDeleteModel):
     )
     enabled = BooleanField(default=False, index=True)
     mode = CharField(max_length=32, default="disabled", index=True)
-    compatibility_mode = CharField(max_length=32, default="legacy", index=True)
+    compatibility_mode = CharField(max_length=32, default="hybrid", index=True)
     # Kept as an integer to avoid a circular DDL dependency between the
     # orchestration and orchestration-version tables. Repository code verifies
     # that the selected version belongs to this orchestration.
@@ -4518,6 +4518,28 @@ class AlertGroupEpisode(BaseModel):
             Check("state <> 'open' OR ended_at IS NULL"),
             Check("started_at IS NULL OR ended_at IS NULL OR ended_at >= started_at"),
         ]
+
+
+class OrchestrationHook(BaseModel):
+    """One rule's deferred actions at a specific threshold in a firing episode."""
+
+    id = AutoField()
+    episode = ForeignKeyField(AlertGroupEpisode, backref="orchestration_hooks", on_delete="CASCADE")
+    version = ForeignKeyField(EventOrchestrationVersion, backref="hooks", on_delete="CASCADE")
+    rule_path = CharField()
+    kind = CharField()
+    threshold = IntegerField()
+    due_at = DateTimeField(null=True)
+    state = CharField(default="pending")
+    attempts = IntegerField(default=0)
+    plan = JSONTextField(default=dict)
+
+    class Meta:
+        table_name = "orchestration_hook"
+        indexes = (
+            (("episode", "version", "rule_path", "kind", "threshold"), True),
+            (("state", "due_at"), False),
+        )
 
 
 class ChangeImpact(BaseModel):

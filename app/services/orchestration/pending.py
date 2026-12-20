@@ -388,17 +388,20 @@ def _activation_runtime(row: PendingOrchestratedEvent) -> RuntimeResult:
     return runtime
 
 
+def next_retry_at(attempts, *, now):
+    """Use one bounded retry policy for delayed orchestration work."""
+    max_attempts = int(getattr(Config, "ORCHESTRATION_PENDING_MAX_ATTEMPTS", 5))
+    if attempts >= max_attempts:
+        return None
+    base = int(getattr(Config, "ORCHESTRATION_PENDING_RETRY_BASE_SECONDS", 30))
+    return now + timedelta(seconds=min(base * (2 ** (attempts - 1)), 3600))
+
+
 def _mark_activation_failed(row, exc, *, now):
     attempts = int(row.attempts or 0) + 1
-    max_attempts = int(getattr(Config, "ORCHESTRATION_PENDING_MAX_ATTEMPTS", 5))
+    next_attempt_at = next_retry_at(attempts, now=now)
+    status = "pending" if next_attempt_at else "failed"
     error = str(redact_secrets(exc))[:2048]
-    if attempts >= max_attempts:
-        status = "failed"
-        next_attempt_at = None
-    else:
-        status = "pending"
-        base = int(getattr(Config, "ORCHESTRATION_PENDING_RETRY_BASE_SECONDS", 30))
-        next_attempt_at = now + timedelta(seconds=min(base * (2 ** (attempts - 1)), 3600))
 
     PendingOrchestratedEvent.update(
         status=status,

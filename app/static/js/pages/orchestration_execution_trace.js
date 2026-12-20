@@ -127,6 +127,17 @@ function orchestrationExecutionTracePresentation(row, trace) {
     const selected = orchestrationExecutionTraceSelected(context);
     const disposition = state.disposition || row.disposition || "process";
     const plannedOutcome = trace.applied && ["pause", "drop"].includes(disposition) ? disposition : "planned";
+    selected.hook = trace.hook;
+    selected.hooks = asArray(trace.hooks);
+    if (!selected.hooks.length && state.hooks) {
+        orchestrationSimulationFlattenRules(execution.rules).forEach(({rule}) => {
+            asArray(rule.actions).forEach(action => {
+                if (action?.success && action.after?.trigger) {
+                    selected.hooks.push({...action.after, outcome: plannedOutcome});
+                }
+            });
+        });
+    }
     if (trace.incident_automation) {
         selected.incident_automation = trace.incident_automation.outcome;
         selected.incident_id = trace.incident_automation.incident_id;
@@ -139,7 +150,7 @@ function orchestrationExecutionTracePresentation(row, trace) {
         orchestrationSimulationFlattenRules(execution.rules).forEach(({rule}) => {
             asArray(rule.actions).forEach(action => {
                 const role = action?.after?.role;
-                if (action?.type === "assign_incident_participant" && action.success && role) {
+                if (action?.type === "assign_incident_participant" && action.success && role && !action.after.trigger) {
                     selected.participant_automation[role] ||= {outcome: plannedOutcome};
                 }
             });
@@ -148,7 +159,8 @@ function orchestrationExecutionTracePresentation(row, trace) {
     if (trace.classification_automation) {
         selected.classification_automation = trace.classification_automation;
     } else if (state.alert_group_classification && orchestrationSimulationFlattenRules(execution.rules).some(
-        ({rule}) => asArray(rule.actions).some(action => action?.type === "set_alert_group_classification" && action.success)
+        ({rule}) => asArray(rule.actions).some(action =>
+            action?.type === "set_alert_group_classification" && action.success && !action.after?.trigger)
     )) {
         // A service execution can inherit a classification from an earlier global rule.
         selected.classification_automation = {

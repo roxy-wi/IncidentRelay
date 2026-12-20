@@ -1,4 +1,12 @@
 {
+  "orchestrations.trigger.when": "Quand exécuter",
+  "orchestrations.trigger.immediate": "Immédiatement",
+  "orchestrations.trigger.duration": "Secondes depuis le début de l’épisode",
+  "orchestrations.trigger.escalation": "Niveau d’escalade",
+  "orchestrations.trigger.would_schedule": "Serait planifié",
+  "orchestrations.trigger.scheduled": "Planifié",
+  "orchestrations.trigger.duplicate": "Déjà planifié pour cet épisode",
+  "orchestrations.trigger.unknown_start": "Début de l’épisode inconnu",
   "orchestrations.participant.choose": "Choisir un rôle dans l’incident",
   "orchestrations.participant.default_duty": "Astreinte par défaut pour ce rôle",
   "orchestrations.participant.help": "Le coordinateur utilise les paramètres de coordination de l’incident. Les intervenants et la communication utilisent les astreintes correspondantes de l’équipe de l’incident.",

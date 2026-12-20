@@ -1,4 +1,12 @@
 {
+  "orchestrations.trigger.when": "Ausführungszeitpunkt",
+  "orchestrations.trigger.immediate": "Sofort",
+  "orchestrations.trigger.duration": "Sekunden seit Episodenbeginn",
+  "orchestrations.trigger.escalation": "Eskalationsstufe",
+  "orchestrations.trigger.would_schedule": "Würde eingeplant",
+  "orchestrations.trigger.scheduled": "Eingeplant",
+  "orchestrations.trigger.duplicate": "Für diese Episode bereits eingeplant",
+  "orchestrations.trigger.unknown_start": "Beginn der Episode unbekannt",
   "orchestrations.participant.choose": "Vorfallsrolle auswählen",
   "orchestrations.participant.default_duty": "Standardbereitschaft für diese Rolle",
   "orchestrations.participant.help": "Für die Einsatzleitung gelten die Koordinationseinstellungen des Vorfalls. Für Einsatzkräfte und Kommunikation gelten die jeweiligen Bereitschaften des Vorfallsteams.",

@@ -146,7 +146,7 @@ def create_orchestration(
     service_id: Optional[int] = None,
     description: Optional[str] = None,
     created_by_id: Optional[int] = None,
-    compatibility_mode: str = "legacy",
+    compatibility_mode: str = "hybrid",
 ) -> EventOrchestration:
     name = (name or "").strip()
     if not name:

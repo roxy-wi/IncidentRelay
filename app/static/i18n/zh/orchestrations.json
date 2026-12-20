@@ -1,4 +1,12 @@
 {
+  "orchestrations.trigger.when": "执行时机",
+  "orchestrations.trigger.immediate": "立即执行",
+  "orchestrations.trigger.duration": "本次告警开始后的秒数",
+  "orchestrations.trigger.escalation": "升级级别",
+  "orchestrations.trigger.would_schedule": "将安排执行",
+  "orchestrations.trigger.scheduled": "已安排",
+  "orchestrations.trigger.duplicate": "本次告警已安排",
+  "orchestrations.trigger.unknown_start": "本次告警开始时间未知",
   "orchestrations.participant.choose": "选择事件角色",
   "orchestrations.participant.default_duty": "此角色的默认值班安排",
   "orchestrations.participant.help": "指挥官使用事件的协调员设置。响应人员和沟通人员使用事件团队中相应角色的值班安排。",

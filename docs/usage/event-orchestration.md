@@ -227,11 +227,9 @@ disabled → publish → shadow → review executions → active
 
 Compatibility mode controls how Event Orchestration works with existing routes, service matching and policies.
 
-### `legacy`
+New orchestrations default to `hybrid` compatibility and start with runtime `disabled`. Publish a version before choosing `shadow` or `active`.
 
-The existing lifecycle remains authoritative. This is the safest upgrade default for installations that already have routes and policies.
-
-An orchestration configured as `active + legacy` is not applied to production events. Use simulation or change to `hybrid` when you are ready to apply decisions.
+The UI shows existing `active + legacy` settings as `disabled + hybrid` because those rules had no effect on incoming events. Shadow mode stays in effect. To apply the rules, explicitly select `active` and save the runtime settings.
 
 ### `hybrid`
 
@@ -742,6 +740,39 @@ Assignments run after declaration or linking through `attach_to_open_incident`. 
 If nobody is on duty, the incident is still created. The next matching event can retry an unfilled role. Any previous assignment or request for help preserves the decision for that role. A handoff leaves existing participants in place, and repeated alerts cannot restore removed participants.
 
 Simulation previews a new alert group. Shadow mode records only the plan. Explain shows each role's outcome or reason for skipping it. The incident activity and audit log record who was assigned.
+
+### Run an action after a duration or escalation
+
+Actions run immediately by default. When declaring an incident, proposing a draft, linking to an open incident, assigning a participant or classifying a group, you can choose when to run the action. The rule matches at intake. The scheduler can then run the action without another delivery.
+
+For example, these actions propose a draft 15 minutes after the current AlertGroup episode started. The responder is selected from the on-call schedule at confirmation.
+
+```json
+[
+  {
+    "type": "create_incident_draft",
+    "trigger": {"type": "duration", "seconds": 900}
+  },
+  {
+    "type": "assign_incident_participant",
+    "role": "responder",
+    "trigger": {"type": "duration", "seconds": 900}
+  }
+]
+```
+
+Alternatively, declare an incident on the first escalation. Initial assignment is level 0. The scheduler checks whether the group has reached or exceeded the specified level, independent of policy step numbers.
+
+```json
+{"type": "declare_incident", "trigger": {"type": "escalation", "level": 1}}
+```
+
+- Use an integer from 1 to 2147483647. A duration requires a known episode start. Repeated deliveries keep the original deadline. Reopening starts a new episode.
+- Actions in the same rule with the same trigger run together once per episode and published version. Give an assignment and the declaration it depends on the same trigger in the same rule.
+- A paused event schedules actions at activation. Simulation and shadow mode only preview the plan. Explain shows scheduling and a separate execution.
+- Before execution the scheduler rechecks the published rule, ownership, route, service and presence of a firing alert. A resolved, merged, suppressed or shelved group at that point cancels the action. Waiting leaves notification and escalation timing unchanged and never closes alerts or incidents.
+
+In `[orchestration]`, `pending_check_interval_seconds` and `pending_batch_size` control polling and batch size. Failed attempts use `pending_max_attempts` and `pending_retry_base_seconds`. PostgreSQL schedulers can share this queue. Each locks one available job until the result commits. SQLite serializes writes.
 
 ### Automatically classify an AlertGroup
 
@@ -1503,7 +1534,7 @@ Check:
 3. The event belongs to the same group.
 4. A global orchestration has the expected group context.
 5. A service orchestration is attached to the service actually selected for the event.
-6. `active + legacy` is not being used when production application is expected.
+6. Runtime mode is `active` when you expect changes to take effect. Shadow mode records only a preview.
 7. The orchestration and selected service are enabled.
 
 ### A rule never matches

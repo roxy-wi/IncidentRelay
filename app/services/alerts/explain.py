@@ -253,14 +253,17 @@ class AlertExplainTrace:
             runtime = step["data"].get("orchestration") or {}
             for run in runtime.get("executions", ()):
                 if run.get("execution_id") in execution_ids:
-                    if role:
+                    if code == "hooks":
+                        run["trace"].setdefault(code, []).append(result)
+                    elif role:
                         run["trace"].setdefault(code, {})[role] = result
                     else:
                         run["trace"][code] = result
-        applied = result["outcome"] in {"created", "linked", "classified", "drafted", "assigned"}
+        applied = result["outcome"] in {"created", "linked", "classified", "drafted", "assigned", "scheduled"}
+        title = {"classification_automation": "Alert group classification", "hooks": "Alert group trigger"}
         self.step(
             "orchestration", code, "success" if applied else "skipped",
-            "Alert group classification" if code == "classification_automation" else "Incident automation",
+            title.get(code, "Incident automation"),
             result["outcome"], alert_group_id=group_id, **result, **({"role": role} if role else {}),
         )
 

@@ -68,6 +68,7 @@ async function main() {
         assert.match(await rules.innerText(), /set_title.*original.*→.*Proposed title/);
         await details.getByRole("tab", {name: "Summary"}).click();
         assert.match(await details.locator("#orchestration-execution-summary").innerText(), /Known issue · Planned only/);
+        assert.match(await details.locator("#orchestration-execution-summary").innerText(), /Escalation level · 2 · Planned only/);
         await details.locator(".orchestration-simulation-kv").filter({hasText: "Responder"})
             .getByText("Planned only", {exact: true}).waitFor();
         await details.getByRole("tab", {name: "Changes"}).click();
@@ -165,6 +166,7 @@ async function main() {
         await page.locator("#orchestration-simulation-view").getByText("Would create an incident for a new alert group", {exact: true}).first().waitFor();
         await page.locator("#orchestration-simulation-summary").getByText("Known issue · Would classify a new alert group").waitFor();
         await page.locator("#orchestration-simulation-summary").getByText("Participants to assign: 1").waitFor();
+        await page.locator("#orchestration-simulation-summary").getByText("Escalation level · 2 · Would schedule").waitFor();
         await page.locator('[data-orchestration-tab="rules"]').click();
         await page.locator('[data-rule-edit="1"]').click();
         const classification = page.locator(".orchestration-action-classification");
@@ -173,6 +175,7 @@ async function main() {
         await classification.selectOption("planned_activity");
         await page.locator("#orchestration-rule-save").click();
         const definition = JSON.parse(await page.locator("#orchestration-definition-json").inputValue());
+        assert.deepEqual(definition.rules[1].actions.at(-3).trigger, {type: "escalation", level: 2});
         assert.deepEqual(definition.rules[1].actions.at(-2), {type: "assign_incident_participant", role: "responder"});
         assert.deepEqual(definition.rules[1].actions.at(-1), {
             type: "set_alert_group_classification", classification: "planned_activity"
@@ -188,6 +191,11 @@ async function main() {
         await page.locator("#orchestration-action-add").click();
         await search.last().fill("create_incident_draft");
         await page.locator('.option[data-value="create_incident_draft"]:visible').click();
+        await page.locator(".orchestration-action-trigger").last().selectOption("duration");
+        const threshold = page.locator(".orchestration-trigger-value:visible");
+        await page.locator("#orchestration-rule-save").click();
+        assert.ok(await threshold.evaluate(input => input.validity.valueMissing));
+        await threshold.fill("600");
         await page.locator("#orchestration-action-add").click();
         await search.last().fill("assign_incident_participant");
         await page.locator('.option[data-value="assign_incident_participant"]:visible').click();
@@ -201,7 +209,7 @@ async function main() {
         const added = JSON.parse(await page.locator("#orchestration-definition-json").inputValue());
         assert.deepEqual(added.rules.at(-1).actions, [
             {type: "set_alert_group_classification", classification: "test_alert"},
-            {type: "create_incident_draft"},
+            {type: "create_incident_draft", trigger: {type: "duration", seconds: 600}},
             {type: "assign_incident_participant", role: "communications", on_call_role_id: fixture.dutyId}
         ]);
         await page.locator('[data-orchestration-tab="versions"]').click();

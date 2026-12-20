@@ -1,4 +1,12 @@
 {
+  "orchestrations.trigger.when": "When to run",
+  "orchestrations.trigger.immediate": "Immediately",
+  "orchestrations.trigger.duration": "Seconds since episode start",
+  "orchestrations.trigger.escalation": "Escalation level",
+  "orchestrations.trigger.would_schedule": "Would schedule",
+  "orchestrations.trigger.scheduled": "Scheduled",
+  "orchestrations.trigger.duplicate": "Already scheduled for this episode",
+  "orchestrations.trigger.unknown_start": "Episode start time unknown",
   "orchestrations.participant.choose": "Choose an incident role",
   "orchestrations.participant.default_duty": "Default duty for this role",
   "orchestrations.participant.help": "The commander uses the incident’s coordinator settings. Responders and communications use the corresponding duties of the incident team.",

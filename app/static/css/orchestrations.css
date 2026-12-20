@@ -46,7 +46,11 @@
   grid-template-rows: subgrid;
   min-width: 0;
 }
-.orchestration-action-params {
+.orchestration-trigger-editor {
+  grid-column: 1 / -1;
+}
+.orchestration-action-params,
+.orchestration-trigger-editor {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 8px;
@@ -151,7 +155,8 @@ body.md-theme .orchestration-simulation-diff-table code {
 
 @media (max-width: 700px) {
   .orchestration-action-editor { padding: 10px; }
-  .orchestration-action-params { grid-template-columns: minmax(0, 1fr); }
+  .orchestration-action-params,
+  .orchestration-trigger-editor { grid-template-columns: minmax(0, 1fr); }
   .orchestration-simulation-overview,
   .orchestration-simulation-kv-grid { grid-template-columns: 1fr; }
   .orchestration-simulation-rule { margin-left: 0; }

@@ -1,4 +1,12 @@
 {
+  "orchestrations.trigger.when": "Когда выполнить",
+  "orchestrations.trigger.immediate": "Сразу",
+  "orchestrations.trigger.duration": "От начала эпизода, с",
+  "orchestrations.trigger.escalation": "Уровень эскалации",
+  "orchestrations.trigger.would_schedule": "Будет запланировано",
+  "orchestrations.trigger.scheduled": "Запланировано",
+  "orchestrations.trigger.duplicate": "Уже учтено в этом эпизоде",
+  "orchestrations.trigger.unknown_start": "Время начала эпизода неизвестно",
   "orchestrations.participant.choose": "Выберите роль в инциденте",
   "orchestrations.participant.default_duty": "По умолчанию для этой роли",
   "orchestrations.participant.help": "Для координатора используются настройки МКИ инцидента. Для реагирования и коммуникаций — соответствующие дежурства команды инцидента.",

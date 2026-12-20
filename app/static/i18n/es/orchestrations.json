@@ -1,4 +1,12 @@
 {
+  "orchestrations.trigger.when": "Cuándo ejecutar",
+  "orchestrations.trigger.immediate": "De inmediato",
+  "orchestrations.trigger.duration": "Segundos desde el inicio del episodio",
+  "orchestrations.trigger.escalation": "Nivel de escalado",
+  "orchestrations.trigger.would_schedule": "Se programaría",
+  "orchestrations.trigger.scheduled": "Programado",
+  "orchestrations.trigger.duplicate": "Ya programado para este episodio",
+  "orchestrations.trigger.unknown_start": "Inicio del episodio desconocido",
   "orchestrations.participant.choose": "Elige un rol en el incidente",
   "orchestrations.participant.default_duty": "Guardia predeterminada para este rol",
   "orchestrations.participant.help": "El coordinador usa la configuración de coordinación del incidente. La respuesta y las comunicaciones usan las guardias correspondientes del equipo del incidente.",
