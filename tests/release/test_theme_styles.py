@@ -84,8 +84,8 @@ def test_dark_theme_is_token_layer_not_page_override_catalog():
     source = Path("app/static/themes/classic/theme.css").read_text(encoding="utf-8")
     vendor = (CSS_ROOT / "theme_dark.css").read_text(encoding="utf-8")
 
-    assert "--md-surface: #111827" in source
-    assert "--md-text: #e5edf6" in source
+    assert "--md-surface: #14213a" in source
+    assert "--md-text: #f2f6ff" in source
     assert "--md-input-bg: #0f172a" in source
     assert "--md-operational: #4ade80" in source
     assert "--md-chart-grid: rgba(148, 163, 184, 0.22)" in source
@@ -167,3 +167,13 @@ def test_login_and_offline_shells_have_dark_theme_support():
     assert "prefers-color-scheme: dark" in offline
     assert "/static/themes/classic/theme.css" in offline
     assert "background: var(--md-surface)" in offline
+
+
+def test_interface_fonts_ship_locally_with_licenses():
+    material = (CSS_ROOT / "material.css").read_text(encoding="utf-8")
+    files = re.findall(r'url\("(vendor/fonts/[^"]+\.woff2)"\)', material)
+    assert {Path(name).parent.name for name in files} == {"inter", "source-serif-4", "ibm-plex-mono"}
+    for name in files:
+        font = CSS_ROOT / name
+        assert font.read_bytes().startswith(b"wOF2")
+        assert "SIL OPEN FONT LICENSE" in (font.parent / "LICENSE").read_text(encoding="utf-8").upper()

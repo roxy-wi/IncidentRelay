@@ -1,4 +1,9 @@
 {
+  "profile.fields.interface_density": "Tabellendichte",
+  "profile.density.normal": "Normal",
+  "profile.density.compact": "Kompakt",
+  "profile.navigation": "Navigation",
+  "profile.user_menu": "Benutzermenü",
   "profile.fields.follow_group_style": "Design der aktiven Gruppe verwenden",
   "profile.shift_notifications.start_via": "Schichtbeginn über",
   "profile.shift_notifications.reminder": "Vor der Schicht erinnern",

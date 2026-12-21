@@ -515,7 +515,7 @@ The user-notification queue gauges describe current backlog, not history. `state
 
 ### Grafana dashboard
 
-After Prometheus has successfully scraped the IR web service, import the [tools/grafana/incidentrelay-overview.json](https://github.com/roxy-wi/IncidentRelay/blob/v2.7.0/tools/grafana/incidentrelay-overview.json) via **Dashboards → New → Import** in Grafana. Choose **Prometheus**, **IR scrape job** and **Web target** at the top of the dashboard. Changing the **Prometheus** data source refreshes the job and target choices and applies to every panel; no re-import is needed. Set the data source's scrape interval to the actual Prometheus interval so the rate panels use the right window.
+After Prometheus has successfully scraped the IR web service, import the [tools/grafana/incidentrelay-overview.json](https://github.com/roxy-wi/IncidentRelay/blob/v2.7.1/tools/grafana/incidentrelay-overview.json) via **Dashboards → New → Import** in Grafana. Choose **Prometheus**, **IR scrape job** and **Web target** at the top of the dashboard. Changing the **Prometheus** data source refreshes the job and target choices and applies to every panel; no re-import is needed. Set the data source's scrape interval to the actual Prometheus interval so the rate panels use the right window.
 
 The **Intake team** filter applies to **Incoming alerts by route** and **Incoming alerts by team**. Both panels show alerts per minute. **Incoming alerts by source** still shows all teams, including historical data without routing labels. Re-import the updated dashboard to add these panels to an existing installation.
 

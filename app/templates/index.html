@@ -1,7 +1,7 @@
 {% set initial_alert_page = initial_page in ("/alerts", "/alerts/") or initial_alert_id %}
 {% set initial_incident_page = initial_page.startswith("/incidents") %}
 <!doctype html>
-<html lang="{{ current_locale }}" data-theme="{{ current_theme }}" data-interface-style="{{ current_interface_style }}"{% if initial_alert_id %} class="modal-open"{% endif %}>
+<html lang="{{ current_locale }}" data-theme="{{ current_theme }}" data-interface-style="{{ current_interface_style }}" data-interface-density="{{ current_interface_density }}"{% if initial_alert_id %} class="modal-open"{% endif %}>
 <head>
     <link rel="manifest" href="/manifest.webmanifest?v=1.0.3">
 
@@ -73,10 +73,10 @@
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/vendor/fontawesome/all.min.css') }}">
     <link rel="stylesheet" href="/static/css/oncall.css">
-    <link rel="stylesheet" href="/static/css/material.css?v=40970fd4c03d">
+    <link rel="stylesheet" href="/static/css/material.css?v=cb3cc9cab28c">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace_sections.css', v='5095e31a315b') }}">
     <link rel="stylesheet" href="/static/css/loading.css">
-    <link rel="stylesheet" href="/static/css/table_pages.css?v=05ea27a36caf">
+    <link rel="stylesheet" href="/static/css/table_pages.css?v=86fba80d2c4d">
     <link rel="stylesheet" href="/static/css/incidents.css?v=b891a7b026f4">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/changes.css', v='ce3ddb5625aa') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/change_relations.css', v='b5dfbd9a45be') }}">
@@ -86,14 +86,14 @@
     <link rel="stylesheet" href="/static/css/change_integrations.css?v=d41fbb3cc906">
     <link rel="stylesheet" href="/static/css/directory_sync.css?v=f79a51e8af8d">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/vendor/tom-select/tom-select.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/table_filters.css', v='9d03731ee226') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/table_filters.css', v='9fbd410cb4cd') }}">
     <link rel="stylesheet" href="/static/css/vendor/select2/select2.min.css">
     <link rel="stylesheet" href="/static/css/vendor/select2/override-select2.css">
     <link rel="stylesheet" href="/static/css/theme_dark.css?v=882b7e213572">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/services.css', v='a8a41bb6652c') }}">
     <link rel="stylesheet" href="/static/css/user_appearance.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/overview.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/alerts.css', v='768c94f2d23e') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/alerts.css', v='8314fed93253') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/alert_analytics.css') }}">
     <link rel="stylesheet" href="/static/css/rotations.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/calendar_week.css', v='ad7a80fe8a3d') }}">
@@ -123,7 +123,8 @@
     <img src="/static/images/incidentrelay-icon.svg" alt="">
 </div>
 <section class="layout">
-    <aside id="app-sidebar" class="sidebar">
+    <div id="mobile-nav-shade" hidden></div>
+    <aside id="app-sidebar" class="sidebar" aria-label="{{ _('profile.navigation') }}">
         {% include "pages/include/menu_svg.html" %}
         <div class="brand">
             <a href="/" class="brand-link" data-page="dashboard" title="IncidentRelay">
@@ -131,6 +132,9 @@
                 <img class="brand-logo-icon" src="/static/images/incidentrelay-icon.svg" alt="IncidentRelay">
             </a>
 
+            <button id="mobile-nav-close" type="button" class="mobile-nav-control" aria-label="{{ _('common.close') }}">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
             <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-label="{{ _('common.collapse_sidebar') }}" title="{{ _('common.collapse_sidebar') }}" aria-expanded="true">
                 <span class="sidebar-toggle-icon">‹</span>
             </button>
@@ -313,9 +317,13 @@
     <main class="content">
         <header class="topbar">
             <div class="topbar-main">
+                <button id="mobile-nav-open" class="mobile-nav-control" type="button" aria-controls="app-sidebar"
+                        aria-expanded="false" aria-label="{{ _('profile.navigation') }}">
+                    <i class="fa-solid fa-bars" aria-hidden="true"></i>
+                </button>
                 <div class="topbar-title-block">
                     <div class="topbar-kicker">IncidentRelay</div>
-                    <h1 id="page-title">{{ _('pages.alerts.title') if initial_alert_page else _('pages.dashboard.title') }}</h1>
+                    <h1 id="page-title" tabindex="-1">{{ _('pages.alerts.title') if initial_alert_page else _('pages.dashboard.title') }}</h1>
                     <div id="page-subtitle" class="page-subtitle">{{ _('pages.alerts.subtitle') if initial_alert_page else _('pages.dashboard.subtitle') }}</div>
                 </div>
 
@@ -325,20 +333,38 @@
                         <label id="global-team-filter-label" class="topbar-select-label" for="global-team-filter">{{ _('common.team') }}</label>
                         <select id="global-team-filter" class="input topbar-select"></select>
                     </div>
-                    <button id="topbar-profile" type="button" class="btn btn-small topbar-profile-btn">
-                        <span class="topbar-user-avatar">U</span>
+                    <div class="account-controls">
+                        <button id="topbar-profile" type="button" class="btn btn-small topbar-profile-btn" aria-label="{{ _('pages.profile.title') }}">
+                            <span class="topbar-user-avatar">U</span>
 
-                        <span class="topbar-user-text">
-                            <span id="topbar-username">user</span>
-                        </span>
+                            <span class="topbar-user-text">
+                                <span id="topbar-username">user</span>
+                            </span>
 
-                        <span
-                            id="topbar-oncall-indicator"
-                            class="topbar-oncall-indicator topbar-oncall-unknown"
-                            title="{{ _('common.loading_oncall_status') }}"
-                            aria-label="{{ _('common.loading_oncall_status') }}"
-                        ></span>
-                    </button>
+                            <span
+                                id="topbar-oncall-indicator"
+                                class="topbar-oncall-indicator topbar-oncall-unknown"
+                                title="{{ _('common.loading_oncall_status') }}"
+                                aria-label="{{ _('common.loading_oncall_status') }}"
+                            ></span>
+                        </button>
+
+                        <details id="account-menu">
+                            <summary aria-label="{{ _('profile.user_menu') }}" title="{{ _('profile.user_menu') }}">
+                                <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                            </summary>
+                            <div class="account-panel">
+                                <a href="/profile" class="account-profile-link">{{ _('pages.profile.title') }}</a>
+                                <span id="account-group"></span>
+                                <label for="account-theme">{{ _('profile.fields.theme') }}</label>
+                                <select class="input" id="account-theme">
+                                    {% for mode in ('system', 'light', 'dark') %}
+                                    <option value="{{ mode }}"{% if mode == current_theme %} selected{% endif %}>{{ _('profile.theme.' ~ mode) }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                        </details>
+                    </div>
 
                     <div id="notification-center-mount" class="notification-center-mount"></div>
 
@@ -434,6 +460,14 @@
             </div>
         </div>
         </div>
+        <nav class="mobile-nav" aria-label="{{ _('profile.navigation') }}">
+            {% for path, icon in [('/', 'overview'), ('/alerts', 'alerts'), ('/incidents', 'incidents')] %}
+            <a href="{{ path }}">
+                <svg class="menu-icon" aria-hidden="true"><use href="#icon-{{ icon }}"></use></svg>
+                {{ _('nav.' ~ icon) }}
+            </a>
+            {% endfor %}
+        </nav>
     </main>
 </section>
 <script src="{{ url_for('static', filename='js/components/matcher_editor.js', v='20260625') }}"></script>
@@ -456,10 +490,10 @@
 <script src="/static/js/core/sortable_table.js"></script>
 <script src="/static/js/core/pwa.js"></script>
 <script src="/static/js/core/browser_push.js"></script>
-<script src="/static/js/core/router.js?v=2348f551b191"></script>
+<script src="/static/js/core/router.js?v=cf7c7b073383"></script>
 <script src="/static/js/core/forms.js"></script>
 <script src="{{ url_for('static', filename='js/core/timezones.js') }}"></script>
-<script src="/static/js/sidebar.js"></script>
+<script src="/static/js/sidebar.js?v=0416c9d053c4"></script>
 <script src="/static/js/sidebar_section_restore.js"></script>
 <script src="{{ url_for('static', filename='js/components/alerts/alerts_summary_grid.js') }}"></script>
 <script src="/static/js/components/buttons.js"></script>
@@ -473,7 +507,7 @@
 <script src="{{ url_for('static', filename='js/components/notification_center.js', v='186cba2d5c3b') }}"></script>
 <script src="{{ url_for('static', filename='js/components/dependency_graph.js', v='a77e7f15227a') }}"></script>
 <script src="{{ url_for('static', filename='js/common/slug.js') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/alerts.js', v='9b822bc16c47') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/alerts.js', v='9d0bc0e24907') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/alert_analytics.js', v='c6cb9c9a07f0') }}"></script>
 <script src="{{ url_for('static', filename='js/components/incidents/merge.js', v='072dca1b854b') }}"></script>
 <script src="{{ url_for('static', filename='js/components/incidents/split.js', v='4644c7f9fae4') }}"></script>
@@ -508,7 +542,7 @@
 <script src="{{ url_for('static', filename='js/pages/admin_users.js', v='b30bf0cad28d') }}"></script>
 <script src="/static/js/pages/audit_log.js?v=6ed67a9f0e67"></script>
 <script src="/static/js/pages/groups.js?v=5c8bae6e738d"></script>
-<script src="/static/js/pages/profile.js?v=72b40293fabc"></script>
+<script src="/static/js/pages/profile.js?v=3a7df096a876"></script>
 <script src="/static/js/pages/sso.js"></script>
 <script src="/static/js/pages/system_settings.js?v=96a2f3a8e4f1"></script>
 <script src="/static/js/pages/change_integrations.js?v=8c42f9f7fefe"></script>

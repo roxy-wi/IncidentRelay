@@ -1,4 +1,9 @@
 {
+  "profile.fields.interface_density": "Densidad de las tablas",
+  "profile.density.normal": "Normal",
+  "profile.density.compact": "Compacta",
+  "profile.navigation": "Navegación",
+  "profile.user_menu": "Menú de usuario",
   "profile.fields.follow_group_style": "Usar el tema del grupo activo",
   "profile.shift_notifications.start_via": "Inicio del turno por",
   "profile.shift_notifications.reminder": "Recordarme antes del turno",

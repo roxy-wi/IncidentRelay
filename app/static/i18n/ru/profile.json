@@ -1,4 +1,9 @@
 {
+  "profile.fields.interface_density": "Плотность таблиц",
+  "profile.density.normal": "Обычная",
+  "profile.density.compact": "Компактная",
+  "profile.navigation": "Навигация",
+  "profile.user_menu": "Меню пользователя",
   "profile.fields.follow_group_style": "Использовать тему активной группы",
   "profile.shift_notifications.start_via": "Начало смены в",
   "profile.shift_notifications.reminder": "Напомнить перед дежурством",

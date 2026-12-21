@@ -15,7 +15,9 @@ The profile page contains user identity, contact fields, active group context an
 
 ## Interface themes
 
-Choose a style in **Profile → Interface → Appearance** and save your profile. The color mode (light, dark or system) is a separate preference.
+Choose a style in **Profile → Interface → Appearance** and save your profile. The color mode (light, dark or system) is a separate preference. You can also change it in the user menu next to your avatar. This shortcut saves only the color mode and leaves other edits in the form untouched.
+
+Choose **Table density** in the same profile section. **Normal** uses the style’s usual spacing. **Compact** reduces the vertical spacing in tables. The choice follows your account across groups and styles. On a phone, use the bottom bar for Overview, Alerts and Incidents. Open the navigation menu for the full list of pages.
 
 Set **Default group appearance** when creating or editing a group. Members who choose **Use active group’s theme** follow that setting when they switch groups. With no active group or available group style, IncidentRelay uses Classic. Choosing a specific style in the profile applies it across groups. Console provides compact tables and green navigation accents in both color modes.
 

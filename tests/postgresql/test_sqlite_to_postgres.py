@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from peewee import PostgresqlDatabase, SqliteDatabase
 
-from app.modules.db.models import AlertGroup, AlertGroupEpisode, Group, IncidentDraft, Team
+from app.modules.db.models import AlertGroup, AlertGroupEpisode, Group, IncidentDraft, Team, User
 from app.settings import Config
 
 
@@ -55,8 +55,10 @@ def source(tmp_path):
 def test_transfer_preserves_data_and_rolls_back_on_invalid_reference(source, destination):
     title = "Сбой\tAPI\r\n" + r"\N"
     sqlite = SqliteDatabase(source)
-    models = [AlertGroup, AlertGroupEpisode, Group]
+    models = [AlertGroup, AlertGroupEpisode, Group, User]
     with sqlite, sqlite.bind_ctx(models, bind_refs=False, bind_backrefs=False):
+        User.create(username="compact", interface_density="compact")
+        User.create(username="default")
         for index in range(300):
             Group.create(slug=f"group-{index}", name=f"Group {index}")
         group = AlertGroup.create(id=42, source="test", group_key_hash="hash", group_key="key",
@@ -78,6 +80,9 @@ def test_transfer_preserves_data_and_rolls_back_on_invalid_reference(source, des
     copied = transfer()
     assert copied.returncode == 0, copied.stderr
     assert copied.stdout.strip() == "Migration complete."
+    with destination.bind_ctx([User], bind_refs=False, bind_backrefs=False):
+        assert User.get(User.username == "compact").interface_density == "compact"
+        assert User.get(User.username == "default").interface_density is None
     assert destination.execute_sql("SELECT count(*) FROM oncall_group").fetchone() == (300,)
     assert destination.execute_sql("""
         SELECT g.title, g.severity, g.acknowledged_at, g.silenced, e.alert_group_id, e.uid::text

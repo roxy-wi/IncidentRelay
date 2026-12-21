@@ -195,6 +195,52 @@ function renderProfileTokenScopes(profile) {
     }
 }
 
+// Both controls write the same account field. Keep only the latest pending
+// choice and never start a full form save while the shortcut is in flight.
+let savingAccountTheme = false;
+let profileSaving = false;
+let savedAccountTheme = AppTheme.getPreference();
+
+function syncAccountTheme(theme) {
+    savedAccountTheme = theme || "system";
+    $("#account-theme, #profile-theme").val(savedAccountTheme);
+    if (currentUser) currentUser.theme = savedAccountTheme;
+    if (currentProfileData) currentProfileData.theme = savedAccountTheme;
+    AppTheme.apply(savedAccountTheme);
+}
+
+function saveAccountTheme() {
+    if (savingAccountTheme || profileSaving) return;
+    const requested = $("#account-theme").val();
+    if (requested === savedAccountTheme) {
+        $("#profile-theme").val(savedAccountTheme);
+        return;
+    }
+    savingAccountTheme = true;
+    $("#save-profile, #save-profile-top").prop("disabled", true);
+
+    function finish(profile, error) {
+        savingAccountTheme = false;
+        const latest = $("#account-theme").val();
+        if (profile) savedAccountTheme = profile.theme;
+        if (error) showApiError(error);
+        if (latest !== requested && latest !== savedAccountTheme) {
+            saveAccountTheme();
+            return;
+        }
+        $("#save-profile, #save-profile-top").prop("disabled", false);
+        syncAccountTheme(savedAccountTheme);
+    }
+
+    apiPut("/api/profile", {theme: requested},
+        profile => finish(profile, null), xhr => finish(null, xhr));
+}
+
+$(document).on("change", "#account-theme", saveAccountTheme);
+$(document).on("change", "#profile-interface-style", function () {
+    $(this).data("missingOverride", false);
+});
+
 function loadProfile() {
     /*
      * Load current user profile and render all profile sections.
@@ -207,9 +253,12 @@ function loadProfile() {
         $("#profile-phone").val(profile.phone || "");
         $("#profile-timezone").val(profile.timezone || "");
         $("#profile-language").val(profile.locale || i18n.locale || "en");
-        $("#profile-theme").val(profile.theme || "system");
+        $("#profile-theme").val(savedAccountTheme);
+        $("#profile-interface-density").val(profile.interface_density || "normal");
         const styles = $("#profile-interface-style");
         styles.val(profile.interface_style_override || "");
+        // An unavailable personal style can be reinstalled. Preserve its ID on unrelated saves.
+        styles.data("missingOverride", styles.val() === null);
         if (styles.val() === null) styles.val("");
         $("#profile-color").val(UserAppearance.color(profile));
         $("#profile-telegram").val(profile.telegram_user_id || "");
@@ -244,14 +293,14 @@ function loadProfile() {
 }
 
 function saveProfile() {
-    /*
-     * Save the current user profile. Interface preference changes reload the
-     * shell so every page and chart is rebuilt with the selected locale/theme.
-     */
+    if (profileSaving || savingAccountTheme) return;
     const previousLocale = i18n.locale;
-    const previousTheme = window.AppTheme
-        ? AppTheme.getPreference()
-        : "system";
+    profileSaving = true;
+    $("#save-profile, #save-profile-top, #account-theme").prop("disabled", true);
+    function finishSave() {
+        profileSaving = false;
+        $("#save-profile, #save-profile-top, #account-theme").prop("disabled", false);
+    }
 
     setProfileStatus("#profile-save-status", i18n.t("profile.status.saving"), false);
     apiPut(
@@ -265,13 +314,16 @@ function saveProfile() {
                 : ($("#profile-timezone").val() || null),
             locale: $("#profile-language").val() || previousLocale,
             theme: $("#profile-theme").val() || "system",
-            interface_style: $("#profile-interface-style").val() || null,
+            interface_density: $("#profile-interface-density").val(),
+            interface_style: $("#profile-interface-style").data("missingOverride")
+                ? undefined : ($("#profile-interface-style").val() || null),
             color: $("#profile-color").val(),
             telegram_user_id: $("#profile-telegram").val() || null,
             slack_user_id: $("#profile-slack").val() || null,
             mattermost_user_id: $("#profile-mattermost").val() || null
         },
         function (profile) {
+            finishSave();
             currentProfileData = profile;
             setProfileStatus("#profile-save-status", i18n.t("profile.status.saved"), false);
             currentUser = profile;
@@ -279,22 +331,24 @@ function saveProfile() {
             UserAppearance.refresh(profile);
             renderProfileHeader(profile);
 
-            if (window.AppTheme) {
-                AppTheme.apply(profile.theme || "system");
-            }
+            syncAccountTheme(profile.theme);
+            document.documentElement.dataset.interfaceDensity = profile.interface_density || "normal";
 
             if (profile.locale && profile.locale !== previousLocale) {
                 i18n.setLocale(profile.locale);
                 return;
             }
 
-            if ((profile.theme || "system") !== previousTheme ||
-                profile.interface_style !== document.documentElement.dataset.interfaceStyle) {
+            if (profile.interface_style !== document.documentElement.dataset.interfaceStyle) {
                 window.location.reload();
-                return;
             }
-
-            loadProfile();
+        },
+        function (xhr) {
+            finishSave();
+            $("#profile-theme").val(savedAccountTheme);
+            $("#profile-interface-density").val(document.documentElement.dataset.interfaceDensity);
+            setProfileStatus("#profile-save-status", getApiErrorMessage(xhr), true);
+            showApiError(xhr);
         }
     );
 }

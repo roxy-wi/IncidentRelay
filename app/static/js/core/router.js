@@ -55,14 +55,15 @@ function renderAppRoute(routePath) {
       i18n.t(pageTranslationKey + ".subtitle", {}, selectedRoute.subtitle)
     );
 
-    $(".menu-link").removeClass("active");
+    $(".menu-link, .mobile-nav a").removeClass("active").removeAttr("aria-current");
+    $('.mobile-nav a[href="' + routePath + '"]').addClass("active").attr("aria-current", "page");
     $(".menu-group").removeClass("is-active");
 
     const activeMenuLink = $(
         '.menu-link[href="' + routePath + '"]'
     );
 
-    activeMenuLink.addClass("active");
+    activeMenuLink.addClass("active").attr("aria-current", "page");
 
     // Mark every ancestor group (including nested Services/Policies).
     // Do not undo an explicit user collapse on SPA navigation.
@@ -105,6 +106,7 @@ function navigate(path, pushState) {
      * Query string is preserved for page filters, but route lookup uses only
      * pathname because routes are registered as /alerts, /routes, etc.
      */
+    document.getElementById("account-menu")?.removeAttribute("open");
     let appPath = splitAppPath(path);
     let routePath = appPath.routePath;
 
@@ -227,6 +229,10 @@ function updateAuthUi() {
         $("#topbar-username").text(currentUser.display_name || currentUser.username);
         $(".topbar-user-avatar").replaceWith(UserAppearance.avatar(currentUser, "topbar-user-avatar"));
         fillActiveGroupSelect();
+        const activeGroup = (currentUser.groups || []).find(
+            membership => Number(membership.group_id) === Number(currentUser.active_group_id)
+        );
+        $("#account-group").text(activeGroup ? activeGroup.group_name : i18n.t("shared.select.all_my_groups"));
     }
 
     applyRbacUiState();
@@ -314,7 +320,8 @@ $(document).ready(function () {
         startAuthenticatedApp();
     }
 
-    $(".menu-link[data-page]").on("click", function (event) {
+    $(".menu-link[data-page], .mobile-nav a, .account-profile-link").on("click", function (event) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         navigate(appUrlWithGlobalTeamScope($(this).attr("href")), true);
     });

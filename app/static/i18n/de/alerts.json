@@ -1,4 +1,6 @@
 {
+  "alerts.checked": "Geprüft um {time}",
+  "alerts.refresh_failed": "Aktualisierung nicht verfügbar",
   "alerts.inbox.title": "Warneingang",
   "alerts.counter.showing": "Angezeigt",
   "alerts.counter.of": "von",

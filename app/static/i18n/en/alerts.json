@@ -1,4 +1,6 @@
 {
+  "alerts.checked": "Checked at {time}",
+  "alerts.refresh_failed": "Update unavailable",
   "alerts.inbox.title": "Alert inbox",
   "alerts.counter.showing": "Showing",
   "alerts.counter.of": "of",

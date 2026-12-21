@@ -6,7 +6,7 @@
 
 .table-card {
     margin-bottom: 0;
-    border-radius: 16px;
+    border-radius: var(--md-radius-lg, 14px);
     overflow: hidden;
 }
 
@@ -404,4 +404,63 @@ body.md-theme .silences-table .silence-reason-cell {
 body.md-theme .silences-table .silence-matching-cell {
     min-width: 140px;
     max-width: 220px;
+}
+
+/* Density affects table cells only. Controls and dialog gutters stay usable. */
+html[data-interface-density="compact"] body.md-theme .view .data-table :is(th, td) {
+    padding-block: 5px;
+}
+
+html[data-interface-density="compact"] body.md-theme .view .data-table :is(.table-title, .table-subtitle) {
+    margin-block: 0;
+    line-height: 1.35;
+}
+
+body.md-theme .data-table .ir-priority {
+    display: inline-flex;
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--md-text-soft, CanvasText);
+    font-weight: 650;
+    background: var(--md-surface-soft, Canvas);
+    border: 1px solid var(--md-border, currentColor);
+    border-radius: var(--md-radius-sm, 8px);
+    min-height: 22px;
+    padding: 2px 7px;
+}
+
+body.md-theme .data-table .ir-priority[data-priority="p1"] {
+    color: var(--ir-priority-critical, CanvasText);
+    background: var(--md-danger-soft, Canvas);
+    border-color: var(--md-danger-border, currentColor);
+    font-weight: 750;
+}
+
+body.md-theme .data-table .ir-priority[data-priority="p2"] {
+    color: var(--ir-priority-high, CanvasText);
+}
+
+body.md-theme .data-table .ui-pill.ir-severity,
+body.md-theme .data-table .ui-pill.ir-handling {
+    color: var(--ir-severity, CanvasText);
+    font-weight: 500;
+    padding-inline: 0;
+    background: transparent;
+    border: 0;
+    gap: 6px;
+}
+
+body.md-theme .data-table .ui-pill.ir-handling {
+    color: var(--ir-status, CanvasText);
+}
+
+.ir-freshness {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ir-secondary-text, GrayText);
+}
+
+.ir-freshness[data-unavailable] {
+    color: var(--ir-priority-critical, CanvasText);
+    font-weight: 600;
 }

@@ -1,7 +1,11 @@
 /* Journal uses the same controls and operational states in both color modes. */
 :root {
-    --md-bg: #ffffff;
-    --md-text: #242723;
+    --md-bg: #faf9f6;
+    --md-surface: #ffffff;
+    --ir-heading-font: "Source Serif 4", Georgia, serif;
+    --md-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    --ir-cell-space: 10px;
+    --md-text: #252522;
     --md-muted: #595d56;
     --md-border: #d5d7cf;
     --md-border-strong: #90948a;
@@ -11,17 +15,15 @@
     --md-danger-soft: #f7e9e5;
     --md-danger-border: #d1a49b;
     --journal-logo-filter: brightness(0.18);
-    --journal-alert-padding: 15px;
+    --md-primary: #292925;
     --ir-alert-title-layout: expandable;
 
-    --md-surface: var(--md-bg);
     --md-surface-glass: var(--md-bg);
-    --md-surface-card: var(--md-bg);
-    --md-input-bg: var(--md-bg);
+    --md-surface-card: var(--md-surface);
+    --md-input-bg: var(--md-surface);
     --md-disabled-bg: var(--md-surface-soft);
     --md-text-soft: var(--md-text);
     --md-placeholder: var(--md-muted);
-    --md-primary: var(--md-text);
     --md-on-accent: var(--md-bg);
     --md-brand-gradient: var(--md-primary);
     --md-primary-hover: color-mix(in srgb, var(--md-text) 85%, var(--md-bg));
@@ -41,15 +43,16 @@
     --md-chart-grid: var(--md-border);
     --md-radius-sm: 3px;
     --md-radius-md: 4px;
-    --md-radius-lg: 5px;
-    --md-radius-xl: 6px;
+    --md-radius-lg: 4px;
+    --md-radius-xl: 4px;
     --md-shadow-sm: none;
     --md-shadow-md: none;
 }
 
 :root[data-color-scheme="dark"] {
-    --md-bg: #20211f;
-    --md-text: #f0efe9;
+    --md-bg: #191918;
+    --md-surface: #212120;
+    --md-text: #e8e7e2;
     --md-muted: #b8bbb2;
     --md-border: #474a43;
     --md-border-strong: #858980;
@@ -59,7 +62,7 @@
     --md-danger-soft: #422e29;
     --md-danger-border: #81574e;
     --journal-logo-filter: grayscale(1);
-    --journal-alert-padding: 7px;
+    --md-primary: #e8e7e2;
 }
 
 /* The shared shell only links this stylesheet for Journal. */
@@ -70,7 +73,14 @@ html body.md-theme :is(.card-header, .app-modal-header, .modal-header, .page-too
     background: var(--md-bg);
 }
 
-html body.md-theme { font-family: system-ui, sans-serif; }
+html body.md-theme :is(h1, h2, h3) { font-family: var(--ir-heading-font, serif); }
+html body.md-theme :is(.alerts-id-link, .ir-time, .ir-freshness, time) {
+    font-family: var(--md-font-mono);
+    font-variant-numeric: tabular-nums;
+}
+html body.md-theme .app-modal-dialog > .app-modal-body {
+    padding-inline: var(--ir-dialog-gutter, 18px);
+}
 html body.md-theme .sidebar { box-shadow: none; }
 html body.md-theme :is(.brand-link img, .login-brand-logo) { filter: var(--journal-logo-filter); }
 
@@ -189,7 +199,7 @@ html body.md-theme .ts-wrapper.focus .ts-control {
 }
 
 html body.md-theme .alerts-inbox-table .alerts-row { background: transparent; }
-html body.md-theme .alerts-inbox-table td { padding-block: var(--journal-alert-padding); }
+html body.md-theme .alerts-inbox-table td { padding-block: var(--ir-cell-space, 10px); }
 html body.md-theme .incidents-collection-row { padding-block: 8px; }
 html body.md-theme .alerts-inbox-table .status-dot { display: none; }
 html body.md-theme :is(.alerts-inbox-table, .incidents-workspace, .incidents-table) :is(.ui-pill, .incident-status-pill) {
@@ -257,3 +267,11 @@ body.api-docs,
 }
 
 .offline-shell main { border-width: 1px 0 0; border-radius: 0; }
+
+html body.md-theme .alerts-inbox-table .ui-pill.ir-priority[data-priority] {
+    background: transparent;
+    border: 0;
+    border-inline-start: 3px solid currentColor;
+    padding-inline: 6px;
+    font: 400 13px var(--md-font-mono);
+}

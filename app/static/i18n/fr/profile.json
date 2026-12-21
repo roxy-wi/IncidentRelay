@@ -1,4 +1,9 @@
 {
+  "profile.fields.interface_density": "Densité des tableaux",
+  "profile.density.normal": "Normale",
+  "profile.density.compact": "Compacte",
+  "profile.navigation": "Navigation",
+  "profile.user_menu": "Menu utilisateur",
   "profile.fields.follow_group_style": "Utiliser le thème du groupe actif",
   "profile.shift_notifications.start_via": "Début de l’astreinte sur",
   "profile.shift_notifications.reminder": "Me rappeler avant mon astreinte",

@@ -1,4 +1,9 @@
 {
+  "profile.fields.interface_density": "表格密度",
+  "profile.density.normal": "标准",
+  "profile.density.compact": "紧凑",
+  "profile.navigation": "导航",
+  "profile.user_menu": "用户菜单",
   "profile.fields.follow_group_style": "使用当前群组的主题",
   "profile.shift_notifications.start_via": "值班开始通知：",
   "profile.shift_notifications.reminder": "值班前提醒",

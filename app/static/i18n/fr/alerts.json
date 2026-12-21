@@ -1,4 +1,6 @@
 {
+  "alerts.checked": "Vérifié à {time}",
+  "alerts.refresh_failed": "Actualisation indisponible",
   "alerts.inbox.title": "Boîte de réception des alertes",
   "alerts.counter.showing": "Affichage",
   "alerts.counter.of": "sur",

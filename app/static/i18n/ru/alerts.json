@@ -1,4 +1,6 @@
 {
+  "alerts.checked": "Проверено в {time}",
+  "alerts.refresh_failed": "Обновление недоступно",
   "alerts.inbox.title": "Входящие алерты",
   "alerts.counter.showing": "Показано",
   "alerts.counter.of": "из",

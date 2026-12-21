@@ -198,6 +198,15 @@
                             </label>
 
                             <label class="form-field">
+                                <span>{{ _('profile.fields.interface_density') }}</span>
+                                <select id="profile-interface-density" class="input">
+                                    {% for density in ('normal', 'compact') %}
+                                    <option value="{{ density }}"{% if density == current_interface_density %} selected{% endif %}>{{ _('profile.density.' ~ density) }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+
+                            <label class="form-field">
                                 <span>{{ _('profile.fields.timezone') }}</span>
                                 <select id="profile-timezone" class="input"></select>
                                 <span class="field-hint">

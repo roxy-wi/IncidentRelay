@@ -881,11 +881,22 @@ function renderAlertBusinessImpactBadges(alert) {
     return wrapper;
 }
 
+function showInboxFreshness(available) {
+    const label = $("#alerts-freshness");
+    if (available) {
+        const time = new Date().toLocaleTimeString(i18n.locale, {hour: "2-digit", minute: "2-digit"});
+        label.removeAttr("data-unavailable").text(i18n.t("alerts.checked", {time}));
+    } else {
+        label.attr("data-unavailable", "").text(i18n.t("alerts.refresh_failed"));
+    }
+}
+
 function loadAlerts() {
     if (!AlertFilterState.isActive("alerts")) return;
     applyAlertsQueryParams();
     initAlertsTableSorting();
 
+    $("#alerts-freshness").empty().removeAttr("data-unavailable");
     const generation = ++alertsLoadGeneration;
     const scope = AlertFilterState.scope();
     function isCurrent() {
@@ -933,6 +944,7 @@ function loadAlerts() {
 
         if (error) {
             finishAlertsLoading();
+            showInboxFreshness(false);
             $("#alerts-table").empty();
             showApiError(error);
             return;
@@ -952,6 +964,7 @@ function loadAlerts() {
             alertsHasLoaded = true;
 
             finishAlertsLoading();
+            showInboxFreshness(true);
             renderAlertsPage();
             writeAlertsQueryParams();
             updateSortableTableHeaders("#alerts-table-view", alertsSortState);
@@ -961,6 +974,7 @@ function loadAlerts() {
             }
 
             finishAlertsLoading();
+            showInboxFreshness(false);
             $("#alerts-table").empty();
             showApiError(xhr);
         });
@@ -1117,8 +1131,17 @@ function getSelectedTeamLabel() {
 
     return String(teamId);
 }
+function focusInboxLink(alertId) {
+    const link = alertId && document.querySelector(
+        '#alerts-table .alerts-id-link[data-alert-id="' + Number(alertId) + '"]'
+    );
+    (link || document.getElementById("page-title")).focus({preventScroll: true});
+}
+
 function renderAlertsTable(alerts) {
     const tbody = $("#alerts-table");
+    // A Back navigation may reload the list just after focus has returned.
+    const focusedId = tbody.find(".alerts-id-link:focus").attr("data-alert-id");
     // Keep expanded alert details readable when auto-refresh rebuilds the list.
     const expanded = new Set(tbody.find(".alert-row-details[open]").map(function () {
         return this.dataset.alertKey;
@@ -1134,6 +1157,7 @@ function renderAlertsTable(alerts) {
             )
         );
         updateAlertsPageSelectAllState();
+        if (focusedId) focusInboxLink(null);
         return;
     }
 
@@ -1142,8 +1166,22 @@ function renderAlertsTable(alerts) {
     alerts.forEach(function (alert) {
         tbody.append(renderAlertPageRow(alert, expanded, expandable));
     });
+    if (focusedId) focusInboxLink(focusedId);
 
     updateAlertsPageSelectAllState();
+}
+
+function alertHandlingPill(alert) {
+    const icons = {
+        firing: "fa-tower-broadcast",
+        acknowledged: "fa-check-double",
+        resolved: "fa-circle-check",
+        silenced: "fa-bell-slash",
+    };
+    const icon = icons[normalizeAlertValue(alert.status)] || "fa-circle-info";
+    return makeAlertBadge(statusLabel(alert.status), statusBadgeClass(alert.status))
+        .addClass("ir-handling")
+        .prepend($("<i>").addClass("fa-solid " + icon).attr("aria-hidden", "true"));
 }
 
 function renderAlertPageRow(alert, expanded, expandable) {
@@ -1187,6 +1225,7 @@ function renderAlertPageRow(alert, expanded, expandable) {
             .attr("href", buildAlertDetailsUrl(alert.id))
             .attr("title", i18n.t("alerts.table.view_details"))
             .addClass("alerts-id-link")
+            .attr("data-alert-id", alert.id)
             .text("#" + alert.id)
             .on("click", function (event) {
                 event.preventDefault();
@@ -1200,8 +1239,7 @@ function renderAlertPageRow(alert, expanded, expandable) {
     row.append(
         window.AppMaintenanceBadges.statusCell(
             [
-                $("<span>").addClass("status-dot dot-" + normalizeAlertValue(alert.status)),
-                makeAlertBadge(statusLabel(alert.status), statusBadgeClass(alert.status)),
+                alertHandlingPill(alert),
                 ...(alert.shelved ? [makeAlertBadge(i18n.t("alerts.status.shelved"), "badge-muted")] : []),
             ],
             alert
@@ -1243,12 +1281,13 @@ function renderAlertPageRow(alert, expanded, expandable) {
 
     row.append(
         $("<td>").append(
-            makeAlertBadge(severityLabel(alert.severity), severityBadgeClass(alert.severity))
+            makeAlertBadge(severityLabel(alert.severity), severityBadgeClass(alert.severity)).addClass("ir-severity")
         )
     );
     row.append(
         $("<td>").append(
             makeAlertBadge(alertPriorityShortLabel(alert), priorityBadgeClass(alert))
+                .addClass("ir-priority").attr("data-priority", alertPrioritySlug(alert))
                 .attr("title", alertPriorityLabel(alert))
         )
     );
@@ -1264,9 +1303,9 @@ function renderAlertPageRow(alert, expanded, expandable) {
             )
     );
 
-    row.append($("<td>").append(UserAppearance.label(alert.assignee_details, alert.assignee || "-")));
+    row.append($("<td>").append(UserAppearance.label(alert.assignee_details, alert.assignee || i18n.t("incidents.labels.unassigned"))));
     row.append($("<td>").text(formatDateTimeMinutes(alertCreatedValue(alert))));
-    row.append($("<td>").text(formatDateTimeMinutes(alert.last_seen_at)));
+    row.append($("<td>").addClass("ir-time").text(formatDateTimeMinutes(alert.last_seen_at)));
     row.append($("<td>").append(renderEscalationCell(alert)));
 
     return row;
@@ -3143,13 +3182,20 @@ function alertDetailsModal() {
 
 
 function openAlertDetailsModal() {
-    openAppModal("#alert-details-modal");
+    const modal = openAppModal("#alert-details-modal");
+    if (!modal[0].contains(document.activeElement)) {
+        modal.find(".app-modal-body").scrollTop(0);
+        document.getElementById("close-alert-details").focus({preventScroll: true});
+    }
 }
 
 function closeAlertDetailsModal(options) {
     RelatedChanges.clear("alert");
     options = options || {};
 
+    const alertId = currentDetailsAlertId;
+    const openedFromList = history.state?.alert_id === alertId;
+    const onList = !getAlertIdFromPath(location.pathname);
     closeAppModal("#alert-details-modal");
 
     currentDetailsAlertId = null;
@@ -3158,6 +3204,9 @@ function closeAlertDetailsModal(options) {
     ++explainLoadGeneration;
     pinnedExplainTraceId = null;
 
+    if (alertId && AlertFilterState.isActive("alerts") && (options.updateUrl !== false || onList)) {
+        focusInboxLink(openedFromList || onList ? alertId : null);
+    }
     if (options.updateUrl === false) {
         return;
     }
@@ -3416,11 +3465,15 @@ $(document).on("click", "#alert-details-modal", function (event) {
         closeAlertDetailsModal();
     }
 });
-$(document).on("keydown", function (event) {
-    if (event.key === "Escape" && alertDetailsModal().hasClass("is-open")) {
-        closeAlertDetailsModal();
-    }
-});
+// The generic Escape handler would only hide the modal, leaving the detail URL active.
+document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (!$(".app-modal.is-open, .modal.is-open").last().is("#alert-details-modal")) return;
+    if ($(event.target).closest(".dropdown-active, .select2-container--open").length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeAlertDetailsModal();
+}, true);
 $(document).on("click", "#modal-alert-create-incident", function () {
     if (!currentDetailsAlertId || !currentDetailsAlertCanRespond) {
         return;

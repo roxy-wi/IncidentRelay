@@ -495,7 +495,7 @@ scrape_configs:
 
 ### Дашборд Grafana
 
-Когда Prometheus хотя бы один раз успешно соберёт метрики веб-сервиса IR, загрузите [tools/grafana/incidentrelay-overview.json](https://github.com/roxy-wi/IncidentRelay/blob/v2.7.0/tools/grafana/incidentrelay-overview.json) через **Dashboards → New → Import** в Grafana. Вверху дашборда выберите **Prometheus**, **IR scrape job** и **Web target**. Переключение источника **Prometheus** обновляет списки jobs и targets и применяется ко всем панелям; повторный импорт не нужен. В настройках источника задайте фактический интервал сбора Prometheus: от него зависит окно расчёта скорости.
+Когда Prometheus хотя бы один раз успешно соберёт метрики веб-сервиса IR, загрузите [tools/grafana/incidentrelay-overview.json](https://github.com/roxy-wi/IncidentRelay/blob/v2.7.1/tools/grafana/incidentrelay-overview.json) через **Dashboards → New → Import** в Grafana. Вверху дашборда выберите **Prometheus**, **IR scrape job** и **Web target**. Переключение источника **Prometheus** обновляет списки jobs и targets и применяется ко всем панелям; повторный импорт не нужен. В настройках источника задайте фактический интервал сбора Prometheus: от него зависит окно расчёта скорости.
 
 Фильтр **Intake team** действует на панели **Incoming alerts by route** и **Incoming alerts by team**. Обе показывают количество алертов в минуту. Панель **Incoming alerts by source** по-прежнему учитывает все команды, включая данные за период до появления новых меток. Чтобы добавить панели в существующую установку, повторно импортируйте обновлённый дашборд.
 

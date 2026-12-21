@@ -18,6 +18,8 @@ from app.services.rbac import can_read_group
 DEFAULT_THEME = "system"
 SUPPORTED_THEMES = ("system", "light", "dark")
 DEFAULT_INTERFACE_STYLE = "classic"
+DEFAULT_INTERFACE_DENSITY = "normal"
+INTERFACE_DENSITIES = (DEFAULT_INTERFACE_DENSITY, "compact")
 _STYLE_ID = re.compile(r"[a-z][a-z0-9-]{0,31}")
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,6 +143,12 @@ def get_current_theme() -> str:
     return normalize_theme(getattr(user, "theme", None)) or DEFAULT_THEME
 
 
+def user_interface_density(user) -> str:
+    """Resolve the personal table spacing without persisting a default."""
+    density = getattr(user, "interface_density", None)
+    return density if density in INTERFACE_DENSITIES else DEFAULT_INTERFACE_DENSITY
+
+
 def interface_context() -> dict:
     """Use account preferences, or the last appearance on this browser before login."""
     user = getattr(request, "current_user", None)
@@ -157,4 +165,5 @@ def interface_context() -> dict:
         "current_interface_style": style if style in styles else DEFAULT_INTERFACE_STYLE,
         "interface_style_override": getattr(user, "interface_style", None),
         "current_theme": theme or DEFAULT_THEME,
+        "current_interface_density": user_interface_density(user),
     }

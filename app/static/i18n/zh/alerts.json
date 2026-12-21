@@ -1,4 +1,6 @@
 {
+  "alerts.checked": "上次检查 {time}",
+  "alerts.refresh_failed": "无法更新",
   "alerts.inbox.title": "告警收件箱",
   "alerts.counter.showing": "当前显示",
   "alerts.counter.of": "/",

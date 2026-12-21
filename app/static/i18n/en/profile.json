@@ -1,4 +1,9 @@
 {
+  "profile.fields.interface_density": "Table density",
+  "profile.density.normal": "Normal",
+  "profile.density.compact": "Compact",
+  "profile.navigation": "Navigation",
+  "profile.user_menu": "User menu",
   "profile.fields.follow_group_style": "Use active group’s theme",
   "profile.shift_notifications.start_via": "Shift start via",
   "profile.shift_notifications.reminder": "Remind me before my shift",

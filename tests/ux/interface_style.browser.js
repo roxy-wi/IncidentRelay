@@ -18,6 +18,92 @@ async function saveStyle(page, style) {
     assert.equal(await page.locator("html").getAttribute("data-interface-style"), style);
 }
 
+async function checkPreferences(page) {
+    await page.goto("/profile");
+    const density = page.locator("#profile-interface-density");
+    await page.waitForFunction(() => document.getElementById("profile-username").value);
+    assert.equal(await density.inputValue(), "normal");
+    await density.selectOption("compact");
+    await page.locator("#save-profile-top").click();
+    await page.waitForFunction(() => document.documentElement.dataset.interfaceDensity === "compact");
+    const response = await page.reload();
+    assert.match(await response.text(), /data-interface-density="compact"/);
+    await page.waitForFunction(() => document.getElementById("profile-username").value);
+    assert.equal(await density.inputValue(), "compact");
+
+    // Delay the first PUT until the second selection. No overlapping writes or form reloads.
+    const writes = [];
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/profile", async route => {
+        if (route.request().method() !== "PUT") return route.continue();
+        writes.push(route.request().postDataJSON());
+        if (writes.length === 1) await pending;
+        if (writes.length === 3) return route.fulfill({status: 503, json: {error: "Test unavailable"}});
+        await route.continue();
+    });
+    const name = page.locator("#profile-display-name");
+    const menu = page.locator("#account-theme");
+    await name.fill("Unsaved operator name");
+    await page.locator("#account-menu summary").click();
+    const first = page.waitForRequest(r => r.url().endsWith("/api/profile") && r.method() === "PUT");
+    await menu.selectOption("dark");
+    await first;
+    await menu.selectOption("light");
+    assert.equal(await page.locator("#save-profile-top").isDisabled(), true);
+    assert.equal(writes.length, 1);
+    release();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+    assert.deepEqual(writes, [{theme: "dark"}, {theme: "light"}]);
+    assert.equal(await page.locator("#profile-theme").inputValue(), "light");
+    await menu.selectOption("system");
+    await page.locator("#app-dialog-modal.is-open").waitFor();
+    assert.equal(await menu.inputValue(), "light");
+    assert.equal(await page.locator("#profile-theme").inputValue(), "light");
+    assert.equal(await name.inputValue(), "Unsaved operator name");
+    assert.equal(await density.inputValue(), "compact");
+    await page.locator("#app-dialog-confirm").click();
+    await page.unroute("**/api/profile");
+    const saved = await (await page.request.get("/api/profile")).json();
+    assert.equal(saved.theme, "light");
+    assert.equal(saved.interface_density, "compact");
+    assert.notEqual(saved.display_name, "Unsaved operator name");
+}
+
+async function checkNavigation(page) {
+    await page.goto("/alerts");
+    const trigger = page.locator("#alerts-table .alerts-id-link").first();
+    await trigger.waitFor();
+    assert.equal(await trigger.evaluate(el => getComputedStyle(el.closest("td")).paddingTop), "5px");
+    await trigger.press("Enter");
+    await page.locator("#alert-details-modal.is-open").waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "close-alert-details");
+    await page.keyboard.press("Escape");
+    await page.waitForURL(url => url.pathname === "/alerts");
+    assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
+    await page.locator("#sidebar-toggle").click();
+    await page.setViewportSize({width: 390, height: 844});
+    const sidebar = page.locator("#app-sidebar");
+    const open = page.locator("#mobile-nav-open");
+    assert.equal(await sidebar.isVisible(), false);
+    await open.click();
+    assert.equal(await sidebar.getAttribute("aria-modal"), "true");
+    assert.equal(await page.locator("main.content").evaluate(el => el.inert), true);
+    await page.keyboard.press("Escape");
+    assert.equal(await open.evaluate(el => document.activeElement === el), true);
+    await open.click();
+    await sidebar.locator('a[href="/incidents"]').click();
+    await page.waitForURL(url => url.pathname === "/incidents");
+    assert.equal(await sidebar.isVisible(), false);
+    assert.equal(await page.locator('.mobile-nav [aria-current="page"]').getAttribute("href"), "/incidents");
+    await page.locator('.mobile-nav [href="/alerts"]').click();
+    await trigger.waitFor();
+    await page.goBack();
+    await page.waitForURL(url => url.pathname === "/incidents");
+    await page.setViewportSize({width: 1280, height: 900});
+    await page.locator("#app-sidebar.is-collapsed").waitFor();
+}
+
 (async () => {
     const browser = await chromium.launch({channel: process.env.PLAYWRIGHT_CHANNEL || undefined});
     try {
@@ -57,14 +143,14 @@ async function saveStyle(page, style) {
         await operations.hover();
         await checkOperationsColor("rgb(16, 23, 19)", "rgb(237, 242, 239)");
         await page.emulateMedia({colorScheme:"dark"});
-        await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(23, 27, 25)");
-        await checkOperationsColor("rgb(255, 255, 255)", "rgb(48, 59, 52)");
+        await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(14, 17, 21)");
+        await checkOperationsColor("rgb(255, 255, 255)", "rgb(40, 49, 59)");
         await page.mouse.move(900, 600);
-        await checkOperationsColor("rgb(255, 255, 255)", "rgb(48, 59, 52)");
+        await checkOperationsColor("rgb(255, 255, 255)", "rgb(40, 49, 59)");
         await page.emulateMedia({colorScheme:"light"});
         await saveStyle(page, "journal");
         const scope = page.locator(".view:visible");
-        const journalBackground = "rgb(255, 255, 255)";
+        const journalBackground = "rgb(250, 249, 246)";
         for (const path of ["/", "/services", "/groups", "/rotations", "/calendar", "/incidents", "/alerts"]) {
             await page.goto(path);
             await scope.locator(".summary-grid").first().waitFor();
@@ -85,15 +171,15 @@ async function saveStyle(page, style) {
         await updated;
         await entry.locator(".alert-row-message").waitFor();
         await page.emulateMedia({colorScheme:"dark"});
-        await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(32, 33, 31)");
-        assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), "#20211f");
+        await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(25, 25, 24)");
+        assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), "#191918");
         await page.goto("/admin/system-settings");
         await page.locator("#system-settings:visible").waitFor();
         assert.equal(await page.locator("html").getAttribute("data-interface-style"), "journal");
         await context.setOffline(true);
         await page.goto("/groups");
         await page.locator("#offline-heading").waitFor();
-        assert.equal(await page.locator("body").evaluate(el => getComputedStyle(el).color), "rgb(240, 239, 233)");
+        assert.equal(await page.locator("body").evaluate(el => getComputedStyle(el).color), "rgb(232, 231, 226)");
         await context.setOffline(false);
         await context.clearCookies({name:"incidentrelay_jwt"});
         await page.goto("/login");
@@ -113,6 +199,8 @@ async function saveStyle(page, style) {
         await context.setOffline(false);
         await saveStyle(page, "classic");
         assert.equal(await page.locator('link[href*="/themes/journal/theme.css"]').count(), 0);
+        await checkPreferences(page);
+        await checkNavigation(page);
     } finally {
         await browser.close();
     }
