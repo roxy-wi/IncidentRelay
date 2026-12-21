@@ -20,6 +20,7 @@ from app.modules.db.models import (
     ChangeAlertGroupCorrelation,
     ChangeIncidentLink,
     Migration,
+    OrchestrationHook,
 )
 from tests.factories import create_group, create_team, unique
 
@@ -93,7 +94,7 @@ def _legacy_schema(db, migration):
     _drop_column(db, "service_event", "change_event_id")
     _drop_column(db, "alert_group", "current_episode_id")
     _drop_column(db, "apitoken", "change_integration_id")
-    db.drop_tables([ChangeIncidentLink, ChangeAlertGroupCorrelation, ChangeImpact])
+    db.drop_tables([OrchestrationHook, ChangeIncidentLink, ChangeAlertGroupCorrelation, ChangeImpact])
     db.drop_tables(list(reversed(migration.MODELS)))
 
 
