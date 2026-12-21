@@ -1,12 +1,12 @@
 (function (window, document) {
     "use strict";
 
-    const config = window.__INCIDENTRELAY_UI__ || {};
+    const root = document.documentElement;
     const supportedThemes = ["system", "light", "dark"];
     const mediaQuery = window.matchMedia
         ? window.matchMedia("(prefers-color-scheme: dark)")
         : null;
-    let preference = normalizeTheme(config.theme) || "system";
+    let preference = normalizeTheme(root.dataset.theme || window.__INCIDENTRELAY_UI__?.theme) || "system";
 
     function normalizeTheme(value) {
         const normalized = String(value || "").trim().toLowerCase();
@@ -39,7 +39,7 @@
         if (element) {
             element.setAttribute(
                 "content",
-                colorScheme === "dark" ? "#0f172a" : "#0b5cff"
+                themeToken("--md-browser-theme-color", colorScheme === "dark" ? "#0f172a" : "#0b5cff")
             );
         }
     }
@@ -60,9 +60,9 @@
         preference = normalizeTheme(nextPreference) || "system";
         const colorScheme = resolveColorScheme(preference);
 
-        document.documentElement.dataset.theme = preference;
-        document.documentElement.dataset.colorScheme = colorScheme;
-        document.documentElement.style.colorScheme = colorScheme;
+        root.dataset.theme = preference;
+        root.dataset.colorScheme = colorScheme;
+        root.style.colorScheme = colorScheme;
         updateThemeColor(colorScheme);
         applyChartDefaults();
 
@@ -108,4 +108,10 @@
     });
 
     applyTheme(preference);
+    // Login and the static offline page can restore the look without account data.
+    if (root.dataset.interfaceStyle) {
+        const appearance = root.dataset.interfaceStyle + "." + preference;
+        document.cookie = "incidentrelay_appearance=" + encodeURIComponent(appearance) +
+            "; Path=/; Max-Age=31536000; SameSite=Lax";
+    }
 })(window, document);

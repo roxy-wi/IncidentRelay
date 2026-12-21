@@ -20,6 +20,7 @@ from app.services.alerts.event_history import (
     ALERT_EVENT_HISTORY_LEVELS,
     resolve_alert_event_history_level,
 )
+from app.services.alerts.review_policy import ALERT_CLASSIFICATIONS
 
 
 MAX_ACTIONS_PER_RULE = 128
@@ -38,6 +39,12 @@ MAX_REOPEN_WINDOW_SECONDS = 86_400
 FAILURE_MODES = frozenset({"continue", "stop_rule", "stop_orchestration"})
 PROCESS_DISPOSITIONS = frozenset({"process", "suppress", "pause", "drop"})
 EVENT_ACTIONS = frozenset({"trigger", "resolve"})
+INCIDENT_ACTIONS = frozenset({"declare_incident", "attach_to_open_incident", "create_incident_draft"})
+CLASSIFICATION_ACTION = "set_alert_group_classification"
+PARTICIPANT_ACTION = "assign_incident_participant"
+PARTICIPANT_ROLES = ("commander", "responder", "communications")
+GROUP_ACTIONS = INCIDENT_ACTIONS | {CLASSIFICATION_ACTION, PARTICIPANT_ACTION}
+TRIGGER_FIELDS = {"duration": "seconds", "escalation": "level"}
 TRACE_LEVELS = frozenset({"full", "compact", "disabled"})
 
 _TEXT_FIELD_ACTIONS = {
@@ -64,7 +71,9 @@ SUPPORTED_ACTION_TYPES = frozenset(
     | set(_TEXT_FIELD_ACTIONS)
     | set(_ROUTING_ACTIONS)
     | set(_POLICY_ACTIONS)
+    | GROUP_ACTIONS
     | {
+        "set_coordinator",
         "set_event_action",
         "set_trace_level",
         "set_alert_event_history",
@@ -437,10 +446,20 @@ def validate_action(action: Any, *, path: str = "action") -> List[ValidationIssu
                 f"unsupported orchestration action {action_type!r}",
             )
         ]
-    if action_type in EXTRACTION_TYPES:
-        return validate_extractor(action, path=path)
-
     issues: List[ValidationIssue] = []
+    if "trigger" in action:
+        trigger = action["trigger"]
+        kind = trigger.get("type") if isinstance(trigger, dict) else None
+        field = TRIGGER_FIELDS.get(kind) if isinstance(kind, str) else None
+        if (action_type not in GROUP_ACTIONS or not field or set(trigger) != {"type", field}
+                or type(trigger[field]) is not int or not 1 <= trigger[field] <= 2_147_483_647):
+            issues.append(ValidationIssue(
+                f"{path}.trigger", "invalid_trigger",
+                "Only AlertGroup actions support a duration in positive seconds or a positive escalation level",
+            ))
+    if action_type in EXTRACTION_TYPES:
+        return issues + validate_extractor(action, path=path)
+
     failure_mode = action.get("on_failure", "continue")
     if failure_mode not in FAILURE_MODES:
         issues.append(
@@ -450,6 +469,32 @@ def validate_action(action: Any, *, path: str = "action") -> List[ValidationIssu
                 "on_failure must be continue, stop_rule or stop_orchestration",
             )
         )
+
+    if action_type in INCIDENT_ACTIONS and action.keys() - {"type", "on_failure", "trigger"}:
+        issues.append(ValidationIssue(path, "unexpected_parameter", "Incident actions take no target or value"))
+
+    if action_type == PARTICIPANT_ACTION:
+        if action.keys() - {"type", "role", "on_call_role_id", "on_failure", "trigger"}:
+            issues.append(ValidationIssue(path, "unexpected_parameter", "Only a role and an optional duty are accepted"))
+        if action.get("role") not in PARTICIPANT_ROLES:
+            issues.append(ValidationIssue(
+                f"{path}.role", "invalid_participant_role", "Choose a role from " + ", ".join(PARTICIPANT_ROLES),
+            ))
+        if "on_call_role_id" in action:
+            duty = action["on_call_role_id"]
+            if type(duty) is not int or not 1 <= duty <= 2_147_483_647:
+                issues.append(ValidationIssue(
+                    f"{path}.on_call_role_id", "invalid_reference", "A fixed positive on-call role ID is required",
+                ))
+
+    if action_type == CLASSIFICATION_ACTION:
+        if action.keys() - {"type", "classification", "on_failure", "trigger"}:
+            issues.append(ValidationIssue(path, "unexpected_parameter", "Only a fixed classification is accepted"))
+        if action.get("classification") not in ALERT_CLASSIFICATIONS:
+            issues.append(ValidationIssue(
+                f"{path}.classification", "invalid_classification",
+                "Choose a classification from " + ", ".join(ALERT_CLASSIFICATIONS),
+            ))
 
     if action_type in _TEXT_FIELD_ACTIONS or action_type in {"set_event_action", "set_label", "set_custom_field", "add_note"}:
         issues.extend(_validate_value_source(action, path=path))
@@ -489,6 +534,11 @@ def validate_action(action: Any, *, path: str = "action") -> List[ValidationIssu
             _validate_name(action.get("name", action.get("field")), path=f"{path}.name", max_length=MAX_CUSTOM_FIELD_NAME_LENGTH)
         except ActionValidationError as exc:
             issues.append(ValidationIssue(exc.path or f"{path}.name", exc.code, str(exc)))
+    elif action_type == "set_coordinator":
+        try:
+            _static_reference(action, ("coordinator_role_id",), path=path)
+        except ActionValidationError as exc:
+            issues.append(ValidationIssue(exc.path or path, exc.code, str(exc)))
     elif action_type in _ROUTING_ACTIONS:
         try:
             _validate_routing_reference(action, path=path)
@@ -619,6 +669,30 @@ def _disposition_reason(
 def _execute_action(action: Mapping[str, Any], state: EventActionState, *, path: str) -> Tuple[Any, Any, Tuple[str, ...], str]:
     action_type = action["type"]
 
+    if "trigger" in action:
+        planned = {key: value for key, value in action.items() if key != "on_failure"}
+        state.result.setdefault("hooks", []).append(planned)
+        return None, planned, (), "continue"
+
+    if action_type == PARTICIPANT_ACTION:
+        assignments = state.result.setdefault("participant_actions", {})
+        role = action["role"]
+        before = assignments.get(role)
+        assignments[role] = {"role": role, "on_call_role_id": action.get("on_call_role_id")}
+        return before, assignments[role], (), "continue"
+
+    if action_type == CLASSIFICATION_ACTION:
+        before = state.result.get("alert_group_classification")
+        state.result["alert_group_classification"] = action["classification"]
+        return before, action["classification"], (), "continue"
+
+    if action_type in INCIDENT_ACTIONS:
+        planned = state.result.setdefault("incident_actions", [])
+        before = list(planned)
+        if action_type not in planned:
+            planned.append(action_type)
+        return before, list(planned), (), "continue"
+
     if action_type in _TEXT_FIELD_ACTIONS:
         target = _TEXT_FIELD_ACTIONS[action_type]
         before = state.event.get(target)
@@ -695,6 +769,12 @@ def _execute_action(action: Mapping[str, Any], state: EventActionState, *, path:
         before = details.get(name, MISSING)
         details.pop(name, None)
         return before, MISSING, (), "continue"
+
+    if action_type == "set_coordinator":
+        identifier = _static_reference(action, ("coordinator_role_id",), path=path)
+        before = state.result.get("coordinator_role_id", MISSING)
+        state.result["coordinator_role_id"] = identifier
+        return before, identifier, (), "continue"
 
     if action_type in _ROUTING_ACTIONS:
         root, id_key = _ROUTING_ACTIONS[action_type]
@@ -877,8 +957,8 @@ def execute_actions(
                     index=index,
                     action_type=action_type,
                     success=True,
-                    code="action_applied",
-                    reason="action applied",
+                    code="action_planned" if action_type in GROUP_ACTIONS else "action_applied",
+                    reason="alert group action planned" if action_type in GROUP_ACTIONS else "action applied",
                     before=before,
                     after=after,
                     references=references,

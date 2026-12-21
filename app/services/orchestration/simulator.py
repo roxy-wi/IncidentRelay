@@ -12,8 +12,10 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from app.api.schemas.integrations import GenericWebhookSchema
 from app.modules.common import parse_datetime, utc_now
 from app.modules.db import orchestrations_repo
+from app.modules.db.catalog_pagination import catalog_page
 from app.modules.db.models import (
     Alert,
     EventOrchestration,
@@ -25,7 +27,11 @@ from app.services.integrations.normalizers.registry import (
     UnknownNormalizerSource,
     normalize_for_source,
 )
+from app.services.integrations.normalizers.slack import is_slack_webhook
 from app.services.orchestration.actions import EventActionState
+from app.services.orchestration.alert_groups import preview_classification
+from app.services.incidents.automation import preview_incident_actions
+from app.services.incidents.coordinator import resolve_coordinator
 from app.services.orchestration.runtime import (
     RuntimeOrchestrationError,
     _build_runtime_context,
@@ -41,6 +47,7 @@ from app.services.orchestration.safety import (
 )
 from app.settings import Config
 from app.services.orchestration import publication
+from app.services.serializers.common import serialize_utc_datetime
 
 
 SUPPORTED_SIMULATION_SOURCES = SUPPORTED_NORMALIZER_SOURCES
@@ -198,6 +205,8 @@ def normalize_simulation_payload(
         payload = _prepare_alertmanager_payload(payload)
 
     try:
+        if source == "webhook" and is_slack_webhook(payload):
+            payload = GenericWebhookSchema.model_validate(payload).normalization_payload()
         events = normalize_for_source(
             source,
             payload,
@@ -310,15 +319,35 @@ def _selected_summary(
             "grouping": copy.deepcopy(result.get("grouping") or {}),
         }, errors
 
-    return {
+    selected_service = _service_for_context(route, service, event, context["event"])
+    selected = {
+        "coordinator": resolve_coordinator(
+            orchestration.group_id, selected_service, context["result"].get("coordinator_role_id"),
+        ),
         "route": _entity_summary(route),
         "team": _entity_summary(team),
-        "service": _entity_summary(_service_for_context(route, service, event, context["event"])),
+        "service": _entity_summary(selected_service),
         "escalation_policy": _entity_summary(escalation),
         "priority_policy": _entity_summary(priority),
         "notification_policy": _entity_summary(notification),
         "grouping": copy.deepcopy(grouping or {}),
-    }, errors
+    }
+    selected.update(preview_incident_actions(
+        context, orchestration.group_id, team, selected_service, selected["coordinator"],
+    ))
+    if context["result"].get("hooks"):
+        event = context["event"]
+        outcome = context["result"].get("disposition", "process")
+        if event.get("event_action") == "resolve" or (
+            event.get("event_action") != "trigger" and event.get("status", "firing") != "firing"
+        ):
+            outcome = "inactive"
+        elif outcome == "process":
+            outcome = "would_schedule" if team else "unavailable"
+        selected["hooks"] = [dict(action, outcome=outcome) for action in context["result"]["hooks"]]
+    if context["result"].get("alert_group_classification"):
+        selected["classification_automation"] = preview_classification(context, team, selected.get("incident_automation"))
+    return selected, errors
 
 
 def _disposition(context: Mapping[str, Any]) -> Dict[str, Any]:
@@ -652,6 +681,19 @@ def event_from_alert(alert: Alert) -> Dict[str, Any]:
 
 def event_from_execution(execution: OrchestrationExecution) -> Dict[str, Any]:
     trace = execution.trace_json or {}
+    if trace.get("hook"):
+        # A scheduled run has no incoming payload. Replay the original matching
+        # event only while its independently retained trace is still available.
+        original = OrchestrationExecution.get_or_none(
+            OrchestrationExecution.id == trace["hook"]["origin_execution_id"],
+            OrchestrationExecution.group == execution.group_id,
+            OrchestrationExecution.version == execution.version_id,
+            OrchestrationExecution.alert_group_id == execution.alert_group_id,
+        )
+        if not original or not (original.trace_json or {}).get("initial_context"):
+            raise OrchestrationSimulationNotFound("The original intake execution is no longer available")
+        execution = original
+        trace = original.trace_json
     context = trace.get("initial_context") or {}
     event = copy.deepcopy(context.get("event") or {})
     if context.get("raw") and not event.get("payload"):
@@ -834,7 +876,6 @@ def serialize_execution(
     *,
     include_trace: bool = False,
 ) -> Dict[str, Any]:
-    created_at = execution.created_at
     expires_at = execution.expires_at
     trace = execution.trace_json or {}
     result = {
@@ -843,6 +884,7 @@ def serialize_execution(
         "group_id": execution.group_id,
         "orchestration_id": execution.orchestration_id,
         "version_id": execution.version_id,
+        "version_number": execution.version.version_number,
         "source": execution.source,
         "integration_name": execution.integration_name,
         "event_fingerprint": execution.event_fingerprint,
@@ -856,7 +898,7 @@ def serialize_execution(
         "duration_ms": execution.duration_ms,
         "alert_id": execution.alert_id,
         "alert_group_id": execution.alert_group_id,
-        "created_at": _iso_datetime(created_at),
+        "created_at": serialize_utc_datetime(execution.created_at),
         "expires_at": _iso_datetime(expires_at),
     }
     if include_trace:
@@ -867,21 +909,19 @@ def serialize_execution(
 def list_executions(
     orchestration_id: int,
     *,
-    limit: int = 50,
     include_trace: bool = False,
-) -> List[Dict[str, Any]]:
+    page: int = 1,
+    page_size: int = 25,
+) -> Dict[str, Any]:
     orchestration = get_orchestration(orchestration_id)
-    maximum = min(max(int(limit), 1), 200)
     rows = (
-        OrchestrationExecution.select()
+        orchestrations_repo.executions_with_versions()
         .where(OrchestrationExecution.orchestration == orchestration.id)
         .order_by(OrchestrationExecution.id.desc())
-        .limit(maximum)
     )
-    return [
-        serialize_execution(row, include_trace=include_trace)
-        for row in rows
-    ]
+    result = catalog_page(rows, page, page_size)
+    result["items"] = [serialize_execution(row, include_trace=include_trace) for row in result["items"]]
+    return result
 
 
 def _candidate_actual_values(trace: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:

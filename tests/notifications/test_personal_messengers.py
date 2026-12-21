@@ -143,13 +143,15 @@ def test_shift_reminder_and_start_once_in_profile_timezone(world, monkeypatch, c
     from app.login import create_access_token
 
     _, team, user = world
+    user.max_user_id = "42"
+    user.save()
     start = datetime(2026, 5, 30, 9)
     methods = ["telegram", "mattermost", "slack", "max"]
     token, _ = create_access_token(user)
     response = client.put("/api/profile", headers={"Authorization": f"Bearer {token}"}, json={
         "shift_messengers": methods, "shift_reminder_minutes": 30, "timezone": "Europe/Moscow",
         "telegram_user_id": "123", "mattermost_user_id": "mm-user", "slack_user_id": "U123",
-        "max_user_id": "42", "notify_oncall_shift_start_email": False, "notify_oncall_shift_end_email": False,
+        "notify_oncall_shift_start_email": False, "notify_oncall_shift_end_email": False,
     })
     assert response.status_code == 200
     assert set(response.get_json()["shift_messengers"]) == set(methods)

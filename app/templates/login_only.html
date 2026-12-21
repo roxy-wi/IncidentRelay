@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ current_locale }}" data-theme="system">
+<html lang="{{ current_locale }}" data-theme="{{ current_theme }}" data-interface-style="{{ current_interface_style }}">
 <head>
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='images/favicon/apple-touch-icon.png') }}">
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon/favicon-32x32.png') }}">
@@ -10,15 +10,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>IncidentRelay - {{ _('login.title') }}</title>
-    <script>
-    window.__INCIDENTRELAY_UI__ = { theme: "system" };
-    </script>
-    <script src="/static/js/core/theme.js"></script>
     <link rel="stylesheet" href="/static/css/login.css">
     <link rel="stylesheet" href="/static/css/oncall.css">
-    <link rel="stylesheet" href="/static/css/material.css">
-    <link rel="stylesheet" href="/static/css/theme_dark.css">
+    <link rel="stylesheet" href="/static/css/material.css?v=9d4d07411a38">
+    <link rel="stylesheet" href="/static/css/theme_dark.css?v=882b7e213572">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/vendor/fontawesome/all.min.css') }}">
+    {% include "pages/include/interface_theme.html" %}
     <script>
  window.__INCIDENTRELAY_I18N__ = {
   locale: {{ current_locale | tojson }},

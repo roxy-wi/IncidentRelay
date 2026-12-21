@@ -8,6 +8,7 @@ from app.modules.db.models import (
     EscalationPolicy,
     EscalationPolicyRule,
     IncidentResponder,
+    OnCallRole,
     Rotation,
     Service,
     Team,
@@ -15,6 +16,7 @@ from app.modules.db.models import (
     User,
 )
 from app.modules.common import utc_now
+from app.modules.db.transactions import read_reference, write_transaction
 
 
 def list_policies(team_id=None, team_ids=None, enabled_only=False, include_deleted=False):
@@ -112,6 +114,7 @@ def soft_delete_policy(policy_id):
             & (Alert.status != "resolved")
         ).execute()
         AlertGroup.update(
+            escalation_recipient_ids=None,
             escalation_policy=None,
             escalation_rule=None,
             next_escalation_at=None,
@@ -169,6 +172,38 @@ def get_first_rule(policy_id):
     )
 
 
+def role_belongs_to_team(role_id, team_id):
+    """Check the team-scoped duty catalog."""
+    return OnCallRole.select().where(OnCallRole.id == role_id, OnCallRole.team == team_id).exists()
+
+
+def get_rule_role(rule):
+    """Resolve the stored duty in the policy's team catalog."""
+    if not rule or rule.target_type != "on_call_role" or not rule.target_on_call_role:
+        return None
+    return OnCallRole.get_or_none(
+        OnCallRole.team == rule.policy.team_id, OnCallRole.slug == rule.target_on_call_role,
+    )
+
+
+def _target_fields(policy, target_type, target_id):
+    if target_type not in {"user", "rotation", "on_call_role"}:
+        raise ValueError("unsupported escalation rule target type")
+    role_slug = None
+    if target_type == "on_call_role":
+        role = read_reference(OnCallRole.select().where(
+            OnCallRole.id == target_id, OnCallRole.team == policy.team_id,
+        ))
+        if not role:
+            raise ValueError("on-call role does not belong to policy team")
+        role_slug = role.slug
+    return {
+        "target_user": target_id if target_type == "user" else None,
+        "target_rotation": target_id if target_type == "rotation" else None,
+        "target_on_call_role": role_slug,
+    }
+
+
 def create_rule(
     policy_id,
     position,
@@ -178,7 +213,7 @@ def create_rule(
     enabled=True,
 ):
     """Create an escalation policy rule."""
-    get_policy(policy_id)
+    policy = get_policy(policy_id)
 
     data = {
         "policy": policy_id,
@@ -188,50 +223,30 @@ def create_rule(
         "enabled": enabled,
     }
 
-    if target_type == "rotation":
-        data["target_rotation"] = target_id
-    elif target_type == "user":
-        data["target_user"] = target_id
-    else:
-        raise ValueError("unsupported escalation rule target type")
-
     try:
-        return EscalationPolicyRule.create(**data)
+        with write_transaction():
+            data.update(_target_fields(policy, target_type, target_id))
+            return EscalationPolicyRule.create(**data)
     except IntegrityError as exc:
         raise ValueError("rule position already exists in this policy") from exc
 
 
 def update_rule(rule_id, data):
     """Update an escalation policy rule."""
-    rule = get_rule(rule_id)
+    with write_transaction():
+        rule = get_rule(rule_id)
+        for field in ["position", "delay_seconds", "enabled"]:
+            if field in data:
+                setattr(rule, field, data[field])
 
-    for field in ["position", "delay_seconds", "enabled"]:
-        if field in data:
-            setattr(rule, field, data[field])
+        if data.get("target_id") is not None:
+            rule.target_type = data.get("target_type") or rule.target_type
+            for field, value in _target_fields(rule.policy, rule.target_type, data["target_id"]).items():
+                setattr(rule, field, value)
 
-    target_type = data.get("target_type")
-    target_id = data.get("target_id")
-
-    if target_type is not None:
-        rule.target_type = target_type
-        rule.target_rotation = None
-        rule.target_user = None
-
-        if target_type == "rotation":
-            rule.target_rotation = target_id
-        elif target_type == "user":
-            rule.target_user = target_id
-        else:
-            raise ValueError("unsupported escalation rule target type")
-    elif target_id is not None:
-        if rule.target_type == "rotation":
-            rule.target_rotation = target_id
-        elif rule.target_type == "user":
-            rule.target_user = target_id
-
-    rule.updated_at = utc_now()
-    rule.save()
-    return rule
+        rule.updated_at = utc_now()
+        rule.save(only=rule.dirty_fields)
+        return rule
 
 
 def delete_rule(rule_id):

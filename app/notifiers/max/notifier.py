@@ -1,7 +1,7 @@
 from app.notifiers.base import BaseNotifier
 from app.notifiers.max.bot import same_destination, send_max_alert, update_max_alert
 from app.notifiers.max.templates import MAX_MESSAGE_LENGTH, format_max_alert_message
-from app.services.notifications.templates import channel_content
+from app.services.notifications.templates import channel_content, plain_message
 
 
 class MaxNotifier(BaseNotifier):
@@ -14,7 +14,7 @@ class MaxNotifier(BaseNotifier):
     def _text(self, channel, alert, event_type):
         custom = channel_content(channel, alert, event_type)
         if custom is not None:
-            return custom.text[:MAX_MESSAGE_LENGTH], False
+            return plain_message(custom.text_segments, MAX_MESSAGE_LENGTH), False
         return format_max_alert_message(alert, event_type), True
 
     def send(self, channel, alert, text, event_type="notification"):

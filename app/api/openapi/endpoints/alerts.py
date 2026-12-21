@@ -2,9 +2,11 @@ from typing import get_args
 
 from app.api.openapi.common import response, path_param, json_body, query_param
 from app.api.schemas.alerts import AlertClassification
+from app.api.schemas.incidents import IncidentPrioritySlug
 from app.api.schemas.teams import ClassificationPolicy
 from app.api.openapi.endpoints.business_services import BUSINESS_SERVICE_IMPACT_SCHEMA
 from app.api.openapi.endpoints.incidents import INCIDENT_RELATION_TYPE_SCHEMA
+from app.services.orchestration.actions import PARTICIPANT_ROLES
 
 
 def review_schema(*, writable=False):
@@ -33,6 +35,53 @@ def review_schema(*, writable=False):
         })
     return {"type": "object", "properties": fields, "additionalProperties": False,
             "required": ["version", "classification"] if writable else list(fields)}
+
+
+def incident_overrides():
+    """Describe optional edits for both ways to declare an Incident from an AlertGroup."""
+    return json_body("Optional Incident overrides.", {"type": "object", "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 255, "nullable": True},
+        "description": {"type": "string", "maxLength": 10000, "nullable": True},
+        "priority": {"type": "string", "enum": [*get_args(IncidentPrioritySlug), None], "nullable": True},
+        "assignee_id": {"type": "integer", "minimum": 1, "nullable": True},
+    }}, required=False)
+
+
+def incident_draft_operations():
+    """Describe idempotent decisions on an AlertGroup's proposed Incident."""
+    operations = {}
+    for action, state in (("confirm", "confirmed"), ("dismiss", "dismissed")):
+        draft_id = string_path_param("draft_id", "UUID from the current AlertGroup details.")
+        draft_id["schema"]["format"] = "uuid"
+        operation = {
+            "tags": ["alerts"], "security": bearer_security(),
+            "summary": f"{action.capitalize()} an incident draft",
+            "operationId": f"{action}AlertGroupIncidentDraft",
+            "description": (
+                "Requires responder rights and token scopes alerts:write and incidents:write. "
+                "Confirm creates and links the Incident. Dismiss leaves the alert active. "
+                "Repeating the same decision returns the original result."
+            ),
+            "parameters": [path_param("alert_id", "AlertGroup ID."), draft_id],
+            "responses": {
+                "200": response("Recorded decision.", {
+                    "type": "object", "required": ["id", "state", "incident_id"],
+                    "properties": {
+                        "id": {"type": "string", "format": "uuid"},
+                        "state": {"type": "string", "enum": [state]},
+                        "incident_id": {"type": "integer", "nullable": True},
+                    },
+                }),
+                "403": response("Access denied."),
+                "404": response("AlertGroup or draft not found."),
+                "409": response("Draft no longer current, opposite decision recorded or matching Incident open."),
+            },
+        }
+        if action == "confirm":
+            operation["requestBody"] = incident_overrides()
+            operation["responses"]["400"] = response("Invalid Incident fields.")
+        operations["/api/alert-groups/{alert_id}/incident-drafts/{draft_id}/" + action] = {"post": operation}
+    return operations
 
 
 def classification_operations():
@@ -699,6 +748,11 @@ def alert_group_schema(include_details=False):
         ),
         "reminder_count": {"type": "integer"},
         "escalation_level": {"type": "integer"},
+        "escalation_rule_role": {"type": "string", "nullable": True},
+        "escalation_recipient_ids": {
+            "type": "array", "items": {"type": "integer"}, "nullable": True,
+            "description": "User IDs selected at the current duty step, or null for a regular assignment.",
+        },
         "correlation_summary": alert_correlation_summary_schema(),
         "business_impact_summary": alert_group_business_impact_summary_schema(),
         "merged_into_id": {"type": "integer", "nullable": True},
@@ -721,6 +775,20 @@ def alert_group_schema(include_details=False):
             "items": alert_event_schema(),
         }
         properties["review"] = review_schema()
+        properties["incident_draft"] = {
+            "type": "object", "nullable": True,
+            "description": "Pending proposal for the current episode. Tokens need alerts:read and incidents:read.",
+            "properties": {
+                "id": {"type": "string", "format": "uuid"},
+                "title": {"type": "string"},
+                "priority": {"type": "string", "nullable": True},
+                "created_at": {"type": "string", "format": "date-time"},
+                "participant_roles": {
+                    "type": "array", "items": {"type": "string", "enum": list(PARTICIPANT_ROLES)},
+                    "description": "Roles whose on-call coverage will be checked when confirming this draft.",
+                },
+            },
+        }
         properties["events_pagination"] = {
             "type": "object",
             "additionalProperties": True,
@@ -747,6 +815,7 @@ def alert_list_schema():
     item = alert_group_schema()
     item["properties"]["classification"] = review_schema()["properties"]["classification"]
     item["properties"]["review_required"] = {"type": "boolean"}
+    item["properties"]["has_incident_draft"] = {"type": "boolean"}
     return {
         "type": "object",
         "properties": {
@@ -1085,6 +1154,17 @@ def alert_comment_schema():
                 "example": 7,
             },
             "user": alert_comment_user_schema(),
+            "source": {
+                "type": "string",
+                "readOnly": True,
+                "description": "Comment origin: web or max.",
+                "example": "max",
+            },
+            "author_is_fallback": {
+                "type": "boolean",
+                "readOnly": True,
+                "description": "MAX did not disclose the author; user is the default system administrator, not the verified sender.",
+            },
             "body": {
                 "type": "string",
                 "description": "Comment text.",
@@ -1244,6 +1324,11 @@ def paths():
                     query_param(
                         "shelved",
                         "Set to 1 to return only currently shelved alert groups.",
+                        {"type": "string", "enum": ["0", "1"], "default": "0"},
+                    ),
+                    query_param(
+                        "incident_draft",
+                        "Limit results to pending incident drafts. Requires alerts:read and incidents:read.",
                         {"type": "string", "enum": ["0", "1"], "default": "0"},
                     ),
                     query_param(
@@ -2007,6 +2092,7 @@ def paths():
                 },
             }
         },
+        **incident_draft_operations(),
         "/api/alert-groups/{alert_id}/create-incident": {
             "post": {
                 "tags": ["alerts"],
@@ -2017,12 +2103,7 @@ def paths():
                 ),
                 "security": bearer_security(),
                 "parameters": [path_param("alert_id", "AlertGroup id.")],
-                "requestBody": json_body("Optional Incident overrides.", {"type": "object", "properties": {
-                    "title": {"type": "string", "maxLength": 255},
-                    "description": {"type": "string", "nullable": True},
-                    "priority": {"type": "string", "enum": ["p1", "p2", "p3", "p4", "p5"]},
-                    "assignee_id": {"type": "integer", "minimum": 1, "nullable": True},
-                }}, required=False),
+                "requestBody": incident_overrides(),
                 "responses": {
                     "201": response("Incident created.", {"type": "object"}),
                     "400": response("Validation error."),

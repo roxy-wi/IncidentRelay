@@ -15,12 +15,16 @@ from app.modules.db.models import (
     EventOrchestrationRule,
     EventOrchestrationVersion,
 )
+from app.modules.db.transactions import read_reference
+from app.services.orchestration.actions import PARTICIPANT_ACTION
 from app.services.orchestration.validation import (
     issues_to_messages,
     validate_rule_definition,
 )
 
 _REFERENCE_ACTIONS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
+    "set_coordinator": ("OnCallRole", ("coordinator_role_id",)),
+    PARTICIPANT_ACTION: ("OnCallRole", ("on_call_role_id",)),
     "set_team": ("Team", ("team_id", "value")),
     "set_route": ("AlertRoute", ("route_id", "value")),
     "set_service": ("Service", ("service_id", "value")),
@@ -65,6 +69,31 @@ def _extract_reference_id(action: Dict[str, Any], keys: Sequence[str]) -> Any:
     return None
 
 
+def references_on_call_role(group_id, role_id):
+    """Check editable and live rules, excluding superseded versions."""
+    rules = (EventOrchestrationRule.select(EventOrchestrationRule.actions_json)
+             .join(EventOrchestrationVersion).join(EventOrchestration)
+             .where(EventOrchestration.group == group_id, EventOrchestration.deleted == False,
+                    (EventOrchestrationVersion.status == "draft")
+                    | (EventOrchestrationVersion.id == EventOrchestration.active_version_id)))
+    for rule in rules:
+        for node in _walk_json(rule.actions_json):
+            if not isinstance(node, dict):
+                continue
+            action_type = node.get("type") or node.get("action")
+            if action_type not in ("set_coordinator", PARTICIPANT_ACTION):
+                continue
+            value = _extract_reference_id(node, _REFERENCE_ACTIONS[action_type][1])
+            try:
+                identifier = int(value)
+            except (TypeError, ValueError, OverflowError):
+                # Incomplete draft actions do not yet reference a valid duty.
+                continue
+            if identifier == role_id:
+                return True
+    return False
+
+
 def _entity_group_id(entity: Any) -> Optional[int]:
     direct = getattr(entity, "group_id", None)
     if direct is not None:
@@ -104,6 +133,9 @@ def _validate_action_references(
         model_name, id_keys = reference_spec
         reference_id = _extract_reference_id(node, id_keys)
         if reference_id in (None, ""):
+            if action_type == PARTICIPANT_ACTION and "on_call_role_id" not in node:
+                # The default duty depends on the target Incident.
+                continue
             if action_type in {"set_team", "set_service"} and "label_key" in node:
                 # Rule validation checks the key. Its value is known only at intake.
                 continue
@@ -123,9 +155,15 @@ def _validate_action_references(
             errors.append(f"{rule_path}: {action_type} reference id must be an integer")
             continue
 
-        entity = model.get_or_none(model.id == reference_id)
+        if model_name == "OnCallRole":
+            entity = read_reference(model.select().where(model.id == reference_id))
+        else:
+            entity = model.get_or_none(model.id == reference_id)
         if entity is None:
             errors.append(f"{rule_path}: referenced {model_name} does not exist")
+            continue
+        if model_name == "OnCallRole" and (not entity.team.active or entity.team.deleted):
+            errors.append(f"{rule_path}: referenced on-call team is inactive")
             continue
         if action_type == "enqueue_webhook" and (
             not bool(getattr(entity, "enabled", False))
@@ -146,6 +184,17 @@ def _validate_action_references(
             )
 
     return errors
+
+
+def is_current_action(origin, group_id):
+    """Recheck a planned write, including events paused across a publication change."""
+    return EventOrchestration.select().where(
+        EventOrchestration.id == origin["orchestration_id"],
+        EventOrchestration.active_version_id == origin["version_id"],
+        EventOrchestration.group == group_id, EventOrchestration.enabled == True,
+        EventOrchestration.deleted == False, EventOrchestration.mode == "active",
+        EventOrchestration.compatibility_mode != "legacy",
+    ).exists()
 
 
 def validate_version(version_id: int) -> Dict[str, Any]:

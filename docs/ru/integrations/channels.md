@@ -32,7 +32,7 @@ Incoming alert -> Route -> Notification channels
 ```text
 {{ annotations.description | default('Описание отсутствует') }}
 Узел {{ labels.instance | default('неизвестен') }}
-Ранбук {{ annotations.runbook_url | default('—') }}
+[Ранбук]({{ annotations.runbook_url | default('') }}) · [Панель]({{ labels.panel_url | default('') }})
 ```
 
 | Переменные | Откуда берутся значения |
@@ -49,6 +49,23 @@ Incoming alert -> Route -> Notification channels
 канал отправляет встроенное сообщение и пишет предупреждение в журнал. Кнопками ACK/Resolve
 управляет канал. Почта использует заголовок как тему письма. Существующая настройка HTML
 у почтового канала применяется при выборе встроенного формата.
+
+**Ссылки.** Чтобы показать подпись вместо адреса, напишите в теле сообщения `[подпись](url)`.
+И подпись, и адрес могут содержать выражения `{{ }}`. Ссылкой считается только текст самого
+шаблона, где адрес начинается с `{{` или `http://`/`https://`. Значение данных вида
+`[x](https://example.org)` или `<https://example.org|x>` никогда не становится ссылкой.
+После подстановки адрес должен быть `http(s)` без пробелов и символов `<>"'|\`. Если он пуст
+или некорректен, показывается только подпись, поэтому `default('')` скрывает отсутствующую
+ссылку на ранбук. В теме ссылки не допускаются. Slack показывает `<url|подпись>`, Telegram и
+HTML-часть письма — `<a href>`, Mattermost, Teams и Discord — Markdown `[подпись](url)`. Lark,
+MAX, текстовая часть письма и предпросмотр показывают `подпись: url`. URL в тексте шаблона
+превращаются в ссылки. Подставленное значение становится ссылкой, только если оно целиком
+состоит из одного URL. Остальной подставленный текст экранируется.
+
+При обрезке сообщения по лимиту канала IncidentRelay сохраняет ссылки целиком. Это правило
+действует и в MAX, и в текстовом варианте сообщения Slack. Если адрес не помещается,
+IncidentRelay пропускает его и сохраняет подпись и следующий за ней текст в пределах лимита.
+JSON-шаблоны вебхуков работают по-прежнему.
 
 Формат **Webhook JSON** задаёт всё тело запроса в виде объекта или массива. Выражение, занимающее
 строку целиком, сохраняет тип значения. Например, `{"group_id":"{{ group.id }}","labels":"{{ group.common_labels }}"}`
@@ -82,6 +99,7 @@ Incoming alert -> Route -> Notification channels
 |---|---|---|---|
 | `mattermost` | Webhook URL или настройки Bot API | Опциональный Mattermost user ID для атрибуции пользователя | `public_base_url` для кнопок |
 | `telegram` | `bot_token`, `chat_id` | Telegram user ID для действий | Опциональный прокси Telegram |
+| `max` | `bot_token`, числовой `chat_id`; для webhook также `webhook_secret` | Подтверждённая привязка MAX в профиле | MAX worker, при необходимости CA bundle |
 | `email` | Опциональный `html_template`; `recipient_mode` и `recipient_email` для fallback/fixed | Email профиля обязателен только в режиме assignee | Настройки SMTP |
 | `slack` | Режим webhook: `webhook_url`; Bot API: `bot_token`, `channel_id` и либо `signing_secret`, либо `app_token` | Необязательный Slack user ID для атрибуции действий | Публичный HTTPS-эндпоинт для HTTP-действий или воркер Slack для Socket Mode |
 | `discord` | `webhook_url` | Нет | Нет |
@@ -143,6 +161,7 @@ IncidentRelay нормализует распространённые псевд
 - [Mattermost](mattermost.md)
 - [Slack](slack.md)
 - [Telegram](telegram.md)
+- [MAX ChatOps](max.md)
 - [Email](email.md)
 - [Шаблоны email](email-channel-templates.md)
 - [Каналы на основе вебхуков](webhook-channels.md)

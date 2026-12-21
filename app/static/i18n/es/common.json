@@ -1,4 +1,8 @@
 {
+  "shared.coordinator.label": "Coordinador del incidente (equipo y rol)",
+  "shared.coordinator.none": "Sin coordinador",
+  "shared.coordinator.inherit": "Usar el coordinador de la CMDB o del grupo",
+  "shared.coordinator.unavailable": "El rol configurado no está disponible",
   "common.language": "Idioma",
   "common.team": "Equipo",
   "common.message": "Mensaje",

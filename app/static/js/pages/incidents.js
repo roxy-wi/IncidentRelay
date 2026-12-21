@@ -319,30 +319,106 @@ function renderIncidentPriorityOptions(selectSelector, selectedPriority) {
     select.val(selectedPriority || "p3");
 }
 
-function loadIncidentAssignees(teamId, assigneeSelector, callback, isCurrent) {
-    const assignees = $(assigneeSelector);
-    assignees.empty().append($("<option>").val("").text(i18n.t("incidents.labels.unassigned")));
-    if (!teamId) {
-        if (typeof callback === "function") { callback(); }
+function incidentPeopleGroups(onCall, members, excludedIds = []) {
+    const seen = new Set(excludedIds);
+    return [onCall, members].map(people => people.filter(person => {
+        if (!person || seen.has(person.id)) { return false; }
+        seen.add(person.id);
+        return true;
+    }));
+}
+
+function fillIncidentAssignees(select, onCall, members) {
+    select.empty().append($("<option>").val("").text(i18n.t("incidents.labels.unassigned")));
+    const groups = incidentPeopleGroups(onCall, members);
+    const showGroups = groups.every(people => people.length > 0);
+    groups.forEach(function (people, index) {
+        const label = index === 0 ? "incidents.assignment.on_call" : "incidents.assignment.others";
+        const target = showGroups ? $("<optgroup>").attr("label", i18n.t(label)).appendTo(select) : select;
+        people.forEach(person => target.append($("<option>").val(person.id).text(incidentUserLabel(person))));
+    });
+}
+
+function participantDuty(incident, role, keepSelection) {
+    const options = incident.assignmentOptions;
+    const select = $("#incident-participant-duty");
+    const duties = options.duties.filter(duty => duty.team_id === incident.team_id || role === "commander");
+    const selected = keepSelection ? select.val() : options.default_duties[role];
+    const teams = new Map();
+    select.empty();
+    $("#incident-duty-field").toggleClass("is-hidden", !duties.length);
+    if (!selected) {
+        select.append($("<option>").val("").text(i18n.t("shared.coordinator.none")).prop("disabled", true));
+    }
+    const severalTeams = new Set(duties.map(duty => duty.team_id)).size > 1;
+    for (const duty of duties) {
+        if (!teams.has(duty.team_id)) {
+            teams.set(duty.team_id, severalTeams
+                ? $("<optgroup>").attr("label", duty.team_name).appendTo(select) : select);
+        }
+        teams.get(duty.team_id).append($("<option>").val(duty.id).text(rotationRoleLabel(duty.slug, duty.name)));
+    }
+    select.val(selected || "").prop("disabled", false);
+    return duties.find(duty => duty.id === Number(selected));
+}
+
+function incidentDutySchedules(person) {
+    if (!person.rotations?.length) { return ""; }
+    return $("<small>").addClass("incident-duty-schedules")
+        .text(person.rotations.map(rotation => rotation.name).join(", "));
+}
+
+function renderParticipantOptions(incident, keepSelection = false) {
+    const options = incident.assignmentOptions;
+    if (!options || !incident.assignedParticipants) { return; }
+    const role = $("#incident-participant-role").val();
+    const commander = role === "commander";
+    const duty = participantDuty(incident, role, keepSelection);
+    const onCall = duty ? duty.users : [];
+    const assigned = incident.assignedParticipants.filter(item => item.role === role);
+    const members = commander ? options.coordinator_members.concat(options.members) : options.members;
+    const groups = incidentPeopleGroups(onCall, members, assigned.map(item => item.user_id));
+    const people = groups.flat();
+    const picker = $("#incident-participant-user").empty();
+    const status = $("#incident-participant-duty-status").empty();
+    $("#incident-participant-choices").prop("disabled", false);
+    $("#incident-participant-role").prop("disabled", false);
+    $("#incident-participant-add").prop("disabled", true);
+    if (commander && assigned.length) {
+        $("#incident-duty-field").addClass("is-hidden");
+        status.text(i18n.t("incidents.assignment.commander_assigned"));
         return;
     }
-    apiGet("/api/teams/" + encodeURIComponent(teamId) + "/users", function (memberships) {
-        if (isCurrent && !isCurrent()) { return; }
-        assignees.prop("disabled", false);
-        incidentAsArray(memberships).filter(function (membership) {
-            return membership.active !== false;
-        }).forEach(function (membership) {
-            assignees.append(
-                $("<option>")
-                    .val(membership.user_id)
-                    .text(membership.display_name || membership.username || ("#" + membership.user_id))
-            );
+    if (!people.length) {
+        status.text(i18n.t("incidents.assignment.no_candidates"));
+        return;
+    }
+    if (groups[0].length) {
+        status.text(i18n.t("incidents.assignment.as_of", {time: formatDateTimeMinutes(options.at)}));
+    } else if (duty) {
+        status.text(i18n.t("incidents.assignment.empty"));
+    } else if (!options.duties.length && commander) {
+        status.text(i18n.t("shared.coordinator.none"));
+    }
+    if (people.length === 1) {
+        picker.append(UserAppearance.label(people[0], incidentUserLabel(people[0])),
+            incidentDutySchedules(people[0]),
+            $("<input>").attr("type", "hidden").val(people[0].id));
+        $("#incident-participant-add").prop("disabled", false);
+        return;
+    }
+    const showGroups = groups.every(group => group.length > 0);
+    groups.forEach(function (group, index) {
+        if (showGroups) {
+            const key = index === 0 ? "incidents.assignment.on_call" : "incidents.assignment.others";
+            picker.append($("<div>").addClass("incident-choice-heading").text(i18n.t(key)));
+        }
+        group.forEach(function (person) {
+            const input = $("<input>").attr({type: commander ? "radio" : "checkbox", name: "incident-participant"})
+                .val(person.id);
+            picker.append($("<label>").addClass("incident-person-choice")
+                .append(input, $("<span>").text(incidentUserLabel(person)).append(incidentDutySchedules(person))));
         });
-        if (typeof callback === "function") { callback(); }
-    }, function (xhr) {
-        if (isCurrent && !isCurrent()) { return; }
-        assignees.prop("disabled", true);
-        if (isCurrent) { showIncidentDetailsError(xhr); }
     });
 }
 
@@ -657,9 +733,16 @@ function renderIncidentDetails(incident) {
             .text(i18n.t("incidents.merge.open", {id: incident.merged_into_id})));
     }
     renderIncidentMergeControls(incident);
+    renderIncidentSplitControls(incident);
     summary.append(incidentDetailItem(i18n.t("incidents.form.status"), incidentStatusLabel(incident.workflow_status)));
     summary.append(incidentDetailItem(i18n.t("incidents.form.priority"), String(incident.priority || "p3").toUpperCase()));
     summary.append(incidentDetailItem(i18n.t("incidents.form.team"), incident.team_name || incident.team_slug || "-"));
+    if (incident.coordinator) {
+        const duty = incident.coordinator;
+        const source = duty.source && i18n.t("incidents.assignment.source." + duty.source);
+        summary.append(incidentDetailItem(i18n.t("shared.coordinator.label"),
+            [duty.team_name, duty.role_name, source].filter(Boolean).join(" · ")));
+    }
     summary.append(incidentDetailItem(i18n.t("incidents.form.service"), incident.service_name || incident.service_slug || "-"));
     const assigneeCard = incidentDetailItem(i18n.t("incidents.form.assignee"), "");
     assigneeCard.find(".details-value").empty().append(UserAppearance.label(incident.assignee,
@@ -703,14 +786,34 @@ function renderIncidentStatusControl(incident, canRespond) {
 
 function renderIncidentAssignmentControl(incident, canRespond) {
     const select = $("#incident-details-assignee");
-    loadIncidentAssignees(incident.team_id, "#incident-details-assignee", function () {
-        select.val(incident.assignee_id ? String(incident.assignee_id) : "");
-        select.prop("disabled", !canRespond);
-    }, function () { return incidentIsCurrent(incident); });
+    fillIncidentAssignees(select, [], [incident.assignee]);
+    select.val(incident.assignee_id || "").prop("disabled", true);
+    $("#incident-participant-user").empty();
+    $("#incident-duty-field").addClass("is-hidden");
+    $("#incident-participant-duty").empty().prop("disabled", true);
+    $("#incident-participant-choices").prop("disabled", true);
+    $("#incident-participant-role").prop("disabled", true);
+    $("#incident-participant-duty-status").empty();
+    $("#incident-participant-add").prop("disabled", true);
     $("#incident-assign-me, #incident-unassign").prop("disabled", !canRespond);
+    if (!canRespond) { return; }
+    apiGet("/api/incidents/" + incident.id + "/assignment-options", function (options) {
+        if (!incidentIsCurrent(incident)) { return; }
+        incident.assignmentOptions = options;
+        fillIncidentAssignees(select, options.on_call.assignee, options.members.concat([incident.assignee]));
+        select.val(incident.assignee_id || "").prop("disabled", false);
+        renderParticipantOptions(incident);
+    }, function (xhr) {
+        if (incidentIsCurrent(incident)) { showIncidentDetailsError(xhr); }
+    });
 }
 
 function renderIncidentLinks(links, canRespond) {
+    renderIncidentSplitChoices("groups", links.filter(link => link.permissions?.can_change_relation_type
+        && link.alert_group && link.alert_group.status !== "merged").map(link => ({
+        id: link.alert_group_id, title: link.alert_group.title, relation_type: link.relation_type,
+        status: link.alert_group.status,
+    })));
     const target = $("#incident-linked-alert-groups").empty();
     $("#incident-linked-alert-groups-count").text(String(links.length));
     if (!links.length) {
@@ -726,7 +829,7 @@ function renderIncidentLinks(links, canRespond) {
                 .addClass("incident-linked-group-main")
                 .append($("<div>").addClass("incident-linked-group-title").text("#" + link.alert_group_id + " " + (group.title || "")))
                 .append($("<div>").addClass("incident-linked-group-meta").text(
-                    i18n.t("incidents.links." + (link.relation_type || "related")) + " · " + (group.status || "-") + " · " + (group.source || "-")
+                    i18n.t("incidents.links." + (link.relation_type || "related")) + " · " + statusLabel(group.status) + " · " + (group.source || "-")
                 ))
         );
         item.append(
@@ -768,7 +871,8 @@ function renderIncidentEvents(events) {
     }
     events.forEach(function (event) {
         const reopened = event.event_type === "incident_reopened_by_alert_group";
-        const actor = event.actor_id
+        const automated = event.data?.source === "orchestration";
+        const actor = automated ? i18n.t("incidents.activity.orchestration") : event.actor_id
             ? incidentUserLabel(event.actor, event.actor_id)
             : i18n.t("incidents.activity.system");
         const title = event.record_type === "comment" ? event.message
@@ -787,6 +891,18 @@ function renderIncidentEvents(events) {
                 + " · " + actor + " · " + formatDateTimeMinutes(event.created_at)
             ));
 
+        if (event.source_type === "Incident" && ["participant_added", "participant_removed"].includes(event.event_type)) {
+            detail.append($("<div>").addClass("table-subtitle").text(
+                incidentUserLabel(data.participant, data.user_id) + " · " + i18n.t("incidents.workspace.role." + data.role)
+            ));
+        }
+        if (automated && data.execution_id && data.rule_path) {
+            detail.append($("<div>").addClass("table-subtitle").text(
+                i18n.t("incidents.activity.automation_origin", {
+                    orchestration: data.orchestration_id, rule: data.rule_path, execution: data.execution_id
+                })
+            ));
+        }
         if ((reopened || event.event_type === "incident_status_changed") && data.from && data.to) {
             detail.append($("<div>").addClass("table-subtitle")
                 .text(incidentStatusLabel(data.from) + " → " + incidentStatusLabel(data.to)));
@@ -796,8 +912,9 @@ function renderIncidentEvents(events) {
             detail.append($("<div>").addClass("table-subtitle").text(groupLabel
                 + i18n.t("incidents.links." + data.from) + " → " + i18n.t("incidents.links." + data.to)));
         }
-        const otherIncident = event.event_type === "incident_merged_into" ? data.target_incident_id
-            : event.event_type === "incident_merged_from" ? data.source_incident_id : null;
+        const otherIncident = ["incident_merged_into", "incident_split_to"].includes(event.event_type)
+            ? data.target_incident_id
+            : ["incident_merged_from", "incident_split_from"].includes(event.event_type) ? data.source_incident_id : null;
         if (otherIncident) {
             detail.append($("<a>").addClass("incidents-service-link").attr("href", buildIncidentDetailsUrl(otherIncident))
                 .text("#" + otherIncident));
@@ -927,6 +1044,8 @@ function loadIncidentCollaboration(incident) {
     $("#incident-help-form").toggleClass("is-hidden", !canWrite);
     if ($("#incident-team-help").prop("open")) { loadIncidentTeamHelp(incident); }
     incidentCollaborationGet(incident, "/participants", "#incident-participants-list", function (items) {
+        incident.assignedParticipants = items;
+        if (canWrite) { renderParticipantOptions(incident); }
         incidentListRows("#incident-participants-list", items, function (item) {
             return incidentUserLabel(item.user, item.user_id || item.target_user_id)
                 + " · " + i18n.t("incidents.workspace.role." + (item.role || "responder"));
@@ -941,6 +1060,8 @@ function loadIncidentCollaboration(incident) {
         }, canWrite, function (item) { incidentCollaborationDelete("/stakeholders/" + item.id); });
     });
     incidentCollaborationGet(incident, "/affected-services", "#incident-services-list", function (items) {
+        renderIncidentSplitChoices("services", items.filter(item => item.permissions?.can_remove)
+            .map(item => ({id: item.service_id, name: item.service_name})));
         const target = $("#incident-services-list").empty();
         if (!items.length) { incidentCollectionMessage("#incident-services-list", i18n.t("incidents.workspace.empty_services")); return; }
         items.forEach(function (item) {
@@ -993,8 +1114,6 @@ function loadIncidentCollaboration(incident) {
     });
     incidentCollaborationGet(incident, "/comments", "#incident-comments-list", renderIncidentComments);
     if (canWrite) {
-        loadIncidentAssignees(incident.team_id, "#incident-participant-user", null,
-            function () { return incidentIsCurrent(incident); });
         loadIncidentStakeholderUsers(incident);
         const select = $("#incident-service-select").empty().append($("<option>").val("").text(i18n.t("incidents.workspace.choose_service")));
         select.prop("disabled", true);
@@ -1073,7 +1192,7 @@ $("#incident-help-form").on("submit", function (event) {
     });
 });
 
-function incidentCollaborationPost(suffix, payload, onSuccess) {
+function incidentCollaborationPost(suffix, payload, onSuccess, onFailure) {
     if (!currentIncident || !incidentCanRespond(currentIncident)) { return; }
     const incident = currentIncident;
     const id = Number(incident.id);
@@ -1082,7 +1201,10 @@ function incidentCollaborationPost(suffix, payload, onSuccess) {
         if (typeof onSuccess === "function") { onSuccess(); }
         refreshCurrentIncident();
     }, function (xhr) {
-        if (incidentIsCurrent(incident)) { showIncidentDetailsError(xhr); }
+        if (incidentIsCurrent(incident)) {
+            if (onFailure) { onFailure(); }
+            showIncidentDetailsError(xhr);
+        }
     });
 }
 
@@ -1097,10 +1219,26 @@ function incidentCollaborationDelete(suffix) {
     });
 }
 
+$(document).on("change", "#incident-participant-role", function () {
+    if (currentIncident) { renderParticipantOptions(currentIncident); }
+});
+$(document).on("change", "#incident-participant-duty", function () {
+    if (currentIncident) { renderParticipantOptions(currentIncident, true); }
+});
+$(document).on("change", "#incident-participant-user input", function () {
+    $("#incident-participant-add").prop("disabled", !$("#incident-participant-user input:checked").length);
+});
 $(document).on("click", "#incident-participant-add", function () {
-    const userId = Number($("#incident-participant-user").val());
-    if (!userId) { return; }
-    incidentCollaborationPost("/participants", {user_id: userId, role: $("#incident-participant-role").val()});
+    const userIds = $("#incident-participant-user input").filter(":checked, [type=hidden]")
+        .map(function () { return Number(this.value); }).get();
+    if (!userIds.length || !currentIncident || !incidentCanRespond(currentIncident)) { return; }
+    const role = $("#incident-participant-role").val();
+    const controls = $("#incident-participant-add, #incident-participant-role, #incident-participant-duty, #incident-participant-choices");
+    controls.prop("disabled", true);
+    const batch = userIds.length > 1;
+    const payload = batch ? {user_ids: userIds, role: role} : {user_id: userIds[0], role: role};
+    incidentCollaborationPost(batch ? "/participants/batch" : "/participants", payload, null,
+        function () { controls.prop("disabled", false); });
 });
 $(document).on("click", "#incident-stakeholder-add", function () {
     const userId = Number($("#incident-stakeholder-user").val() || 0);

@@ -66,14 +66,32 @@ def _rule(name="critical"):
     }
 
 
+def test_default_compatibility_is_hybrid_and_creation_keeps_rules_disabled(client, admin_headers):
+    created = client.post(
+        "/api/event-orchestrations",
+        headers=admin_headers,
+        json={"group_id": create_group().id, "name": "Default routing"},
+    )
+    assert created.status_code == 201
+    body = created.get_json()
+    assert body["compatibility_mode"] == "hybrid"
+    assert body["mode"] == "disabled"
+    assert body["enabled"] is False
+
+
 def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers):
     group = create_group(slug="control-plane")
+    session = client.get("/api/auth/me", headers=admin_headers)
+    assert session.status_code == 200
+    selectable = next(item for item in session.json["groups"] if item["group_slug"] == group.slug)
+    assert selectable["id"] is None
+    assert selectable["group_id"] == group.id
 
     created = client.post(
         "/api/event-orchestrations",
         headers=admin_headers,
         json={
-            "group_id": group.id,
+            "group_id": selectable["group_id"],
             "name": "Production routing",
             "description": "Control-plane test",
             "scope": "global",
@@ -84,6 +102,7 @@ def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers
     assert created.status_code == 201
     orchestration = created.get_json()
     orchestration_id = orchestration["id"]
+    assert orchestration["compatibility_mode"] == "legacy"
     assert orchestration["draft"]["definition"]["rules"] == []
     assert orchestration["permissions"]["publish"] is True
 
@@ -118,7 +137,7 @@ def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers
     runtime = client.patch(
         f"/api/event-orchestrations/{orchestration_id}/runtime",
         headers=admin_headers,
-        json={"mode": "shadow", "compatibility_mode": "hybrid"},
+        json={"mode": "shadow"},
     )
     assert runtime.status_code == 200
     runtime_body = runtime.get_json()
@@ -157,6 +176,28 @@ def test_admin_can_manage_full_orchestration_lifecycle(client, db, admin_headers
         headers=admin_headers,
     )
     assert missing.status_code == 404
+
+
+@pytest.mark.parametrize("group_state", ["inactive", "missing"])
+def test_admin_cannot_create_orchestration_for_unavailable_group(client, admin_headers, group_state):
+    group = create_group(slug="stale-group")
+    group_id = group.id
+    if group_state == "inactive":
+        group.active = False
+        group.save()
+    else:
+        group.delete_instance()
+
+    response = client.post(
+        "/api/event-orchestrations",
+        headers=admin_headers,
+        json={"group_id": group_id, "name": "Production routing"},
+    )
+
+    assert response.status_code == 404
+    assert response.json["error"] == "group_unavailable"
+    assert not EventOrchestration.select().exists()
+    assert not EventOrchestrationVersion.select().exists()
 
 
 def test_editor_can_update_orchestration_scope_and_service(client, db):

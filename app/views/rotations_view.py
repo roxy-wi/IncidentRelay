@@ -3,6 +3,10 @@ from flask import Blueprint, jsonify, request
 
 from app.modules.user_colors import user_color
 from app.api.schemas.rotations import (
+    CoverageQuery,
+    NextCoverageQuery,
+    OnCallRoleCreateSchema,
+    OnCallRoleUpdateSchema,
     RotationCreateSchema,
     RotationMemberAddSchema,
     RotationMemberUpdateSchema,
@@ -15,7 +19,10 @@ from app.api.schemas.rotations import (
     RotationLayerRestrictionsReplaceSchema,
     RotationEnabledUpdateSchema,
 )
-from app.modules.db import rotations_repo, teams_repo
+from app.modules.db import rotations_repo
+from app.modules.db.models import OnCallRole, Rotation, Team
+from app.modules.on_call_roles import BUILTIN_ROLES
+from app.services import rotation_management
 from app.services.audit import write_audit
 from app.services.rbac import get_allowed_team_ids, require_team_read, require_team_write
 from app.services.oncall import get_current_oncall_user
@@ -29,6 +36,7 @@ from app.services.validation import (
     make_error_response,
     safe_exception_response,
     validate_body,
+    validate_query,
 )
 from app.services.service_catalog.reconciliation import reconcile_rotation_services
 from app.modules.common import (
@@ -38,6 +46,80 @@ from app.modules.common import (
 )
 
 rotations_bp = Blueprint("rotations_api", __name__)
+on_call_roles_bp = Blueprint("on_call_roles_api", __name__)
+coverage_bp = Blueprint("on_call_coverage_api", __name__)
+
+
+def _role_data(role):
+    return {"id": role.id, "team_id": role.team_id, "slug": role.slug, "name": role.name,
+            "builtin": role.slug in BUILTIN_ROLES}
+
+
+@on_call_roles_bp.get("")
+def list_on_call_roles():
+    """Return the requested team's built-in and custom duties."""
+    team_id = request.args.get("team_id", type=int)
+    if team_id is None or team_id < 1:
+        return make_error_response("validation_error", "A positive team_id is required.", 400)
+    try:
+        roles = rotation_management.list_roles(team_id)
+        return jsonify([_role_data(role) for role in roles])
+    except Team.DoesNotExist:
+        return _not_found("Team")
+
+
+@on_call_roles_bp.post("")
+def create_on_call_role():
+    """Add a custom duty to a team's catalog."""
+    payload, error = validate_body(OnCallRoleCreateSchema)
+    if error:
+        return error
+    try:
+        return jsonify(_role_data(rotation_management.create_role(payload))), 201
+    except Team.DoesNotExist:
+        return _not_found("Team")
+    except rotation_management.DuplicateOnCallRole:
+        return make_error_response("role_conflict", "This team already has a role with this slug.", 409)
+
+
+@on_call_roles_bp.route("/<int:role_id>", methods=["GET", "PATCH", "DELETE"])
+def on_call_role(role_id):
+    """Read, rename or remove one team duty."""
+    try:
+        if request.method == "PATCH":
+            payload, error = validate_body(OnCallRoleUpdateSchema)
+            if error:
+                return error
+            return jsonify(_role_data(rotation_management.rename_role(role_id, payload.name)))
+        if request.method == "DELETE":
+            rotation_management.delete_role(role_id)
+            return jsonify(status="deleted")
+        return jsonify(_role_data(rotation_management.get_role(role_id)))
+    except (OnCallRole.DoesNotExist, Team.DoesNotExist):
+        return _not_found("On-call role")
+    except rotation_management.RoleConflict as exc:
+        return make_error_response(str(exc), "This role is built in or still in use.", 409)
+
+
+@coverage_bp.get("/current")
+@coverage_bp.get("/next", defaults={"upcoming": True})
+def on_call_coverage(upcoming=False):
+    """Read the current duty or the first upcoming interval."""
+    query, error = validate_query(NextCoverageQuery if upcoming else CoverageQuery)
+    if error:
+        return error
+    try:
+        return jsonify(rotation_management.lookup_coverage(query, upcoming=upcoming))
+    except Team.DoesNotExist:
+        return _not_found("Team")
+    except Rotation.DoesNotExist:
+        return _not_found("Rotation")
+    except rotation_management.UnknownOnCallRole:
+        return _not_found("On-call role")
+
+
+def _unknown_role():
+    return make_error_response("unknown_on_call_role", "Choose an on-call role from the destination team.", 400)
 
 
 @rotations_bp.route("/<int:rotation_id>/imported-shifts", methods=["GET", "POST"])
@@ -333,26 +415,12 @@ def create_rotation():
     if error:
         return error
 
-    error = require_team_write(payload.team_id)
-    if error:
-        return error
-
     try:
-        rotation = rotations_repo.create_rotation(
-            team_id=payload.team_id,
-            name=payload.name,
-            description=payload.description,
-            start_at=payload.start_at,
-            duration_seconds=payload.duration_seconds,
-            reminder_interval_seconds=payload.reminder_interval_seconds,
-            rotation_type=payload.rotation_type,
-            interval_value=payload.interval_value,
-            interval_unit=payload.interval_unit,
-            handoff_time=payload.handoff_time,
-            handoff_weekday=payload.handoff_weekday,
-            timezone=payload.timezone,
-            enabled=payload.enabled,
-        )
+        rotation = rotation_management.create_rotation(payload)
+    except Team.DoesNotExist:
+        return _not_found("Team")
+    except rotation_management.UnknownOnCallRole:
+        return _unknown_role()
     except ValueError as exc:
         return safe_exception_response(
             exc,
@@ -360,30 +428,6 @@ def create_rotation():
             message="Rotation conflicts with an existing rotation.",
             status_code=400,
         )
-
-    write_audit(
-        "rotation.create",
-        object_type="rotation",
-        object_id=rotation.id,
-        team_id=rotation.team.id,
-        data=payload.model_dump(mode="json"),
-    )
-
-    if payload.add_team_members:
-        default_layer = rotations_repo.get_or_create_default_layer(rotation.id)
-        team_members = teams_repo.list_team_users(payload.team_id)
-        position = 0
-
-        for membership in team_members:
-            if not membership.active:
-                continue
-
-            rotations_repo.add_rotation_layer_member(
-                layer_id=default_layer.id,
-                user_id=membership.user.id,
-                position=position,
-            )
-            position += 1
 
     return jsonify(serialize_rotation(
         rotation,
@@ -399,41 +443,14 @@ def update_rotation(rotation_id):
     if error:
         return error
 
-    current_rotation, error = _require_rotation_write(rotation_id)
-    if error:
-        return error
-
-    if payload.team_id != current_rotation.team_id:
-        error = require_team_write(payload.team_id)
-        if error:
-            return error
-
-    rotation = rotations_repo.update_rotation(
-        rotation_id,
-        {
-            "team": payload.team_id,
-            "name": payload.name,
-            "description": payload.description,
-            "start_at": payload.start_at,
-            "duration_seconds": payload.duration_seconds,
-            "reminder_interval_seconds": payload.reminder_interval_seconds,
-            "rotation_type": payload.rotation_type,
-            "interval_value": payload.interval_value,
-            "interval_unit": payload.interval_unit,
-            "handoff_time": payload.handoff_time,
-            "handoff_weekday": payload.handoff_weekday,
-            "timezone": payload.timezone,
-            "enabled": payload.enabled,
-        },
-    )
-
-    write_audit(
-        "rotation.update",
-        object_type="rotation",
-        object_id=rotation.id,
-        team_id=rotation.team.id,
-        data=payload.model_dump(mode="json"),
-    )
+    try:
+        rotation = rotation_management.update_rotation(rotation_id, payload)
+    except Rotation.DoesNotExist:
+        return _not_found("Rotation")
+    except Team.DoesNotExist:
+        return _not_found("Team")
+    except rotation_management.UnknownOnCallRole:
+        return _unknown_role()
 
     reconcile_rotation_services(
         rotation.id,

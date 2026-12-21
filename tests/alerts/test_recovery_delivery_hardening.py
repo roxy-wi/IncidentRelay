@@ -9,10 +9,11 @@ from app.modules.db.models import (
 )
 from app.services.alerts import lifecycle, notification_queue
 from app.services.alerts.lifecycle import upsert_alert
+from app.services.notifications import rules
 from app.services.orchestration.runtime import RuntimeResult
 from app.settings import Config
 from tests.factories import (
-    create_channel, create_group,
+    add_user_to_team, create_channel, create_group,
     create_route, create_team, create_user,
 )
 
@@ -282,3 +283,24 @@ def test_partial_recovery_completion_is_reported_as_failure(db, monkeypatch):
     assert not AlertGroup.get_by_id(group.id).notification_pending
     assert events(group, "recovery_notification_partial") == 1
     assert events(group, "recovery_notification_sent") == 0
+
+
+def test_recovery_fans_out_once_per_role_recipient(db, monkeypatch):
+    route, group, _ = setup_recovery(db, monkeypatch, channels=0)
+    users = [create_user(group=route.team.group) for _ in range(2)]
+    for user in users:
+        add_user_to_team(route.team, user)
+        rules.create_user_rule(user, method="email", event_types=["resolved"])
+    AlertGroup.update(escalation_recipient_ids=[user.id for user in users]).where(
+        AlertGroup.id == group.id,
+    ).execute()
+    calls = []
+    monkeypatch.setattr(
+        rules.DIRECT_NOTIFIERS["email"], "send",
+        lambda channel, alert, *args, **kwargs: calls.append(alert.assignee_id),
+    )
+    force_due(group)
+    notification_queue.process_due_alert_group_notifications()
+    notification_queue.process_due_alert_group_notifications()
+    assert sorted(calls) == [user.id for user in users]
+    assert {row.target_id for row in attempts(group)} == {user.id for user in users}

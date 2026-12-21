@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="{{ current_locale }}">
+<html lang="{{ current_locale }}" data-theme="{{ current_theme }}" data-interface-style="{{ current_interface_style }}">
 <head>
     <meta charset="utf-8">
     <title>{{ _('swagger.title') }}</title>
     <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+    {% include "pages/include/interface_theme.html" %}
 </head>
-<body>
+<body class="api-docs">
 <div id="swagger-ui"></div>
 <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
 <script>

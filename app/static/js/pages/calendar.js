@@ -1,5 +1,6 @@
 let calendarTeamsCache = [];
 let calendarEventsCache = [];
+let calendarRequestId = 0;
 let calendarSelectedRotationId = null;
 let calendarMode = "week";
 let selectedCalendarEvent = null;
@@ -527,6 +528,7 @@ function loadCalendar() {
      * Load calendar page data.
      */
     calendarPagination.reset();
+    $("#calendar-role-filter").val("");
     calendarSelectedTeamId = getCalendarInitialTeamId();
     calendarSelectedRotationId = getCalendarQueryRotationId();
 
@@ -654,11 +656,47 @@ function getSelectedCalendarRotation() {
     }) || null;
 }
 
+function calendarRotationLabel(rotation) {
+    const name = rotation.rotation_name || i18n.t("calendar.fallback.rotation", {id: rotation.rotation_id});
+    return rotation.roleLabel ? name + " · " + rotation.roleLabel : name;
+}
+
+function updateCalendarRoleFilter() {
+    const select = $("#calendar-role-filter");
+    const selected = select.val();
+    const roles = new Map();
+    for (const event of calendarEventsCache) {
+        if (event.roleKey) roles.set(event.roleKey, event.roleLabel);
+    }
+    select.empty().append($("<option>").val("").text(i18n.t("calendar.filters.all_roles")));
+    const options = Array.from(roles).sort((a, b) => a[1].localeCompare(b[1]));
+    for (const [key, label] of options) {
+        select.append($("<option>").val(key).text(label));
+    }
+    select.toggleClass("is-hidden", roles.size < 2);
+    select.val(roles.size > 1 && roles.has(selected) ? selected : "");
+}
+
+function getCalendarEventsForRole() {
+    const role = $("#calendar-role-filter").val();
+    return role ? calendarEventsCache.filter(event => event.roleKey === role) : calendarEventsCache;
+}
+
+function applyCalendarRoleFilter() {
+    const calendars = getRotationCalendarsFromEvents();
+    syncSelectedRotationCalendar(calendars);
+    updateCalendarRotationFilter(calendars);
+    setCalendarQueryTeamId(calendarSelectedTeamId, calendarSelectedRotationId, true);
+    updateCalendarTitle();
+    renderRotationCalendars(calendarMode === "month");
+    renderCalendarSummaryCards();
+    renderCalendarDetailsEmpty();
+}
 
 function syncSelectedRotationCalendar(calendars) {
     /*
      * Keep selected rotation valid for current team.
-     * When team has 0 or 1 rotations, do not keep a local rotation selection.
+     * Keep a filtered rotation in the URL even when it is the only match.
      */
     calendars = Array.isArray(calendars) ? calendars : [];
 
@@ -667,7 +705,7 @@ function syncSelectedRotationCalendar(calendars) {
         return;
     }
 
-    if (calendars.length <= 1) {
+    if (!calendars.length || (calendars.length === 1 && !$("#calendar-role-filter").val())) {
         calendarSelectedRotationId = null;
         return;
     }
@@ -695,8 +733,6 @@ function updateCalendarRotationFilter(calendars) {
     select.empty();
 
     if (calendarMode !== "month" || !selectedTeamId || calendars.length <= 1) {
-        calendarSelectedRotationId = null;
-        select.val("");
         select.hide();
         return;
     }
@@ -705,7 +741,7 @@ function updateCalendarRotationFilter(calendars) {
         select.append(
             $("<option>")
                 .val(calendar.rotation_id)
-                .text(calendar.rotation_name || i18n.t("calendar.fallback.rotation", {id: calendar.rotation_id}))
+                .text(calendarRotationLabel(calendar))
         );
     });
 
@@ -750,6 +786,7 @@ function refreshCalendar() {
      * Refresh calendar events for all visible teams.
      * Team scope always comes from the global team selector.
      */
+    const requestId = ++calendarRequestId;
     syncCalendarTeamScopeFromGlobal();
 
     if (calendarMode === "month") {
@@ -762,12 +799,14 @@ function refreshCalendar() {
     const grid = $("#calendar-grid");
 
     calendarEventsCache = [];
+    $("#calendar-role-filter, #calendar-rotation-filter").prop("disabled", true);
     $("#calendar-pagination").hide();
     grid.empty();
     updateCalendarTitle();
 
     if (!teams.length) {
         calendarPagination.render([]);
+        updateCalendarRoleFilter();
         $("#calendar-rotation-filter").hide().empty();
         grid.append(
             $("<div>")
@@ -782,12 +821,22 @@ function refreshCalendar() {
 
     let pending = teams.length;
 
+    function teamLoaded() {
+        pending -= 1;
+        if (pending) return;
+
+        $("#calendar-role-filter, #calendar-rotation-filter").prop("disabled", false);
+        updateCalendarRoleFilter();
+        applyCalendarRoleFilter();
+    }
+
     teams.forEach(function (team) {
         apiGet(
             "/api/calendar?team_id=" + team.id
             + "&start=" + encodeURIComponent($("#calendar-start").val())
             + "&end=" + encodeURIComponent($("#calendar-end").val()),
             function (events) {
+                if (requestId !== calendarRequestId) return;
                 events = Array.isArray(events) ? events : [];
 
                 events.forEach(function (event) {
@@ -795,35 +844,21 @@ function refreshCalendar() {
                     event.team_id = getCalendarEventTeamId(event) || teamId;
                     event.team_slug = event.team_slug || team.slug;
                     event.team_name = event.team_name || team.name;
+                    if (event.on_call_role) {
+                        event.roleLabel = rotationRoleLabel(event.on_call_role, event.on_call_role_name);
+                        // Two teams can use the same custom slug for differently named roles.
+                        event.roleKey = event.on_call_role + ":" + event.roleLabel;
+                    }
                     event.display_name = event.display_name || event.username || i18n.t("calendar.fallback.user", {id: event.user_id});
                 });
 
                 calendarEventsCache = calendarEventsCache.concat(events);
-                pending -= 1;
-
-                if (pending === 0) {
-                    const visibleCalendars = getRotationCalendarsFromEvents().filter(function (calendar) {
-                        const selectedTeamId = getCalendarSelectedTeamId();
-
-                        return !selectedTeamId
-                            || Number(calendar.team_id) === Number(selectedTeamId);
-                    });
-
-                    syncSelectedRotationCalendar(visibleCalendars);
-                    updateCalendarRotationFilter(visibleCalendars);
-                    setCalendarQueryTeamId(calendarSelectedTeamId, calendarSelectedRotationId, true);
-
-                    updateCalendarTitle();
-
-                    if (calendarMode === "month") {
-                        renderCalendarMonth();
-                    } else {
-                        renderCalendarWeek();
-                    }
-
-                    renderCalendarSummaryCards();
-                    renderCalendarDetailsEmpty();
-                }
+                teamLoaded();
+            },
+            function (xhr) {
+                if (requestId !== calendarRequestId) return;
+                showApiError(xhr);
+                teamLoaded();
             }
         );
     });
@@ -856,24 +891,6 @@ function updateCalendarTitle() {
 }
 
 
-function renderCalendarWeek() {
-    /*
-     * Render all visible rotations as separate weekly calendars.
-     */
-
-    renderRotationCalendars(false);
-}
-
-
-function renderCalendarMonth() {
-    /*
-     * Render selected team rotations as separate monthly calendars.
-     */
-
-    renderRotationCalendars(true);
-}
-
-
 function getRotationCalendarsFromEvents() {
     /*
      * Build separate calendar descriptors from final schedule events.
@@ -888,7 +905,7 @@ function getRotationCalendarsFromEvents() {
         visibleTeamIds[Number(team.id)] = team;
     });
 
-    calendarEventsCache.forEach(function (event) {
+    getCalendarEventsForRole().forEach(function (event) {
         const teamId = getCalendarEventTeamId(event);
         const rotationId = getCalendarEventRotationId(event);
 
@@ -904,6 +921,7 @@ function getRotationCalendarsFromEvents() {
                 team_name: event.team_name || visibleTeamIds[teamId].name,
                 team_slug: event.team_slug || visibleTeamIds[teamId].slug,
                 rotation_id: rotationId,
+                roleLabel: event.roleLabel,
                 rotation_name: event.rotation_name || i18n.t("calendar.fallback.rotation", {id: rotationId})
             };
         }
@@ -1000,14 +1018,11 @@ function renderRotationCalendarBlock(calendar, days, monthMode, rangeStart, rang
 
     const block = $("<section>").addClass("rotation-calendar-block");
 
-    block.append(
-        $("<div>")
-            .addClass("rotation-calendar-header")
-            .append(
-                $("<div>")
-                    .append($("<h3>").text(calendar.rotation_name || i18n.t("calendar.fallback.rotation", {id: calendar.rotation_id})))
-            )
-    );
+    const title = $("<h3>").text(calendar.rotation_name);
+    if (calendar.roleLabel) {
+        title.append($("<span>").addClass("calendar-role-label").text(calendar.roleLabel));
+    }
+    block.append($("<div>").addClass("rotation-calendar-header").append(title));
 
     if (monthMode) {
         block.append(renderRotationMonthGrid(calendar, days, rangeStart, rangeEnd));
@@ -1262,6 +1277,13 @@ function renderCalendarTimelineAssignment(event, dayStart, dayEnd, monthMode) {
     const layerLabel = event.type === "override"
         ? i18n.t("calendar.labels.override_lower")
         : (event.layer_name || i18n.t("calendar.labels.final"));
+    const tooltip = i18n.t("calendar.assignment.tooltip", {
+        user: label,
+        rotation: calendarRotationLabel(event),
+        layer: layerLabel,
+        start: formatTimeMinutesInTimezone(clippedStart, displayTimezone),
+        end: formatTimeMinutesInTimezone(clippedEnd, displayTimezone),
+    });
 
     const item = $("<button>")
         .attr("type", "button")
@@ -1277,26 +1299,8 @@ function renderCalendarTimelineAssignment(event, dayStart, dayEnd, monthMode) {
             "left: " + position.left + "%; " +
             "width: " + position.width + "%;"
         )
-        .attr(
-            "title",
-            i18n.t("calendar.assignment.tooltip", {
-                user: label,
-                rotation: event.rotation_name || "-",
-                layer: layerLabel,
-                start: formatTimeMinutesInTimezone(clippedStart, displayTimezone),
-                end: formatTimeMinutesInTimezone(clippedEnd, displayTimezone),
-            })
-        )
-        .attr(
-            "aria-label",
-            i18n.t("calendar.assignment.tooltip", {
-                user: label,
-                rotation: event.rotation_name || "-",
-                layer: layerLabel,
-                start: formatTimeMinutesInTimezone(clippedStart, displayTimezone),
-                end: formatTimeMinutesInTimezone(clippedEnd, displayTimezone),
-            })
-        )
+        .attr("title", tooltip)
+        .attr("aria-label", tooltip)
         .on("click", function () {
             renderCalendarDetails(event, clippedStart, clippedEnd);
         });
@@ -1388,6 +1392,8 @@ function getCalendarEventSearchText(event) {
         event.display_name,
         event.username,
         event.rotation_name,
+        event.roleLabel,
+        event.on_call_role,
         event.layer_name,
         event.layer_priority,
         event.timezone,
@@ -1430,24 +1436,17 @@ function renderCalendarSummaryCards() {
      * Render calendar summary cards.
      */
 
-    const visibleTeams = getCalendarVisibleTeams();
-    const users = {};
-    let overrides = 0;
-
-    calendarEventsCache.forEach(function (event) {
-        if (event.user_id) {
-            users[event.user_id] = true;
-        }
-
-        if (event.type === "override") {
-            overrides += 1;
-        }
-    });
-
-    $("#calendar-summary-teams").text(visibleTeams.length);
-    $("#calendar-summary-users").text(Object.keys(users).length);
-    $("#calendar-summary-assignments").text(calendarEventsCache.length);
-    $("#calendar-summary-overrides").text(overrides);
+    let events = filterCalendarEventsForSearch(getCalendarEventsForRole());
+    if (calendarMode === "month" && calendarSelectedRotationId) {
+        events = events.filter(event => getCalendarEventRotationId(event) === calendarSelectedRotationId);
+    }
+    const teamCount = $("#calendar-role-filter").val() || getCalendarSearchQuery()
+        ? new Set(events.map(getCalendarEventTeamId)).size
+        : getCalendarVisibleTeams().length;
+    $("#calendar-summary-teams").text(teamCount);
+    $("#calendar-summary-users").text(new Set(events.map(event => event.user_id).filter(Boolean)).size);
+    $("#calendar-summary-assignments").text(events.length);
+    $("#calendar-summary-overrides").text(events.filter(event => event.type === "override").length);
 }
 
 
@@ -1522,6 +1521,7 @@ function renderCalendarDetails(event, clippedStart, clippedEnd) {
                 event.rotation_name
             )
         )
+        .append(calendarDetailsItem(i18n.t("rotations.duty.label"), event.roleLabel))
         .append(
             calendarDetailsItem(
                 i18n.t("calendar.labels.layer"),
@@ -1689,6 +1689,11 @@ $(document).on("click", "#calendar-next", function () {
 });
 
 
+$(document).on("change", "#calendar-role-filter", function () {
+    calendarPagination.reset();
+    applyCalendarRoleFilter();
+});
+
 $(document).on("change", "#calendar-rotation-filter", function () {
     const value = $(this).val();
 
@@ -1697,19 +1702,16 @@ $(document).on("change", "#calendar-rotation-filter", function () {
 
     setCalendarQueryTeamId(calendarSelectedTeamId, calendarSelectedRotationId, true);
     updateCalendarTitle();
-    renderCalendarMonth();
+    renderRotationCalendars(true);
+    renderCalendarSummaryCards();
     renderCalendarDetailsEmpty();
 });
 
 
 $(document).on("input", "#calendar-search", function () {
     calendarPagination.reset();
-    if (calendarMode === "month") {
-        renderCalendarMonth();
-    } else {
-        renderCalendarWeek();
-    }
-
+    renderRotationCalendars(calendarMode === "month");
+    renderCalendarSummaryCards();
     renderCalendarDetailsEmpty();
 });
 

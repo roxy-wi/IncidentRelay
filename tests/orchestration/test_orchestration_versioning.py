@@ -258,12 +258,12 @@ def test_cross_group_action_reference_is_rejected(db):
         publish_draft(orchestration.id, actor_id=user.id)
 
 
-def test_new_orchestration_is_disabled_and_preserves_legacy_behavior(db):
+def test_new_orchestration_defaults_to_disabled_hybrid(db):
     _, _, _, _, orchestration = _fixture()
 
     assert orchestration.enabled is False
     assert orchestration.mode == "disabled"
-    assert orchestration.compatibility_mode == "legacy"
+    assert orchestration.compatibility_mode == "hybrid"
     assert orchestration.active_version_id is None
 
 

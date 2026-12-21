@@ -1,0 +1,119 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const {chromium} = require("playwright");
+const fixture = JSON.parse(process.env.INTERFACE_STYLE_FIXTURE);
+
+async function saveStyle(page, style) {
+    await page.goto("/profile");
+    await page.waitForLoadState("networkidle");
+    await page.waitForFunction(() => document.querySelector("#profile-username").value);
+    await page.locator("#profile-interface-style").selectOption(style);
+    const [saved] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === "/api/profile" && r.request().method() === "PUT"),
+        page.locator("#save-profile-top").click(),
+    ]);
+    assert.equal(saved.status(), 200);
+    await page.waitForFunction(value => document.documentElement.dataset.interfaceStyle === value, style);
+    assert.equal(await page.locator("html").getAttribute("data-interface-style"), style);
+}
+
+(async () => {
+    const browser = await chromium.launch({channel: process.env.PLAYWRIGHT_CHANNEL || undefined});
+    try {
+        const context = await browser.newContext({baseURL: fixture.baseUrl, colorScheme: "light"});
+        await context.addCookies([{name: "incidentrelay_jwt", value: fixture.token, url: fixture.baseUrl}]);
+        const page = await context.newPage();
+        await page.goto("/profile");
+        // First installation takes control and reloads the document.
+        await page.waitForFunction(() => navigator.serviceWorker.controller);
+        await page.goto("/groups");
+        await page.getByRole("button", {name: fixture.accessGroup.name, exact: true}).click();
+        await page.locator("#group-interface-style").selectOption("console");
+        const [savedGroup] = await Promise.all([
+            page.waitForResponse(r => r.url().endsWith("/api/groups/" + fixture.accessGroup.id) && r.request().method() === "PUT"),
+            page.locator("#save-group").click(),
+        ]);
+        assert.equal((await savedGroup.json()).default_interface_style, "console");
+        await page.goto("/profile");
+        await page.locator("#profile-active-group option[value='" + fixture.accessGroup.id + "']").waitFor({state: "attached"});
+        await page.locator("#profile-active-group").selectOption(String(fixture.accessGroup.id));
+        await page.locator("#save-active-group").click();
+        await page.waitForFunction(() => document.documentElement.dataset.interfaceStyle === "console");
+        assert.equal(await page.locator("#profile-interface-style").inputValue(), "");
+        await page.goto("/alerts");
+        const header = page.locator("#alerts-inbox-panel th:visible").first();
+        await header.waitFor();
+        assert.equal(await header.evaluate(el => getComputedStyle(el).paddingTop), "8px");
+        assert.equal(await page.locator("#app-sidebar").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(247, 248, 248)");
+        const operations = page.locator("#operations-menu-toggle");
+        async function checkOperationsColor(foreground, background) {
+            for (const selector of [".menu-text", ".menu-group-chevron"]) {
+                assert.equal(await operations.locator(selector).evaluate(el => getComputedStyle(el).color), foreground);
+            }
+            assert.equal(await operations.evaluate(el => getComputedStyle(el).backgroundColor), background);
+        }
+        await checkOperationsColor("rgb(16, 23, 19)", "rgb(237, 242, 239)");
+        await operations.hover();
+        await checkOperationsColor("rgb(16, 23, 19)", "rgb(237, 242, 239)");
+        await page.emulateMedia({colorScheme:"dark"});
+        await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(23, 27, 25)");
+        await checkOperationsColor("rgb(255, 255, 255)", "rgb(48, 59, 52)");
+        await page.mouse.move(900, 600);
+        await checkOperationsColor("rgb(255, 255, 255)", "rgb(48, 59, 52)");
+        await page.emulateMedia({colorScheme:"light"});
+        await saveStyle(page, "journal");
+        const scope = page.locator(".view:visible");
+        const journalBackground = "rgb(255, 255, 255)";
+        for (const path of ["/", "/services", "/groups", "/rotations", "/calendar", "/incidents", "/alerts"]) {
+            await page.goto(path);
+            await scope.locator(".summary-grid").first().waitFor();
+            assert.equal(await scope.locator(".summary-grid").first().evaluate(el => getComputedStyle(el).display), "flex", path);
+            assert.equal(await page.locator("body").evaluate(el => getComputedStyle(el).backgroundColor), journalBackground, path);
+            if (path === "/groups") {
+                await page.locator("#new-group").click();
+                const header = page.locator("#group-modal .app-modal-header");
+                await header.waitFor();
+                assert.equal(await header.evaluate(el => getComputedStyle(el).backgroundImage), "none");
+            }
+        }
+        const entry = page.locator('.alert-row-details[data-alert-key="group:' + fixture.groupId + '"]');
+        await entry.locator("summary").click();
+        await entry.locator(".alert-row-message").waitFor();
+        const updated = page.waitForResponse(r => r.url().includes("/api/alert-groups?"));
+        await page.locator("#reload-alerts").click();
+        await updated;
+        await entry.locator(".alert-row-message").waitFor();
+        await page.emulateMedia({colorScheme:"dark"});
+        await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(32, 33, 31)");
+        assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), "#20211f");
+        await page.goto("/admin/system-settings");
+        await page.locator("#system-settings:visible").waitFor();
+        assert.equal(await page.locator("html").getAttribute("data-interface-style"), "journal");
+        await context.setOffline(true);
+        await page.goto("/groups");
+        await page.locator("#offline-heading").waitFor();
+        assert.equal(await page.locator("body").evaluate(el => getComputedStyle(el).color), "rgb(240, 239, 233)");
+        await context.setOffline(false);
+        await context.clearCookies({name:"incidentrelay_jwt"});
+        await page.goto("/login");
+        assert.equal(await page.locator("html").getAttribute("data-interface-style"), "journal");
+        await context.addCookies([{name: "incidentrelay_jwt", value: fixture.token, url: fixture.baseUrl}]);
+        await saveStyle(page, "custom-ink");
+        await page.goto("/alerts");
+        assert.equal(await page.locator("#profile-interface-style option:checked").textContent(), "Custom ink");
+        assert.match(await page.locator('link[rel="stylesheet"]').last().getAttribute("href"), /themes\/custom-ink\/theme\.css/);
+        await page.locator(".alert-row-details summary").first().waitFor();
+        await context.setOffline(true);
+        await page.goto("/services");
+        await page.locator("#offline-heading").waitFor();
+        await page.waitForFunction(() => getComputedStyle(document.body).color === "rgb(254, 220, 186)");
+        await page.emulateMedia({colorScheme:"light"});
+        await page.waitForFunction(() => getComputedStyle(document.body).color === "rgb(18, 52, 86)");
+        await context.setOffline(false);
+        await saveStyle(page, "classic");
+        assert.equal(await page.locator('link[href*="/themes/journal/theme.css"]').count(), 0);
+    } finally {
+        await browser.close();
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });

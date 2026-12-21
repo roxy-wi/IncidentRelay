@@ -227,11 +227,9 @@ disabled → publish → shadow → review executions → active
 
 Compatibility mode controls how Event Orchestration works with existing routes, service matching and policies.
 
-### `legacy`
+New orchestrations default to `hybrid` compatibility and start with runtime `disabled`. Publish a version before choosing `shadow` or `active`.
 
-The existing lifecycle remains authoritative. This is the safest upgrade default for installations that already have routes and policies.
-
-An orchestration configured as `active + legacy` is not applied to production events. Use simulation or change to `hybrid` when you are ready to apply decisions.
+The UI shows existing `active + legacy` settings as `disabled + hybrid` because those rules had no effect on incoming events. Shadow mode stays in effect. To apply the rules, explicitly select `active` and save the runtime settings.
 
 ### `hybrid`
 
@@ -628,6 +626,8 @@ value: platform
 
 | Action | Result |
 | --- | --- |
+| `set_coordinator` | Select the incident coordinator duty by `coordinator_role_id` from the current group. The alert keeps its responding team. |
+| `assign_incident_participant` | Assign on-call users to a specific incident role. |
 | `set_team` | Select a team in the current group. |
 | `set_route` | Select a route in the current group. The route source must match the event source. |
 | `set_service` | Select an enabled service in the current group. |
@@ -659,6 +659,148 @@ Examples of invalid combinations:
 - selected object was disabled or deleted after publication.
 
 In hybrid mode such a candidate is rejected and legacy processing may continue. In orchestration compatibility mode the failure can block processing.
+
+### Create or link an Incident
+
+Add these actions to rules that select the signals you want to act on, for example by service and severity. Both actions use the final AlertGroup and take no parameters.
+
+| Actions | No matches | One match | Several matches |
+|---|---|---|---|
+| `declare_incident` | Create | Skip | Skip |
+| `attach_to_open_incident` | Skip | Link | Skip |
+| Both | Create | Link | Skip |
+
+To link to an existing Incident and create one if none matches, include both entries in the action list.
+
+```json
+[
+  {"type": "attach_to_open_incident"},
+  {"type": "declare_incident"}
+]
+```
+
+The team, service and case-sensitive title must match exactly. An AlertGroup without a service matches only Incidents without a service. Eligible statuses are `declared`, `investigating`, `identified` and `monitoring`. Actions from matching rules are evaluated together after routing. The order of these two actions does not matter.
+
+Creation adds a `primary` link. Linking to an existing Incident adds a `related` link. A current or previous link prevents another automated action for the same AlertGroup, preserving manual unlinks. Technical escalation and on-call assignment keep their own rules.
+
+Recovery, notification suppression, shelving and `drop` do not create an Incident. A paused event runs the action at activation if its published version is still active. If another operation holds the Incident lock, the execution records `busy`. The next matching event can retry.
+
+Simulation previews the decision for a new AlertGroup. Shadow mode only records the plan. Check execution history for the actual outcome or skip reason. Incident activity and audit identify the automated actor. Rule and execution references in Incident activity require permission to view executions.
+
+### Require manual confirmation of an incident draft
+
+Add this action to a global or service rule. Omit `trigger` to propose a draft immediately.
+
+```json
+{"type": "create_incident_draft"}
+```
+
+The rule proposes a title and priority for an active AlertGroup with no current or previous Incident link. Pending drafts do not count as Incidents or notify Incident stakeholders. Alert notifications and escalation follow their usual rules.
+
+1. In **Incidents**, select **Incident drafts** to open the filtered alert inbox.
+2. Open the AlertGroup. A responder on its team can edit the title and priority, add a description and select **Declare incident**. This creates an Incident with a `primary` link to the AlertGroup.
+3. If an Incident is unnecessary, select **Dismiss** and confirm. The alert stays active. The AlertGroup timeline and audit log record who made the decision.
+
+Each AlertGroup episode can have one draft. Repeated events preserve both pending drafts and dismissals. A draft can no longer be confirmed after recovery, a merge or a link to an Incident. A reopened group without any link history can get a new draft.
+
+An open Incident with the same team, service and title prevents a draft. With `attach_to_open_incident`, a unique match is linked automatically. With no matches, `create_incident_draft` takes precedence over `declare_incident`. Confirmation checks for matches again using the edited title.
+
+Simulation previews the decision and shadow mode records only the plan. Suppressed and shelved alerts do not generate drafts. After `pause` the rule runs at activation. A draft does not satisfy the link requirement for the `incident` or `duplicate` classification.
+
+### Assign on-call users to an incident
+
+To assign a commander and responders when declaring an incident, add these three actions to a rule.
+
+```json
+[
+  {"type": "declare_incident"},
+  {"type": "assign_incident_participant", "role": "commander"},
+  {"type": "assign_incident_participant", "role": "responder"}
+]
+```
+
+Select an incident role in the editor. Keep the default duty or select a specific team and on-call role within the current group.
+
+| Incident role | Default duty | Who gets assigned |
+| --- | --- | --- |
+| `commander` | Coordinator team and duty saved on the incident | The sole eligible user. If several qualify, choose the commander manually. |
+| `responder` | The incident team's `incident_responder` | All eligible users on duty |
+| `communications` | The incident team's `customer_communications` | All eligible users on duty |
+
+For example, to use another team's duty for communications, replace `42` with that on-call role ID.
+
+```json
+{"type": "assign_incident_participant", "role": "communications", "on_call_role_id": 42}
+```
+
+The last matching action for each incident role wins. The `set_coordinator` action alone only configures the coordinator duty. Assigning participants leaves the incident assignee and alert escalation policy unchanged.
+
+Assignments run after declaration or linking through `attach_to_open_incident`. Used alone, the action requires an existing active link to an open incident owned by the same team. For `create_incident_draft`, the system checks coverage at confirmation. For `pause`, it checks at activation. If the assignment rule version is no longer active at that time, the system skips that assignment.
+
+If nobody is on duty, the incident is still created. The next matching event can retry an unfilled role. Any previous assignment or request for help preserves the decision for that role. A handoff leaves existing participants in place, and repeated alerts cannot restore removed participants.
+
+Simulation previews a new alert group. Shadow mode records only the plan. Explain shows each role's outcome or reason for skipping it. The incident activity and audit log record who was assigned.
+
+### Run an action after a duration or escalation
+
+Actions run immediately by default. When declaring an incident, proposing a draft, linking to an open incident, assigning a participant or classifying a group, you can choose when to run the action. The rule matches at intake. The scheduler can then run the action without another delivery.
+
+For example, these actions propose a draft 15 minutes after the current AlertGroup episode started. The responder is selected from the on-call schedule at confirmation.
+
+```json
+[
+  {
+    "type": "create_incident_draft",
+    "trigger": {"type": "duration", "seconds": 900}
+  },
+  {
+    "type": "assign_incident_participant",
+    "role": "responder",
+    "trigger": {"type": "duration", "seconds": 900}
+  }
+]
+```
+
+Alternatively, declare an incident on the first escalation. Initial assignment is level 0. The scheduler checks whether the group has reached or exceeded the specified level, independent of policy step numbers.
+
+```json
+{"type": "declare_incident", "trigger": {"type": "escalation", "level": 1}}
+```
+
+- Use an integer from 1 to 2147483647. A duration requires a known episode start. Repeated deliveries keep the original deadline. Reopening starts a new episode.
+- Actions in the same rule with the same trigger run together once per episode and published version. Give an assignment and the declaration it depends on the same trigger in the same rule.
+- A paused event schedules actions at activation. Simulation and shadow mode only preview the plan. Explain shows scheduling and a separate execution.
+- Before execution the scheduler rechecks the published rule, ownership, route, service and presence of a firing alert. A resolved, merged, suppressed or shelved group at that point cancels the action. Waiting leaves notification and escalation timing unchanged and never closes alerts or incidents.
+
+In `[orchestration]`, `pending_check_interval_seconds` and `pending_batch_size` control polling and batch size. Failed attempts use `pending_max_attempts` and `pending_retry_base_seconds`. PostgreSQL schedulers can share this queue. Each locks one available job until the result commits. SQLite serializes writes.
+
+### Automatically classify an AlertGroup
+
+Add `set_alert_group_classification` to a global or service rule and choose a classification. This example marks alerts from a test environment and uses a separate action to suppress notifications.
+
+```json
+{
+  "name": "Test alert delivery",
+  "condition_tree": {"field": "labels.environment", "operator": "equals", "value": "test"},
+  "actions": [
+    {"type": "set_alert_group_classification", "classification": "test_alert"},
+    {"type": "suppress", "reason": "Test environment"}
+  ]
+}
+```
+
+Classification leaves status, notifications and escalation unchanged. When several rules match, the last executed classification action wins. It applies to the whole AlertGroup after routing.
+
+| `classification` values | When the assessment applies |
+|---|---|
+| `false_positive`, `known_issue`, `no_action_required`, `planned_activity`, `test_alert`, `other` | No Incident link is required. |
+| `incident`, `duplicate` | The AlertGroup has an active link to an Incident owned by the same team. For duplicates, that Incident is the canonical target. Operators can select a canonical AlertGroup manually. |
+
+Both `declare_incident` and `attach_to_open_incident` run before classification regardless of action order. A missing link produces `link_required`. Classification itself never creates an Incident or selects one by title.
+
+The team's `off` policy disables the action. An automated assessment satisfies `required_before_manual_close`. Operators can change or clear it. Subsequent events preserve any previous decision, including an explicit clear.
+
+The rule runs on active alerts, including those with suppressed notifications. Recovery and `drop` skip classification. After `pause`, activation checks the published version and team policy again. Simulation previews a new AlertGroup and shadow mode records only the plan. Execution history shows the actual outcome or skip reason. The AlertGroup timeline and audit log record applied assessments.
 
 ### Set grouping
 
@@ -1392,7 +1534,7 @@ Check:
 3. The event belongs to the same group.
 4. A global orchestration has the expected group context.
 5. A service orchestration is attached to the service actually selected for the event.
-6. `active + legacy` is not being used when production application is expected.
+6. Runtime mode is `active` when you expect changes to take effect. Shadow mode records only a preview.
 7. The orchestration and selected service are enabled.
 
 ### A rule never matches
@@ -1437,6 +1579,8 @@ Use `default` for optional fields:
 Test with the optional label removed.
 
 ### A selected route is rejected
+
+If `set_team` or `set_route` returns `403 Alert intake access denied`, check the sender's credentials. A route token only authorizes its own route, even in `hybrid` mode. For [one Alertmanager receiver serving multiple teams](../integrations/alertmanager.md#one-receiver-for-multiple-teams), use a PAT with `alerts:write` whose owner can respond on both the starting and destination teams.
 
 Confirm that:
 

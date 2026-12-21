@@ -56,6 +56,26 @@ def _concurrent(first, second):
         return [future.result(timeout=20) for future in futures]
 
 
+def test_overlapping_participant_batches_commit_only_the_winning_batch(app):
+    incident, actors = _context()
+    shared = create_user(group=incident.team.group)
+    headers = _headers(actors[0])
+
+    def assign(person):
+        with app.test_client() as client:
+            response = client.post(
+                f"/api/incidents/{incident.id}/participants/batch", headers=headers,
+                json={"role": "responder", "user_ids": [person.id, shared.id]},
+            )
+        return response.status_code
+
+    statuses = _concurrent(lambda: assign(actors[0]), lambda: assign(actors[1]))
+    assert sorted(statuses) == [201, 409]
+    assigned = IncidentResponder.select().where(IncidentResponder.incident == incident.id)
+    assert {row.target_user_id for row in assigned} == {actors[statuses.index(201)].id, shared.id}
+    assert IncidentEvent.select().count() == AuditLog.select().count() == 2
+
+
 @pytest.mark.parametrize(
     "collection",
     [

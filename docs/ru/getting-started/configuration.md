@@ -458,7 +458,7 @@ scrape_configs:
 | `incidentrelay_database_up` | gauge | 1, если база ответила на `SELECT 1` в момент сбора, иначе 0 |
 | `incidentrelay_migrations_pending` | gauge | Число файлов миграций, которые еще не применены; отсутствует, пока состояние миграций неизвестно |
 | `incidentrelay_build_info` | gauge | Версия запущенного сервиса, метка `version`, значение всегда 1 |
-| `incidentrelay_alerts_received_total` | counter | Алерты, принятые через integration API, метка `source` |
+| `incidentrelay_alerts_received_total` | counter | Алерты, принятые через API интеграций, метки `source`, `route_id`, `route_name`, `team` |
 | `incidentrelay_alert_group_actions_total` | counter | Переходы групп алертов, метка `action`: `created`, `acknowledged`, `resolved`, `reopened` |
 | `incidentrelay_user_notification_deliveries_recent` | gauge | Доставки пользовательских уведомлений, обновленные за последние 24 часа, метки `method` и `status` |
 | `incidentrelay_alert_notification_errors_recent` | gauge | Доставки уведомлений алертов, завершившиеся ошибкой, обновленные за последние 24 часа, метка `provider` |
@@ -468,6 +468,10 @@ scrape_configs:
 | `incidentrelay_user_notification_queue_oldest_age_seconds` | gauge | Возраст самого старого элемента очереди пользовательских уведомлений; метка `state`: `due`, `processing` |
 | `incidentrelay_orchestration_pending_events` | gauge | Отложенные события оркестрации; метка `status`: `pending`, `activating`, `failed` |
 | `incidentrelay_orchestration_oldest_due_age_seconds` | gauge | Возраст самого старого отложенного события, для которого уже наступило время активации/retry |
+
+Счётчик `incidentrelay_alerts_received_total` учитывает каждый нормализованный алерт в пакете один раз, включая обновления и алерты, обработка которых остановилась. Если запрос пришёл по URL или токену конкретного маршрута, в метки попадает этот маршрут. При использовании персонального API-токена IR определяет маршрут отдельно для каждого алерта. Метка `team` содержит slug команды, которой принадлежит маршрут. Если маршрут определить не удалось, все три метки маршрутизации получают значение `unknown`.
+
+При изменении названия маршрута или slug команды Prometheus начинает новый временной ряд. Чтобы объединить данные до и после переименования, группируйте их по `route_id`. Для подсчёта алертов в секунду по источникам используйте `sum by (source) (rate(incidentrelay_alerts_received_total[5m]))`.
 
 `incidentrelay_database_up` и `incidentrelay_migrations_pending` вычисляются в момент сбора и повторяют проверки `/readyz`. `/metrics` продолжает отвечать, когда база данных недоступна, поэтому обе метрики остаются видимыми во время сбоя. Пока состояние миграций прочитать нельзя (база недоступна или проверка не выполнилась), сэмпл `incidentrelay_migrations_pending` отсутствует, а не равен `0` — метрика отдается только тогда, когда ее значение действительно известно. Заведите алерт на `incidentrelay_database_up = 0` и не полагайтесь только на число отложенных миграций.
 
@@ -491,7 +495,9 @@ scrape_configs:
 
 ### Дашборд Grafana
 
-Когда Prometheus хотя бы один раз успешно соберёт метрики веб-сервиса IR, загрузите [tools/grafana/incidentrelay-overview.json](https://github.com/roxy-wi/IncidentRelay/blob/v2.6.0/tools/grafana/incidentrelay-overview.json) через **Dashboards → New → Import** в Grafana. Вверху дашборда выберите **Prometheus**, **IR scrape job** и **Web target**. Переключение источника **Prometheus** обновляет списки jobs и targets и применяется ко всем панелям; повторный импорт не нужен. В настройках источника задайте фактический интервал сбора Prometheus: от него зависит окно расчёта скорости.
+Когда Prometheus хотя бы один раз успешно соберёт метрики веб-сервиса IR, загрузите [tools/grafana/incidentrelay-overview.json](https://github.com/roxy-wi/IncidentRelay/blob/v2.7.0/tools/grafana/incidentrelay-overview.json) через **Dashboards → New → Import** в Grafana. Вверху дашборда выберите **Prometheus**, **IR scrape job** и **Web target**. Переключение источника **Prometheus** обновляет списки jobs и targets и применяется ко всем панелям; повторный импорт не нужен. В настройках источника задайте фактический интервал сбора Prometheus: от него зависит окно расчёта скорости.
+
+Фильтр **Intake team** действует на панели **Incoming alerts by route** и **Incoming alerts by team**. Обе показывают количество алертов в минуту. Панель **Incoming alerts by source** по-прежнему учитывает все команды, включая данные за период до появления новых меток. Чтобы добавить панели в существующую установку, повторно импортируйте обновлённый дашборд.
 
 Для каждой установки IR со своей БД используйте отдельный job. Настройте сбор с каждой веб-реплики отдельно: дашборд суммирует скорость запросов и событий, но не складывает копии одной очереди из общей БД. Результаты доставки показаны за предыдущие **24 часа** в каждой точке графика, независимо от выбранного периода. Отсутствие данных не означает ноль: при сбое БД может исчезнуть число миграций, а линия необязательного воркера появится только после первого heartbeat. В Docker и Kubernetes счётчики отдельных контейнеров планировщика и воркеров могут не попасть в метрики веб-сервиса; их очереди по-прежнему видны по данным БД.
 

@@ -1,4 +1,15 @@
 {
+  "alert_details.draft.filter": "Vorfallentwürfe",
+  "alert_details.draft.title": "Vorfallentwurf",
+  "alert_details.draft.hint": "Der Vorfall wird erst nach Bestätigung gemeldet.",
+  "alert_details.draft.confirm": "Vorfall melden",
+  "alert_details.draft.dismiss": "Verwerfen",
+  "alert_details.draft.dismiss_prompt": "Entwurf verwerfen? Weitere Ereignisse in dieser Episode erzeugen keinen neuen Entwurf.",
+  "alert_details.draft.conflict": "Der Entwurf ist veraltet oder ein passender Vorfall ist bereits offen. Details neu laden oder Titel ändern.",
+  "alert_details.draft.default_priority": "Standard",
+  "alert_details.draft.created": "Vorfallentwurf erstellt",
+  "alert_details.draft.confirmed": "Entwurf bestätigt und Vorfall gemeldet",
+  "alert_details.draft.dismissed": "Vorfallentwurf verworfen",
   "alert_details.review.version_changed": "Eine andere Person hat die Klassifizierung geändert. Laden Sie vor dem Speichern die aktuelle Bewertung.",
   "alert_details.review.target_is_duplicate": "Die ausgewählte Gruppe ist bereits ein Duplikat. Wählen Sie die ursprüngliche Alarmgruppe oder den ursprünglichen Incident.",
   "alert_details.review.self_target": "Wählen Sie eine andere Alarmgruppe. Eine Gruppe kann kein Duplikat ihrer selbst sein.",
@@ -410,5 +421,6 @@
   "alert_details.explain.reopen_disabled": "Deaktiviert",
   "alert_details.explain.reopen_not_eligible": "Für dieses Ereignis nicht zulässig",
   "alert_details.explain.reopen_not_found": "Keine passende aufgelöste AlertGroup im Zeitfenster",
-  "alert_details.recovery.technical_resolved_pending": "Alert technisch behoben; Wiederherstellungsbenachrichtigung bis {time} ausstehend"
+  "alert_details.recovery.technical_resolved_pending": "Alert technisch behoben; Wiederherstellungsbenachrichtigung bis {time} ausstehend",
+  "alert_details.comments.max_unknown_author": "MAX — Autor unbekannt; angezeigtes Konto ist der Systemautor"
 }

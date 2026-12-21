@@ -15,6 +15,7 @@ from app.services.alerts.reopen import (
     restart_resolved_group,
     record_reopened_occurrence,
 )
+from app.services.escalation_policies import record_role_resolution
 from app.services.alerts.escalation import apply_initial_escalation_policy_assignment
 from app.services.alerts.event_history import should_record_incoming_alert_event
 from app.services.alerts.explain import (
@@ -45,6 +46,8 @@ from app.services.alerts.priority import (
 from app.services.incidents.priority_policies.resolver import resolve_incident_priority
 from app.services.alerts.result import AlertProcessingResult
 from app.services.metrics import record_alert_group_action
+from app.services.incidents.coordinator import record_orchestration_role
+from app.services.orchestration.alert_groups import apply_group_actions
 from app.services.orchestration.runtime import (
     attach_runtime_executions,
     run_event_orchestration,
@@ -239,7 +242,7 @@ def upsert_alert(alert_data):
         raise
 
 
-def _stopped_result(*, trace, outcome, reason, result=None):
+def _stopped_result(*, trace, outcome, reason, result=None, route=None):
     trace.stopped(
         outcome=outcome,
         reason=reason,
@@ -254,10 +257,11 @@ def _stopped_result(*, trace, outcome, reason, result=None):
         processing_status="stopped",
         reason=reason,
         trace=trace,
+        matched_route=route,
     )
 
 
-def _completed_result(*, trace, group, alert, created_group, outcome):
+def _completed_result(*, trace, route, group, alert, created_group, outcome):
     return AlertProcessingResult(
         group=group,
         alert=alert,
@@ -265,6 +269,7 @@ def _completed_result(*, trace, group, alert, created_group, outcome):
         outcome=outcome,
         processing_status="completed",
         trace=trace,
+        matched_route=route,
     )
 
 
@@ -280,7 +285,7 @@ def _resolve_policy_assignment(
 ):
     policy = policy_override or get_effective_escalation_policy(route, service)
 
-    policy_rule, rotation, assignee, next_escalation_at = (
+    policy_rule, rotation, assignee, next_escalation_at, recipients = (
         apply_initial_escalation_policy_assignment(policy, rotation)
     )
 
@@ -290,11 +295,12 @@ def _resolve_policy_assignment(
     trace.policy_resolved(policy, policy_rule)
     trace.assignee_resolved(
         assignee,
+        recipients=recipients,
         rotation=rotation,
         next_escalation_at=next_escalation_at,
     )
 
-    return policy, policy_rule, rotation, assignee, next_escalation_at
+    return policy, policy_rule, rotation, assignee, next_escalation_at, recipients
 
 
 def _create_group(
@@ -308,6 +314,7 @@ def _create_group(
     policy_rule,
     notification_policy,
     assignee,
+    recipients,
     next_escalation_at,
     group_key,
     status,
@@ -326,6 +333,7 @@ def _create_group(
         rotation=rotation,
         escalation_policy=policy,
         escalation_rule=policy_rule,
+        escalation_recipient_ids=recipients,
         notification_policy=notification_policy,
         next_escalation_at=next_escalation_at,
         assignee=assignee,
@@ -352,6 +360,8 @@ def _sync_orchestration_group_fields(group, *, runtime, suppressed, reason):
         values["next_escalation_at"] = None
     if runtime is not None and runtime.notification_policy is not None:
         values["notification_policy"] = runtime.notification_policy.id
+    if runtime is not None:
+        record_orchestration_role(group, runtime.coordinator_role_id)
     fields = []
     for name, value in values.items():
         if group.__data__.get(name) != value or name in group._dirty:
@@ -432,7 +442,7 @@ def _handle_existing_alert(
         trace.existing_alert_found(existing_alert, group)
 
         if not group:
-            policy, policy_rule, rotation, assignee, next_escalation_at = (
+            policy, policy_rule, rotation, assignee, next_escalation_at, recipients = (
                 _resolve_policy_assignment(
                     route,
                     service,
@@ -454,6 +464,7 @@ def _handle_existing_alert(
                 policy_rule=policy_rule,
                 notification_policy=notification_policy_override,
                 assignee=assignee,
+                recipients=recipients,
                 next_escalation_at=next_escalation_at,
                 group_key=group_key,
                 status=status,
@@ -516,6 +527,8 @@ def _handle_existing_alert(
         if notification_policy_override is not None:
             group.notification_policy = notification_policy_override.id
 
+        if runtime is not None:
+            record_orchestration_role(group, runtime.coordinator_role_id)
         existing_alert.orchestration_suppressed = orchestration_suppressed
         existing_alert.orchestration_suppress_reason = orchestration_suppress_reason
         group.orchestration_suppressed = orchestration_suppressed
@@ -588,6 +601,8 @@ def _handle_existing_alert(
             previous_priority_order=previous_priority_order,
             created_group=created_group,
         )
+
+        apply_group_actions(group, existing_alert, runtime, trace)
 
     refresh_alert_group_correlations_safely(group, reason="existing_alert_update")
 
@@ -664,6 +679,7 @@ def _handle_existing_alert(
 
     return _completed_result(
         trace=trace,
+        route=route,
         group=group,
         alert=existing_alert,
         created_group=False,
@@ -771,6 +787,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
         if pending is not None:
             return _stopped_result(
                 trace=trace,
+                route=route,
                 outcome="resolved_before_activation",
                 reason="Paused event resolved before activation.",
                 result={
@@ -791,6 +808,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
         )
         return _stopped_result(
             trace=trace,
+            route=route,
             outcome="dropped",
             reason=runtime.disposition_reason or "Event dropped by orchestration.",
             result={"created": False, "group_id": None, "alert_id": None},
@@ -806,6 +824,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
         )
         return _stopped_result(
             trace=trace,
+            route=route,
             outcome="paused",
             reason=runtime.disposition_reason or "Event activation paused by orchestration.",
             result={
@@ -947,6 +966,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
 
         return _stopped_result(
             trace=trace,
+            route=route,
             outcome="suppressed",
             reason="Incident suppressed by maintenance.",
             result={
@@ -1013,6 +1033,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
 
         return _stopped_result(
             trace=trace,
+            route=route,
             outcome="ignored",
             reason="Resolved payload did not match an existing active alert.",
             result={
@@ -1022,7 +1043,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
             },
         )
 
-    policy, policy_rule, rotation, assignee, next_escalation_at = (
+    policy, policy_rule, rotation, assignee, next_escalation_at, recipients = (
         _resolve_policy_assignment(
             route,
             service,
@@ -1085,12 +1106,16 @@ def _upsert_alert(alert_data, trace, runtime=None):
                         "Another intake created this child Alert while this request waited for the grouping lock.",
                         alert_id=raced.id, group_id=raced.group_id,
                     )
+                    if runtime and runtime.has_group_actions:
+                        locked_group = incident_core_repo.lock_alert_group(raced.group_id)
+                        require_intake_target(locked_group, route)
+                        apply_group_actions(locked_group, raced, runtime, trace)
                     trace.processed(
                         group=raced.group, alert=raced, created_group=False,
                         outcome="updated",
                     )
                     return _completed_result(
-                        trace=trace, group=raced.group, alert=raced,
+                        trace=trace, route=route, group=raced.group, alert=raced,
                         created_group=False, outcome="updated",
                     )
                 group = find_exact_open_group(
@@ -1119,6 +1144,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
                             candidate, now=now, policy=policy,
                             policy_rule=policy_rule, rotation=rotation,
                             assignee=assignee,
+                            recipients=recipients,
                             next_escalation_at=next_escalation_at,
                         )
                         reopened_group = True
@@ -1145,6 +1171,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
                         runtime.notification_policy if runtime else None
                     ),
                     assignee=assignee,
+                    recipients=recipients,
                     next_escalation_at=next_escalation_at,
                     group_key=group_key,
                     status=status,
@@ -1213,6 +1240,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
                         group.escalation_rule = policy_rule
                         group.rotation = rotation
                         group.assignee = assignee
+                        group.escalation_recipient_ids = recipients
                         group.next_escalation_at = next_escalation_at
                         group.last_escalated_at = None
                         group.escalation_level = 0
@@ -1221,6 +1249,8 @@ def _upsert_alert(alert_data, trace, runtime=None):
 
                     group.updated_at = now
                     group.save()
+                    if priority_increased:
+                        record_role_resolution(group)
 
                     trace.group_reopened(group)
 
@@ -1360,6 +1390,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
                 ),
                 created_group=created_group,
             )
+            apply_group_actions(group, alert, runtime, trace)
     except Exception:
         logger.exception(
             "alert persistence failed",
@@ -1490,6 +1521,7 @@ def _upsert_alert(alert_data, trace, runtime=None):
 
     return _completed_result(
         trace=trace,
+        route=route,
         group=group,
         alert=alert,
         created_group=created_group,

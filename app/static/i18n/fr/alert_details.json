@@ -1,4 +1,15 @@
 {
+  "alert_details.draft.filter": "Brouillons d’incidents",
+  "alert_details.draft.title": "Brouillon d’incident",
+  "alert_details.draft.hint": "L’incident sera déclaré uniquement après confirmation.",
+  "alert_details.draft.confirm": "Déclarer l’incident",
+  "alert_details.draft.dismiss": "Rejeter",
+  "alert_details.draft.dismiss_prompt": "Rejeter ce brouillon ? Les prochains événements de cet épisode ne créeront pas de nouveau brouillon.",
+  "alert_details.draft.conflict": "Ce brouillon est obsolète ou un incident correspondant est déjà ouvert. Actualisez les détails ou modifiez le titre.",
+  "alert_details.draft.default_priority": "Par défaut",
+  "alert_details.draft.created": "Brouillon d’incident créé",
+  "alert_details.draft.confirmed": "Brouillon confirmé et incident déclaré",
+  "alert_details.draft.dismissed": "Brouillon d’incident rejeté",
   "alert_details.review.version_changed": "Une autre personne a modifié la classification. Rechargez l’évaluation avant de l’enregistrer.",
   "alert_details.review.target_is_duplicate": "Le groupe sélectionné est déjà un doublon. Choisissez le groupe d’alertes ou l’incident d’origine.",
   "alert_details.review.self_target": "Choisissez un autre groupe d’alertes. Un groupe ne peut pas être son propre doublon.",
@@ -410,5 +421,6 @@
   "alert_details.explain.reopen_disabled": "Désactivée",
   "alert_details.explain.reopen_not_eligible": "Non éligible pour cet événement",
   "alert_details.explain.reopen_not_found": "Aucun groupe résolu correspondant dans la fenêtre",
-  "alert_details.recovery.technical_resolved_pending": "Alerte résolue techniquement ; notification de rétablissement en attente jusqu’à {time}"
+  "alert_details.recovery.technical_resolved_pending": "Alerte résolue techniquement ; notification de rétablissement en attente jusqu’à {time}",
+  "alert_details.comments.max_unknown_author": "MAX — auteur non communiqué ; le compte affiché est l’auteur système"
 }

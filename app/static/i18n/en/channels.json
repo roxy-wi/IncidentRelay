@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "Use the group title and priority in the subject.",
   "channels.templates.help_metadata": "Read labels and annotations from the latest alert in the group.",
   "channels.templates.help_default": "Use a default when a field might be empty or missing.",
-  "channels.templates.help_links": "Include a runbook link from the alert annotations.",
+  "channels.templates.help_links": "Write a link as [label](url), for example the runbook URL from the alert annotations. Links work in the body only.",
   "channels.templates.help_json": "A whole-field expression keeps its JSON type, including numbers and objects.",
   "channels.templates.kind": "Output",
   "channels.templates.message": "Message",
@@ -194,5 +194,9 @@
   "channels.email.test_help": "Test always sends to your profile email, not to the configured fallback or fixed address.",
   "channels.email.template_custom": "Custom HTML template",
   "channels.email.template_default": "Default HTML template",
-  "channels.validation.recipient_email_required": "Enter a recipient email address for fallback or fixed mode."
+  "channels.validation.recipient_email_required": "Enter a recipient email address for fallback or fixed mode.",
+  "channels.max.comments": "Synchronize channel comments",
+  "channels.max.comments_help": "New comments sync between the alert in IncidentRelay and its post in the MAX channel. Enable comments in the channel. If you use a webhook, subscribe to the comment_created event.",
+  "channels.max.mode": "MAX connection mode",
+  "channels.max.webhook_secret": "Webhook secret (32–256 characters, webhook mode only)"
 }

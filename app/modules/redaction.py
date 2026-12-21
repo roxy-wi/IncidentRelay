@@ -21,6 +21,11 @@ SENSITIVE_KEY_PARTS = (
 
 
 REDACTION_PATTERNS = (
+    # Secret URL for incoming generic webhooks (also appears in error logs).
+    (
+        re.compile(r"(/api/integrations/webhook/)[^/?#\s\"']+"),
+        rf"\1{REDACTED}",
+    ),
     # Telegram Bot API:
     # https://api.telegram.org/bot123456:ABC/sendMessage
     (

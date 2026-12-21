@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request
 from peewee import DoesNotExist, IntegrityError
 
-from app.modules.user_colors import user_color
+from app.modules.db.catalog_pagination import catalog_page
 from app.modules.db.common import integrity_conflict, unique_field_conflict
 from app.api.schemas.groups import (
     GroupCreateSchema,
@@ -14,7 +14,9 @@ from app.api.schemas.users import GroupUserCreateSchema
 from app.db import database_proxy as db
 from app.login import hash_password
 from app.modules.db import groups_repo, users_repo
-from app.modules.db.models import UserGroup
+from app.services.incidents.coordinator import (
+    INVALID_COORDINATOR_MESSAGE, InvalidCoordinator, configured_roles, role_options,
+)
 from app.services.audit import write_audit
 from app.services.rbac import (
     is_admin_user,
@@ -25,9 +27,9 @@ from app.services.rbac import (
     require_group_write,
     require_assign_group_role,
 )
-from app.services.serializers.users import serialize_user, serialize_user_group
+from app.services.serializers.users import serialize_group_member, serialize_user, serialize_user_group
 from app.services.serializers.teams import serialize_group
-from app.services.validation import validate_body
+from app.services.validation import make_error_response, validate_body
 from app.services import group_management
 
 
@@ -39,22 +41,13 @@ def list_groups():
     """Return groups visible to the current user."""
     user = request.current_user
     if is_admin_user(user):
-        return jsonify([
-            serialize_group(group, user)
-            for group in groups_repo.list_groups(active_only=False)
-        ])
-
-    allowed_group_ids = get_allowed_group_ids()
-    groups = [
-        group
-        for group in groups_repo.list_groups(active_only=True)
-        if group.id in allowed_group_ids
-    ]
-
-    return jsonify([
-        serialize_group(group, user)
-        for group in groups
-    ])
+        groups = groups_repo.list_groups(active_only=False)
+    else:
+        allowed_group_ids = get_allowed_group_ids()
+        groups = [group for group in groups_repo.list_groups(active_only=True)
+                  if group.id in allowed_group_ids]
+    roles = configured_roles(groups)
+    return jsonify([serialize_group(group, user, coordinator_roles=roles) for group in groups])
 
 
 @groups_bp.route("", methods=["POST"])
@@ -77,6 +70,7 @@ def create_group():
                 payload.name,
                 payload.description,
                 active=payload.active,
+                default_interface_style=payload.default_interface_style,
             )
             ensure_basic_operational_standard(group, actor_user=request.current_user)
             write_audit(
@@ -112,10 +106,26 @@ def update_group(group_id):
     if error:
         return error
 
-    with db.atomic():
-        group = group_management.update_group(group_id, payload.model_dump())
-        write_audit("group.update", object_type="group", object_id=group.id, group_id=group.id, data=payload.model_dump())
+    data = payload.model_dump()
+    for field in ("coordinator_role_id", "default_interface_style"):
+        if field not in payload.model_fields_set:
+            data.pop(field)
+    try:
+        with db.atomic():
+            group = group_management.update_group(group_id, data)
+            write_audit("group.update", object_type="group", object_id=group.id, group_id=group.id, data=data)
+    except InvalidCoordinator:
+        return make_error_response("validation_error", INVALID_COORDINATOR_MESSAGE, 400)
     return jsonify(serialize_group(group, request.current_user))
+
+
+@groups_bp.get("/<int:group_id>/coordinator-roles")
+def coordinator_roles(group_id):
+    """Return the coordinator choices available within this group."""
+    if not can_read_group(request.current_user, group_id):
+        return jsonify({"error": "Access to this group is denied"}), 403
+    groups_repo.get_group(group_id)
+    return jsonify(role_options(group_id))
 
 
 @groups_bp.route("/<int:group_id>/users", methods=["GET"])
@@ -125,17 +135,12 @@ def list_group_users(group_id):
     if not can_read_group(user, group_id):
         return jsonify({"error": "Access to this group is denied"}), 403
 
-    result = []
-    for membership in UserGroup.select().where(UserGroup.group == group_id).order_by(UserGroup.id.asc()):
-        result.append({
-            "id": membership.id,
-            "user_id": membership.user.id,
-            "username": membership.user.username,
-            "display_name": membership.user.display_name,
-            "color": user_color(membership.user),
-            "role": membership.role,
-            "active": membership.active,
-        })
+    query = groups_repo.group_members_query(group_id)
+    if "page" not in request.args and "page_size" not in request.args:
+        return jsonify([serialize_group_member(member) for member in query])
+    result = catalog_page(query, request.args.get("page", 1, type=int),
+                          request.args.get("page_size", 25, type=int))
+    result["items"] = [serialize_group_member(member) for member in result["items"]]
     return jsonify(result)
 
 
@@ -269,15 +274,7 @@ def update_group_user(membership_id):
             group_id=membership.group.id,
             data={"membership_id": membership.id, **payload.model_dump()},
         )
-    return jsonify({
-        "id": membership.id,
-        "user_id": membership.user.id,
-        "username": membership.user.username,
-        "display_name": membership.user.display_name,
-        "color": user_color(membership.user),
-        "role": membership.role,
-        "active": membership.active,
-    })
+    return jsonify(serialize_group_member(membership))
 
 
 @groups_bp.route("/users/<int:membership_id>", methods=["DELETE"])

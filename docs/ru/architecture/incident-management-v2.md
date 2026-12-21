@@ -544,6 +544,8 @@ PATCH  /api/incidents/{id}
 POST   /api/incidents/{id}/status
 POST   /api/incidents/{id}/close
 POST   /api/incidents/{id}/reopen
+POST   /api/incidents/{id}/split/preview
+POST   /api/incidents/{id}/split
 GET    /api/incidents/{id}/alert-groups
 POST   /api/incidents/{id}/alert-groups
 DELETE /api/incidents/{id}/alert-groups/{group_id}
@@ -771,18 +773,19 @@ incident_resolution_updated
   mapping; сверка перенесённых, объединённых и намеренно пропущенных записей;
 - Incident не создаётся задним числом только ради migration collaboration data.
 
-### IncidentRelay 2.6: Classification, relations и merge/split
+### IncidentRelay 2.6: Classification, relations и merge
 
 - AlertGroup classification и review policy;
 - review-required queue;
 - duplicate canonical AlertGroup/Incident targets;
 - relation types `primary`, `related`, `symptom`, `duplicate`;
-- Incident merge/split;
+- Объединение инцидентов
 - technical AlertGroup merge/link reconciliation;
 - RBAC, audit, history и concurrency.
 
 ### IncidentRelay 2.7: On-call Roles и Incident automation
 
+- #50 Разделение инцидента с предпросмотром выбранных групп алертов и затронутых сервисов
 - #59 On-call Roles и concurrent role-aware coverage;
 - role-aware suggestions assignee/commander/responders;
 - concrete users вместо live schedule ownership links;

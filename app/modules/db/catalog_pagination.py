@@ -24,7 +24,7 @@ def catalog_summary(scope, **conditions):
     return scope.select(fn.COUNT(scope.model._meta.primary_key).alias("total"), *counters).dicts().get()
 
 
-def catalog_page(query, page, page_size, summary):
+def catalog_page(query, page, page_size, summary=None):
     """Count filtered rows and fetch one bounded, deterministically ordered page."""
     page_size = min(100, max(1, page_size))
     total = query.order_by().count()
@@ -39,5 +39,5 @@ def catalog_page(query, page, page_size, summary):
             "to": min(start + page_size, total),
             "has_prev": page > 1, "has_next": page < pages,
         },
-        "summary": summary,
+        "summary": {"total": total} if summary is None else summary,
     }

@@ -1,4 +1,6 @@
 {
+  "groups.form.default_interface_style": "群组默认外观",
+  "groups.form.application_default": "应用默认",
   "groups.summary.groups": "用户组",
   "groups.summary.groups_hint": "可见的访问用户组",
   "groups.summary.active": "已启用",

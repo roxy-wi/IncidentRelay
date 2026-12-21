@@ -6,10 +6,9 @@ from pydantic import EmailStr, Field, field_validator
 from app.api.schemas.base import ApiModel
 from app.i18n import normalize_locale
 from app.notifiers.types import PERSONAL_MESSENGERS, PersonalMessenger
-from app.ui_preferences import normalize_theme
+from app.ui_preferences import normalize_theme, validate_interface_style
 from app.api.schemas.limits import (
     CONTACT_ID_MAX_LENGTH,
-    MAX_USER_ID_PATTERN,
     DISPLAY_NAME_MAX_LENGTH,
     PHONE_MAX_LENGTH,
     TOKEN_NAME_MAX_LENGTH,
@@ -33,6 +32,7 @@ class ProfileUpdateSchema(ApiModel):
     timezone: Optional[str] = Field(default=None, max_length=64)
     locale: Optional[str] = Field(default=None, max_length=16)
     theme: Optional[str] = Field(default=None, max_length=16)
+    interface_style: str | None = Field(default=None, max_length=32)
     color: str | None = Field(
         default=None, min_length=7, max_length=7, pattern=r"^#[0-9a-fA-F]{6}$",
     )
@@ -48,7 +48,6 @@ class ProfileUpdateSchema(ApiModel):
         default=None,
         max_length=CONTACT_ID_MAX_LENGTH,
     )
-    max_user_id: str | None = Field(default=None, pattern=MAX_USER_ID_PATTERN)
     shift_messengers: list[PersonalMessenger] | None = None
     shift_reminder_minutes: Literal[0, 15, 30, 60, 1440] | None = None
     notify_oncall_shift_start_email: bool | None = None
@@ -118,6 +117,8 @@ class ProfileUpdateSchema(ApiModel):
             raise ValueError("unsupported theme")
 
         return normalized or "system"
+
+    _check_interface_style = field_validator("interface_style")(validate_interface_style)
 
 
 class ProfileTokenCreateSchema(ApiModel):

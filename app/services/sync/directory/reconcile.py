@@ -10,7 +10,7 @@ from peewee import fn
 from app.modules.db import rotations_repo, users_repo
 from app.modules.db.models import (
     DirectorySyncBinding as Binding, DirectorySyncShift as Shift,
-    Rotation, Team, TeamUser, User, UserGroup,
+    OnCallRole, Rotation, Team, TeamUser, User, UserGroup,
 )
 from app.services.sync.directory.config import SyncConfig, SyncError
 from app.services.sync.directory.fetch import instant
@@ -255,17 +255,26 @@ def reconcile(source, snapshot):
                 removed_binding.save(only=[Binding.present])
                 record("rotation", removed_binding.external_id, "delete")
         existing_rotations = prepare_rotation_names(team, data["schedules"], bindings)
+        mapped_roles = {config.rotation_roles[item["rotation_id"]] for item in data["schedules"]
+                        if item.get("rotation_id") in config.rotation_roles}
+        if mapped_roles:
+            roles = OnCallRole.select().where(OnCallRole.team == team.id, OnCallRole.slug.in_(mapped_roles))
+            if roles.count() != len(mapped_roles):
+                raise SyncError(f"Mapped on-call role does not exist in destination team {team.id}")
         for schedule in data["schedules"]:
             skey = schedule["id"]
             rb = bindings.get(("rotation", skey))
             rotation = existing_rotations[skey]
+            fields = {"name": schedule["name"]}
+            role = config.rotation_roles.get(schedule.get("rotation_id"))
+            if role:
+                fields["on_call_role"] = role
             if rotation is None:
-                rotation = Rotation.create(team=team, name=schedule["name"],
-                                           start_at=instant(snapshot["from"]), timezone=schedule["timezone"],
-                                           enabled=data["enabled"])
-                record("rotation", skey, "create", {"name": schedule["name"]})
+                rotation = Rotation.create(team=team, start_at=instant(snapshot["from"]),
+                                           timezone=schedule["timezone"], enabled=data["enabled"], **fields)
+                record("rotation", skey, "create", fields)
             bind("rotation", skey, rotation, created=rb is None)
-            update(rotation, "rotation", skey, {"name": schedule["name"], "timezone": schedule["timezone"],
+            update(rotation, "rotation", skey, {**fields, "timezone": schedule["timezone"],
                                                 "enabled": data["enabled"], "deleted": False, "deleted_at": None})
             rotations[skey] = rotation
         for shift in data["shifts"]:

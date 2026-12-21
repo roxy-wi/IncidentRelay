@@ -20,3 +20,14 @@ def lock_row(query):
     if not isinstance(db.obj, SqliteDatabase):
         query = query.for_update()
     return query.first()
+
+
+def read_reference(query):
+    """Keep a referenced row from being deleted until a concurrent writer commits.
+
+    Standalone validation only reads. Inside PostgreSQL transactions the shared
+    lock allows independent references to the same parent to be saved together.
+    """
+    if db.in_transaction() and not isinstance(db.obj, SqliteDatabase):
+        query = query.for_update("FOR KEY SHARE")
+    return query.first()

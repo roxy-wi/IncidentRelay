@@ -5,13 +5,17 @@ description: On-call calendar view
 
 # Calendar
 
-Open:
-
-```text
-Calendar
-```
+Open **On-call → Calendar**.
 
 The calendar shows on-call duty calculated from rotations, rotation layers, layer member periods, restrictions and overrides.
+
+The rotation header and shift details show the on-call role. A substitute takes
+the role of the rotation they cover. When more than one role is present in the
+selected period, use **All roles** to filter the weekly or monthly view. You can
+also search by role name.
+
+ICS subscriptions and CalDAV include the role in each event's title and description.
+The screen filter does not change the team subscription.
 
 ## Views
 

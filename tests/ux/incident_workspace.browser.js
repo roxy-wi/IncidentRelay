@@ -297,10 +297,74 @@ async function main() {
         await ready();
         await page.locator("#incident-team-help summary").click();
         await waitForText("#incident-help-requests", "Database response · Accepted");
-        await page.locator("#incident-participant-user").selectOption(String(fixture.userId));
-        await page.locator("#incident-participant-role").selectOption("commander");
+        const participant = page.locator("#incident-participant-user");
+        const addParticipant = page.locator("#incident-participant-add");
+        const role = page.locator("#incident-participant-role");
+        const checkboxes = participant.getByRole("checkbox");
+        await checkboxes.first().waitFor();
+        const duty = page.locator("#incident-participant-duty");
+        const originalDuty = await duty.inputValue();
+        await checkboxes.first().check();
+        await duty.selectOption({label: "Database support"});
+        await waitForText("#incident-participant-user", "Database shift");
+        await waitForText("#incident-participant-duty-status", "On duty as of");
+        assert.equal(await checkboxes.first().inputValue(), String(fixture.readerId));
+        assert.equal(await addParticipant.isDisabled(), true);
+        assert.equal(await role.inputValue(), "responder");
+        await duty.selectOption(originalDuty);
+        assert.deepEqual((await checkboxes.evaluateAll(items => items.map(item => Number(item.value)))).sort(),
+            [fixture.userId, fixture.readerId].sort());
+        assert.equal(await addParticipant.isDisabled(), true);
+        await checkboxes.first().check();
+        await checkboxes.first().uncheck();
+        assert.equal(await addParticipant.isDisabled(), true);
+        await checkboxes.first().check();
+        await checkboxes.last().check();
+        const assigned = page.waitForResponse(response =>
+            response.url().endsWith("/participants/batch") && response.request().method() === "POST");
+        const refreshedChoices = page.waitForResponse(response =>
+            response.url().endsWith("/assignment-options") && response.request().method() === "GET");
         await page.locator("#incident-participant-add").click();
+        assert.equal((await assigned).status(), 201);
+        await refreshedChoices;
+        await waitForText("#incident-participants-list", "Responder");
+        await waitForText("#incident-participant-duty-status", "No participants available");
+        assert.equal(await addParticipant.isDisabled(), true);
+        await role.selectOption("communications");
+        assert.equal(await participant.locator(".incident-choice-heading").count(), 0);
+        await duty.selectOption({label: "Database support"});
+        await waitForText("#incident-participant-user", "Database shift");
+        await participant.locator(`input[value="${fixture.readerId}"]`).check();
+        const [customAssignment] = await Promise.all([
+            page.waitForResponse(response => response.url().endsWith("/participants") && response.request().method() === "POST"),
+            addParticipant.click()
+        ]);
+        assert.equal((await customAssignment.json()).role, "communications");
+        const soleChoice = participant.locator("input[type=hidden]");
+        await soleChoice.waitFor({state: "attached"});
+        assert.equal(await soleChoice.inputValue(), String(fixture.userId));
+        assert.equal(await checkboxes.count(), 0);
+        const soleSaved = page.waitForResponse(response =>
+            response.url().endsWith("/participants") && response.request().method() === "POST");
+        await addParticipant.click();
+        const soleResponse = await soleSaved;
+        assert.equal(soleResponse.status(), 201);
+        assert.equal((await soleResponse.json()).user_id, fixture.userId);
+        await waitForText("#incident-participant-duty-status", "No participants available");
+        await role.selectOption("commander");
+        assert.equal(await duty.locator("option:checked").innerText(), "Primary");
+        assert.equal(await participant.getByRole("radio").count(), 3);
+        assert.equal(await addParticipant.isDisabled(), true);
+        await waitForText("#incident-participant-user", "On call now");
+        await waitForText("#incident-details-summary", "Group default");
+        await participant.locator(`input[value="${fixture.helperId}"]`).check();
+        const commanderSaved = page.waitForResponse(response =>
+            response.url().endsWith("/participants") && response.request().method() === "POST");
+        await page.locator("#incident-participant-add").click();
+        assert.equal((await commanderSaved).status(), 201);
         await waitForText("#incident-participants-list", "Commander");
+        await waitForText("#incident-participant-duty-status", "A commander is already assigned");
+        assert.equal(await addParticipant.isDisabled(), true);
         await page.locator("#incident-workspace-stakeholder-email").fill("external@example.org");
         await page.locator("#incident-stakeholder-add").click();
         await waitForText("#incident-stakeholders-list", "external@example.org");
@@ -461,6 +525,7 @@ async function main() {
         await ready();
         assert.equal(await page.locator("#incident-participant-add").isVisible(), false);
         assert.equal(await page.locator("#incident-merge").isVisible(), false);
+        assert.equal(await page.locator("#incident-split").isVisible(), false);
         await page.locator("#incident-team-help summary").click();
         await waitForText("#incident-help-requests", "Database response · Accepted");
         assert.equal(await page.locator("#incident-help-form button").isVisible(), false);
@@ -501,6 +566,53 @@ async function main() {
             name: "Open canonical incident #" + fixture.mergeTarget,
         }).waitFor();
         assert.equal(await mergePanel.isVisible(), false);
+        const split = page.locator("#incident-split");
+        assert.equal(await split.isVisible(), false);
+        const added = await context.request.post(canonicalPath + "/affected-services", {
+            data: {service_id: fixture.serviceId},
+        });
+        assert(added.ok());
+        await page.goto("/incidents/" + fixture.mergeTarget);
+        await split.locator("summary").click();
+        const previewSplit = split.getByRole("button", {name: "Preview transfer"});
+        const confirmSplit = split.getByRole("button", {name: "Create incident and move links"});
+        const splitTitle = split.getByLabel("New incident title");
+        await split.locator("#incident-split-services input").waitFor();
+        await splitTitle.fill("Independent outage");
+        assert.equal(await previewSplit.isDisabled(), true);
+        await split.locator("#incident-split-groups input").first().check();
+        await previewSplit.click();
+        await confirmSplit.waitFor();
+        assert.equal(await previewSplit.isVisible(), false);
+        await waitForText("#incident-split-result", "Firing");
+        await split.locator("#incident-split-services input").check();
+        assert.equal(await confirmSplit.count(), 0);
+        assert.equal(await previewSplit.isVisible(), true);
+        await previewSplit.click();
+        await waitForText("#incident-split-result", "Workspace service");
+        assert.equal(await split.locator("#incident-split-result a").count(), 2);
+        const latest = await (await context.request.get(canonicalPath)).json();
+        const revision = await context.request.patch(canonicalPath, {
+            data: {title: "Concurrent change", row_version: latest.row_version},
+        });
+        assert(revision.ok());
+        await confirmSplit.click();
+        await waitForText("#incident-split-result", "Reload the incident");
+        assert.equal(await confirmSplit.count(), 0);
+        await split.locator("#incident-split-result button").click();
+        await waitForText("#incident-details-title", "Concurrent change");
+        await split.locator("summary").click();
+        await splitTitle.fill("Independent outage");
+        await split.locator("#incident-split-groups input").first().check();
+        await split.locator("#incident-split-services input").check();
+        await previewSplit.click();
+        await confirmSplit.click();
+        await waitForText("#incident-details-title", "Independent outage");
+        await waitForText("#incident-services-list", "Workspace service");
+        await waitForText("#incident-events", "Split from incident");
+        await page.locator("#incident-events").getByRole("link", {name: "#" + fixture.mergeTarget, exact: true}).click();
+        await waitForText("#incident-events", "Links moved to a new incident");
+        await waitForText("#incident-linked-alert-groups-count", "1");
         assert.deepEqual(errors, []);
         console.log("Workspace browser scenarios passed");
     } catch (error) {

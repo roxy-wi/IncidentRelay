@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.db import database_proxy as db
 from app.modules.db import alerts_repo, users_repo
 
 MAX_COMMENT_LENGTH = 5000
@@ -71,6 +72,8 @@ def create_group_comment(
     group_id: int,
     body: str | None,
     user_id: int | None = None,
+    source: str = "web",
+    author_is_fallback: bool = False,
 ):
     group = alerts_repo.get_alert_group(group_id)
     if not group:
@@ -78,18 +81,23 @@ def create_group_comment(
 
     body = normalize_comment_body(body)
 
-    comment = alerts_repo.create_alert_comment(
-        group_id=group.id,
-        user_id=user_id,
-        body=body,
-    )
-
-    alerts_repo.create_alert_event(
-        group_id=group.id,
-        event_type="commented",
-        message=body,
-        user_id=user_id,
-    )
+    with db.atomic():
+        comment = alerts_repo.create_alert_comment(
+            group_id=group.id,
+            user_id=user_id,
+            body=body,
+            source=source,
+            author_is_fallback=author_is_fallback,
+        )
+        alerts_repo.create_alert_event(
+            group_id=group.id,
+            event_type="commented",
+            message=body,
+            user_id=None if author_is_fallback else user_id,
+        )
+        if source != "max":
+            from app.notifiers.max.comments import queue_comment
+            queue_comment(group, comment)
 
     _notify_stakeholders_about_comment(
         group=group,
@@ -118,20 +126,22 @@ def create_child_alert_comment(
 
     body = normalize_comment_body(body)
 
-    comment = alerts_repo.create_alert_comment(
-        group_id=group.id,
-        alert_id=alert.id,
-        user_id=user_id,
-        body=body,
-    )
-
-    alerts_repo.create_alert_event(
-        group_id=group.id,
-        alert_id=alert.id,
-        event_type="commented",
-        message=body,
-        user_id=user_id,
-    )
+    with db.atomic():
+        comment = alerts_repo.create_alert_comment(
+            group_id=group.id,
+            alert_id=alert.id,
+            user_id=user_id,
+            body=body,
+        )
+        alerts_repo.create_alert_event(
+            group_id=group.id,
+            alert_id=alert.id,
+            event_type="commented",
+            message=body,
+            user_id=user_id,
+        )
+        from app.notifiers.max.comments import queue_comment
+        queue_comment(group, comment)
 
     _notify_stakeholders_about_comment(
         group=group,

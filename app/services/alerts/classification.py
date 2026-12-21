@@ -1,4 +1,4 @@
-"""Operator assessments of technical AlertGroups."""
+"""Manual and orchestration assessments of technical AlertGroups."""
 
 from app.modules.common import utc_now
 from app.modules.db import alerts_repo, incident_core_repo
@@ -6,7 +6,7 @@ from app.modules.db.models import AlertGroupReview, User
 from app.modules.db.transactions import write_transaction
 from app.modules.user_colors import user_color
 from app.services.audit import record_audit
-from app.services.alerts.review_policy import classification_policy
+from app.services.alerts.review_policy import ALERT_CLASSIFICATIONS, LINKED_CLASSIFICATIONS, classification_policy
 from app.services.authorization import current_authorization, refresh_authority, token_allows_operation
 from app.services.incidents import core
 from app.services.incidents.stakeholders import notify_stakeholders
@@ -89,6 +89,10 @@ def _check_duplicate(group_id, canonical_id, target, actor):
             AlertGroupReview.group == canonical_id, AlertGroupReview.classification == "duplicate",
         ).exists():
             raise InvalidClassificationTarget("target_is_duplicate", "Choose the canonical target of the duplicate")
+    _require_not_canonical(group_id)
+
+
+def _require_not_canonical(group_id):
     if AlertGroupReview.select().where(
         AlertGroupReview.canonical_group == group_id,
     ).exists():
@@ -97,7 +101,7 @@ def _check_duplicate(group_id, canonical_id, target, actor):
         )
 
 
-def _record_review(group, review, version, after, actor, api_token_id):
+def _record_review(group, review, version, after, *, actor=None, api_token_id=None, automation=None):
     """Write a changed assessment together with its technical history and audit entry."""
     before = (None, None, None, None) if review is None else (
         review.classification, review.note, review.canonical_group_id, review.incident_id,
@@ -114,17 +118,55 @@ def _record_review(group, review, version, after, actor, api_token_id):
     review.version = version + 1
     review.save(force_insert=new_review)
     action = "cleared" if outcome is None else ("changed" if before[0] else "set")
+    actor_id = actor.id if actor else None
+    attribution = " by Event Orchestration" if automation else ""
     alerts_repo.create_alert_event(
-        group_id=group.id, event_type=f"alert_classification_{action}", user_id=actor.id,
-        message=f"Classification {action} ({before[0] or '-'} → {outcome or '-'}).",
+        group_id=group.id, event_type=f"alert_classification_{action}", user_id=actor_id,
+        message=f"Classification {action}{attribution} ({before[0] or '-'} → {outcome or '-'}).",
     )
     record_audit(
         f"alert_group.classification.{action}", "alert_group", group.id,
         group_id=group.team.group_id if group.team_id else None, team_id=group.team_id,
-        user_id=actor.id, api_token_id=api_token_id,
-        data={"source": "api", "from": before[0], "to": outcome, "version": review.version,
+        user_id=actor_id, api_token_id=api_token_id, transport="system" if automation else "api",
+        data={**(automation or {"source": "api"}), "from": before[0], "to": outcome, "version": review.version,
               "note_changed": before[1] != note, "target_changed": before[2:] != after[2:]},
     )
+
+
+def apply_automated_review(group, team, origin):
+    """Set the first assessment under the intake's team and AlertGroup locks."""
+    classification = origin["classification"]
+    if team.id != group.team_id or classification not in ALERT_CLASSIFICATIONS:
+        return "unavailable"
+    if team.classification_policy == "off":
+        return "disabled"
+    # Clearing a review deliberately keeps its row and increments its version.
+    if AlertGroupReview.select().where(AlertGroupReview.group == group.id).exists():
+        return "reviewed"
+
+    incident_id = None
+    if classification in LINKED_CLASSIFICATIONS:
+        link = incident_core_repo.active_link_for_group(group.id)
+        if not link or link.incident.team_id != team.id:
+            return "link_required"
+        # Manual editors take the Incident lock first. Never wait in reverse order.
+        incident = incident_core_repo.lock_incident(link.incident_id, skip_locked=True)
+        if incident is None:
+            return "busy"
+        if incident.team_id != team.id or incident.workflow_status in core.TERMINAL_STATUSES:
+            return "link_required"
+        incident_id = incident.id
+        if classification == "duplicate":
+            try:
+                _require_not_canonical(group.id)
+            except ClassificationConflict as exc:
+                return exc.reason
+
+    _record_review(
+        group, None, 0, (classification, None, None, incident_id),
+        automation={"source": "orchestration", "action": "set_alert_group_classification", **origin},
+    )
+    return "classified"
 
 
 def update_review(group_id, *, expected_version, update=None):
@@ -180,7 +222,7 @@ def update_review(group_id, *, expected_version, update=None):
                 core.link_alert_group(incident_id, group.id, user=actor, **actor_info)
 
         _record_review(group, review, expected_version, (outcome, note, canonical_id, incident_id),
-                       actor, actor_info["api_token_id"])
+                       actor=actor, api_token_id=actor_info["api_token_id"])
         result = review_data(group, actor)
     if created is not None:
         notify_stakeholders(created, "created", skip_user_id=actor.id)

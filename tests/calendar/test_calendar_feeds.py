@@ -167,6 +167,9 @@ def test_export_calendar_feed_returns_ics_and_marks_last_used(
     assert "END:VCALENDAR" in body
     assert "BEGIN:VEVENT" in body
     assert "SUMMARY:On-call:" in body
+    unfolded = body.replace("\r\n ", "")
+    assert " · Primary\r\n" in unfolded
+    assert "On-call role: Primary" in unfolded
     assert "X-WR-CALNAME:" in body
 
     feed = CalendarFeed.get_by_id(feed_id)

@@ -18,6 +18,7 @@ a StorageClass, if you keep the default SQLite setup
 ## What the chart deploys
 
 ```text
+Job         <release>-migrate-<revision>  database schema migrations
 Deployment  <release>-web        Gunicorn + Flask application
 Deployment  <release>-scheduler  reminders, escalations, periodic jobs
 Deployment  <release>-telegram   Telegram callback worker (optional)
@@ -35,7 +36,7 @@ Each component runs the same image and is selected by `INCIDENTRELAY_SERVICE`, e
 ```bash
 helm install incidentrelay \
   oci://ghcr.io/roxy-wi/incidentrelay-charts/incidentrelay \
-  --version 2.6.0 \
+  --version 2.7.0 \
   --set-string config.main.secret_key="$(openssl rand -hex 32)"
 ```
 
@@ -44,9 +45,9 @@ OCI support is enabled by default in Helm 3.8 and later. No `helm repo add` step
 ```bash
 helm upgrade --install incidentrelay \
   oci://ghcr.io/roxy-wi/incidentrelay-charts/incidentrelay \
-  --version 2.6.0 \
+  --version 2.7.0 \
   --set image.repository=ghcr.io/roxy-wi/incidentrelay \
-  --set image.tag=2.6.0 \
+  --set image.tag=2.7.0 \
   --set-string config.main.secret_key="$(openssl rand -hex 32)"
 ```
 
@@ -67,7 +68,7 @@ kubectl get pods -l app.kubernetes.io/instance=incidentrelay -w
 
 ## Non-root pod security (2.3.1 and later)
 
-The chart runs all four workloads **and the optional custom-CA init container**
+The chart runs all workloads, including the migration Job and init containers,
 with secure defaults: `runAsNonRoot: true`, UID/GID `10001`, `fsGroup: 10001`
 with `fsGroupChangePolicy: OnRootMismatch`, no privilege escalation or Linux
 capabilities, and `RuntimeDefault` seccomp. These are set in
@@ -262,29 +263,59 @@ To keep the password out of `values.yaml`, set `database.password` with [`config
 
 ## Migrations and scaling the web component
 
-By default the web pod runs migrations in its entrypoint before Gunicorn starts:
+The chart creates one Job per Helm revision for both SQLite and PostgreSQL.
+It runs `python app/migrate.py migrate` using the same image, config Secret,
+`configFrom` and data volume as web. Put settings shared by all
+components in `config`, `existingConfigSecret` or `configFrom`. The database type
+selects the backend even when an old SQLite volume is still mounted.
+Schema migrations do not transfer data between databases.
+
+Set `resources`, `podLabels`, `podAnnotations`, `nodeSelector`, `tolerations` and
+`affinity` under `migrationJob`. On upgrade, copy any of these settings that the
+Job needs from `web`. With a shared PVC and at least one web replica, the chart
+also requires the Job to run on a web pod's node. Make sure its placement rules
+and tolerations allow that node.
+
+The Job inherits `web.extraEnv`. Each entry in `migrationJob.extraEnv` replaces
+the entire entry with the same name or adds a new variable. Keep the Job and
+services pointed at the same database. The wait containers use their own
+service's settings.
 
 ```yaml
-web:
-  runMigrations: true
-  replicaCount: 1
+migrationJob:
+  resources:
+    requests:
+      memory: 256Mi
+  podLabels:
+    workload: migration
+  extraEnv:
+    - name: PYTHONUNBUFFERED
+      value: "1"
 ```
 
-Keep `replicaCount` at `1` while this is on — several pods starting at once would race on the migrations. To run more than one web replica, disable it and migrate out of band:
+The `wait-for-migrations` init container in each web and worker pod checks the
+migration history before the service starts. Only the Job applies migrations.
+If it fails, inspect its logs and fix the cause before running another upgrade.
+Use `--wait --wait-for-jobs --timeout 20m` on install and upgrade to make Helm
+wait for the Job and the workloads. The Job has a 15-minute deadline.
 
 ```bash
-kubectl exec deploy/incidentrelay-web -- python manage.py migrate
+kubectl logs -n <namespace> -l app.kubernetes.io/instance=<release>,app.kubernetes.io/component=migrate
 ```
+
+Remove `web.runMigrations` from old values. The Job is enabled by default.
+If a separate pipeline already applies migrations before deployment, disable
+the Job and its startup checks with the following setting.
 
 ```yaml
-web:
-  runMigrations: false
-  replicaCount: 3
-  strategy:
-    type: RollingUpdate
+migrationJob:
+  enabled: false
 ```
 
-`RollingUpdate` is only appropriate with PostgreSQL. On the shared SQLite volume keep the default `Recreate`, which prevents the old and new pod from writing one database file during a rollout.
+For SQLite, keep `persistence.enabled: true`, one web replica and the default
+`Recreate` strategy. With PostgreSQL you can increase `web.replicaCount` and set
+`web.strategy.type: RollingUpdate`. Stop old writers before applying a schema
+change incompatible with the running version.
 
 ## Health probes
 
@@ -531,7 +562,7 @@ For SQLite, keep `persistence.enabled=true` and `web.replicaCount=1`. For Postgr
 ```bash
 helm upgrade incidentrelay \
   oci://ghcr.io/roxy-wi/incidentrelay-charts/incidentrelay \
-  --version 2.6.0 \
+  --version 2.7.0 \
   --reuse-values
 ```
 

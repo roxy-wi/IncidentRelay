@@ -18,10 +18,14 @@ ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # runs its init. They get a config file instead, like a real deployment.
 _TEST_CONFIG = os.path.join(ROOT_DIR, "tests", "incidentrelay.test.conf")
 
+ROUTE_LABELS = {"route_id": "42", "route_name": "Production", "team": "sre"}
+
 _RECORD_ALERTS = """
+    from types import SimpleNamespace
     from app.services.metrics import record_alert_received
+    route = SimpleNamespace(id=42, name="Production", team=SimpleNamespace(slug="sre"))
     for _ in range({count}):
-        record_alert_received({source!r})
+        record_alert_received({source!r}, route=route)
     print("READY", flush=True)
     sys.stdin.read()
 """
@@ -179,7 +183,7 @@ def test_counters_from_other_processes_are_aggregated(tmp_path):
         sample_value(
             families,
             "incidentrelay_alerts_received_total",
-            {"source": "grafana"},
+            {"source": "grafana", **ROUTE_LABELS},
         )
         == 3.0
     )
@@ -187,7 +191,7 @@ def test_counters_from_other_processes_are_aggregated(tmp_path):
         sample_value(
             families,
             "incidentrelay_alerts_received_total",
-            {"source": "pagertree"},
+            {"source": "pagertree", **ROUTE_LABELS},
         )
         == 2.0
     )
@@ -224,12 +228,12 @@ def test_scrape_reflects_events_recorded_between_scrapes(tmp_path):
     first_value = sample_value(
         first,
         "incidentrelay_alerts_received_total",
-        {"source": "grafana"},
+        {"source": "grafana", **ROUTE_LABELS},
     )
     second_value = sample_value(
         second,
         "incidentrelay_alerts_received_total",
-        {"source": "grafana"},
+        {"source": "grafana", **ROUTE_LABELS},
     )
 
     assert first_value == 2.0
@@ -275,7 +279,7 @@ def test_database_outage_degrades_gauges_in_multiprocess_mode(tmp_path):
         sample_value(
             families,
             "incidentrelay_alerts_received_total",
-            {"source": "grafana"},
+            {"source": "grafana", **ROUTE_LABELS},
         )
         == 1.0
     )
@@ -319,7 +323,7 @@ def test_dead_process_counters_survive_cleanup(tmp_path):
         sample_value(
             families,
             "incidentrelay_alerts_received_total",
-            {"source": "grafana"},
+            {"source": "grafana", "route_id": "unknown", "route_name": "unknown", "team": "unknown"},
         )
         == 1.0
     )

@@ -21,6 +21,7 @@ from app.api.schemas.integrations import (
     RmonWebhookSchema,
     SentryWebhookSchema,
     UptimeKumaWebhookSchema,
+    YandexMoniumWebhookSchema,
     ZabbixWebhookSchema,
 )
 from app.services.serializers.alerts import serialize_alert_processing_result
@@ -644,18 +645,53 @@ def _process_pagerduty_events_v2(alert_data):
 @require_alert_token(allow_json_routing_key=True)
 def generic_webhook():
     """Receive generic or PagerDuty Events API v2-compatible alerts."""
+    return _process_generic_webhook()
 
+
+@integrations_bp.post("/webhook/<route_token>", strict_slashes=False)
+def generic_webhook_by_token(route_token):
+    """Receive webhook alerts from senders that can only configure a URL."""
+    if not authenticate_route_token(route_token):
+        return jsonify({"error": "Route intake token is required"}), 401
+
+    return _process_generic_webhook(route_token=route_token)
+
+
+def _process_generic_webhook(*, route_token=None):
     payload, error = validate_body(GenericWebhookSchema)
     if error:
         return error
 
-    raw_payload = payload.model_dump()
+    if route_token is not None and payload.routing_key is not None:
+        if not hmac.compare_digest(payload.routing_key.encode(), route_token.encode()):
+            return jsonify({"error": "Conflicting route intake tokens"}), 401
+
+    raw_payload = payload.normalization_payload()
     normalized_alerts = normalize_for_source("webhook", raw_payload)
 
     if is_pagerduty_events_v2(raw_payload):
         return _process_pagerduty_events_v2(normalized_alerts[0])
 
     return process_incoming_alerts(normalized_alerts)
+
+
+@integrations_bp.route("/yandex-monium", methods=["POST"])
+def yandex_monium_webhook():
+    """Receive events forwarded by a project's Monium Cloud Function."""
+    route = authenticate_route_token()
+    if route is None:
+        return jsonify({"error": "Route intake token is required"}), 401
+    if route.source != "yandex_monium":
+        return make_error_response(
+            error="route_source_mismatch",
+            message="Route source must be yandex_monium.",
+            status_code=400,
+        )
+
+    payload, error = validate_body(YandexMoniumWebhookSchema)
+    if error:
+        return error
+    return process_incoming_alerts(normalize_for_source("yandex_monium", payload.model_dump()))
 
 
 @integrations_bp.route("/uptime-kuma", methods=["POST"])
@@ -776,7 +812,7 @@ def process_incoming_alerts(normalized_alerts, *, process_alert=None):
 
     process_alert = process_alert or upsert_alert
     for alert_data in normalized_alerts:
-        record_alert_received(alert_data.get("source"))
+        source = alert_data.get("source")
 
         if intake_route:
             # The route intake token is the routing boundary.
@@ -786,7 +822,15 @@ def process_incoming_alerts(normalized_alerts, *, process_alert=None):
             alert_data["forced_team_id"] = intake_route.team.id
             alert_data["team_slug"] = intake_route.team.slug
 
-        result = process_alert(alert_data)
+        # A personal API token can route each item in a batch differently.
+        # Count every received item once, including failures before routing.
+        result = None
+        try:
+            result = process_alert(alert_data)
+        finally:
+            record_alert_received(
+                source, route=intake_route or getattr(result, "matched_route", None),
+            )
 
         item = serialize_alert_processing_result(
             result,

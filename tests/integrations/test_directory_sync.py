@@ -8,6 +8,7 @@ import ssl
 import threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import urllib3
@@ -22,13 +23,14 @@ from app.modules.crypto import decrypt_json, encrypt_json
 from app.modules.db.models import (
     DirectorySyncBinding as Binding, DirectorySyncCurrent as Current,
     DirectorySyncShift as Shift, DirectorySyncSource as Source,
-    Rotation, SsoIdentity, SsoProvider, Team, TeamUser, User, UserGroup,
+    OnCallRole, Rotation, SsoIdentity, SsoProvider, Team, TeamUser, User, UserGroup,
 )
 from app.services.sync.directory import client as client_module, service
 from app.services.sync.directory.client import ApiClient
 from app.services.sync.directory.config import SyncApiError, SyncBusy, SyncConfig, SyncError, org_service_preset
 from app.services.sync.directory.fetch import fetch_snapshot, iso, window
 from app.services.sync.directory.runtime import imported_candidates
+from app.services.calendar_service import build_team_calendar
 from app.services.oncall import get_current_oncall_user
 from app.services.orchestration import webhooks
 from tests.factories import create_group, create_team, create_user
@@ -206,6 +208,19 @@ def test_duplicate_email_rejected_and_shared_profile_untouched(source, fetched):
         service.run(source.id)
 
 
+def test_next_duty_includes_imported_replacements(client, admin_headers, source, fetched):
+    service.run(source.id)
+    rotation = Rotation.get_by_id(binding(source, "rotation", "s1").local_id)
+    shift = fetched["teams"][0]["shifts"][0]
+    query = {"team_id": rotation.team_id, "rotation_id": rotation.id, "at": shift["start"]}
+    response = client.get("/api/on-call/next", headers=admin_headers, query_string=query)
+    assert response.status_code == 200
+    assert [user["username"] for user in response.json["users"]] == ["second"]
+    query["at"] = response.json["starts_at"]
+    following = client.get("/api/on-call/next", headers=admin_headers, query_string=query)
+    assert [user["username"] for user in following.json["users"]] == ["first"]
+
+
 def test_replacements_calendar_and_ambiguous_intervals(source, fetched):
     service.run(source.id)
     rotation = Rotation.get_by_id(binding(source, "rotation", "s1").local_id)
@@ -340,9 +355,10 @@ def test_tls_setting_is_per_source_and_used_by_every_operation(monkeypatch):
         return 200, {}, b'{}'
 
     monkeypatch.setattr(client_module, "_request_once", transport)
-    context = {"team_id": "team", "user_id": "person", "schedule_ids": ["slot"], **window(
-        SyncConfig.model_validate(org_service_preset()),
-    )}
+    context = {
+        "team_id": "team", "team_ids": ["team"], "source_type": "cmdb_support_team", "source_id": "11",
+        "user_id": "person", "schedule_ids": ["slot"], **window(SyncConfig.model_validate(org_service_preset())),
+    }
     for verify_tls in (True, False, True):
         config = SyncConfig.model_validate({**org_service_preset(), "verify_tls": verify_tls})
         api = ApiClient(config, {})
@@ -554,7 +570,6 @@ def test_full_org_contract_fetches_outside_roster_users(monkeypatch):
         if "support-team-catalog" in url:
             data = {"teams": [{"enrolledScopeUuid": "t1", "name": "Platform"}, {"name": "Not enrolled"}], "nextPageToken": ""}
         elif "/employees" in url:
-            from urllib.parse import parse_qs, urlsplit
             key = parse_qs(urlsplit(url).query)["uuid"][0]
             data = {"employees": [{"uuid": key, "username": key, "email": key + "@example.com", "firstname": "Person", "lastname": key}]}
         elif "/shifts" in url:
@@ -574,6 +589,163 @@ def test_full_org_contract_fetches_outside_roster_users(monkeypatch):
     assert {user["id"] for user in result["users"]} == {"member", "leader", "outside"}
     assert len(result["teams"][0]["shifts"]) == 1
     assert result["teams"][0]["shifts"][0]["replacements"][0]["precedence"] == 2
+
+
+@pytest.mark.parametrize(("mode", "members", "responsible"), [
+    ("roster", {"rostered"}, "manager"),
+    ("source", {"rostered", "staff"}, "leader"),
+    ("shifts", {"former", "replacement"}, None),
+])
+def test_member_sources_and_named_rotations(monkeypatch, mode, members, responsible):
+    config = SyncConfig.model_validate({**org_service_preset(), "member_source": mode, "use_rotation_names": True,
+                                        "shift_batch_size": 50 if mode == "shifts" else 0})
+    start = utc_now().replace(day=2)
+    interval = {"startAt": iso(start), "endAt": iso(start + timedelta(hours=2))}
+    requested = []
+
+    def transport(url, **kwargs):
+        path = urlsplit(url).path
+        params = parse_qs(urlsplit(url).query)
+        if path.endswith("/support-team-catalog"):
+            data = {"teams": [{"enrolledScopeUuid": "t1", "name": "Ops"}]}
+        elif path.endswith("/duty-scopes/t1"):
+            data = {"name": "Ops", "enabled": True, "source": {"type": "cmdb_support_team", "id": "0011"},
+                    "responsible": {"employeeUuid": "manager"}, "formerMembers": [{"employeeUuid": "former"}],
+                    "roster": [{"person": {"employeeUuid": "rostered"}, "dutyExcluded": True}],
+                    "generationExcludedEmployeeUuids": ["rostered"],
+                    "schedules": [{"uuid": key, "rotationUuid": "duty", "rotationName": "Support"}
+                                  for key in ["s1", "s2"]]}
+        elif path.endswith("/duty-team-source-members"):
+            requested.append(params)
+            data = {"members": [{"employeeUuid": "rostered"}, {"employeeUuid": "staff", "inactive": True}],
+                    "leader": {"employeeUuid": "leader"}}
+        elif path.endswith(("/shifts", ":batch-shifts")):
+            assert path.endswith(":batch-shifts") == (mode == "shifts")
+            replacement = {**interval, "uuid": "rep", "employee": {"employeeUuid": "replacement"}, "precedence": "1"}
+            data = {"shifts": [{**interval, "uuid": "shift", "scheduleUuid": "s1", "employee": {"employeeUuid": "former"},
+                                "replacements": [replacement]}]}
+            if mode == "shifts":
+                data = {"scopes": [{"scopeUuid": "t1", **data}]}
+        else:
+            assert path.endswith("/employees")
+            key = params["uuid"][0]
+            data = {"employees": [{"uuid": key, "email": key + "@example.com"}]}
+        return 200, {}, json.dumps(data).encode()
+
+    monkeypatch.setattr(client_module, "_request_once", transport)
+    result = fetch_snapshot(ApiClient(config, {}))
+    team = result["teams"][0]
+    assert team["cmdb_id"] == "11"
+    assert set(team["members"]) == members and team["responsible"] == responsible
+    expected = members | {"former", "replacement"}
+    if responsible:
+        expected.add(responsible)
+    assert {user["id"] for user in result["users"]} == expected
+    assert [item["name"] for item in team["schedules"]] == ["Support / s1", "Support / s2"]
+    assert {item["rotation_id"] for item in team["schedules"]} == {"duty"}
+    if mode == "source":
+        assert requested == [{"sourceType": ["cmdb_support_team"], "sourceId": ["0011"]}]
+        assert next(user for user in result["users"] if user["id"] == "staff")["inactive"]
+    else:
+        assert not requested
+
+
+def test_malformed_source_members_cannot_fall_back_to_smaller_roster(monkeypatch):
+    config = SyncConfig.model_validate({**org_service_preset(), "member_source": "source"})
+    responses = iter([{"teams": [{"enrolledScopeUuid": "t1", "name": "Ops"}]},
+                      {"name": "Ops", "source": {"type": "cmdb_support_team", "id": "11"},
+                       "roster": [], "schedules": []}, {"members": None}])
+    monkeypatch.setattr(client_module, "_request_once", lambda *a, **kw: (200, {}, json.dumps(next(responses)).encode()))
+    with pytest.raises(SyncError, match="Collection members"):
+        fetch_snapshot(ApiClient(config, {}))
+
+
+def test_shift_batches_preserve_scope_order_and_legacy_roster(monkeypatch):
+    config = SyncConfig.model_validate({**org_service_preset(), "shift_batch_size": 2, "member_source": "source"})
+    batches = []
+
+    def transport(url, **kwargs):
+        path = urlsplit(url).path
+        if path.endswith("/support-team-catalog"):
+            data = {"teams": [{"enrolledScopeUuid": key, "name": key} for key in ["a", "b", "c"]]}
+        elif path.endswith("/duty-scopes:batch-shifts"):
+            assert kwargs["method"] == "POST"
+            body = json.loads(kwargs["body"])
+            assert set(body) == {"scopeUuids", "from", "to"}
+            batches.append(body["scopeUuids"])
+            data = {"scopes": [{"scopeUuid": key, "shifts": []} for key in reversed(body["scopeUuids"])]}
+        else:
+            key = path.split("/")[-1]
+            assert key in {"a", "b", "c"}
+            data = {"name": key, "roster": [], "schedules": [{"uuid": key, "rotationName": "Ignored"}]}
+        return 200, {}, json.dumps(data).encode()
+
+    monkeypatch.setattr(client_module, "_request_once", transport)
+    result = fetch_snapshot(ApiClient(config, {}))
+    assert batches == [["a", "b"], ["c"]]
+    assert [team["id"] for team in result["teams"]] == ["a", "b", "c"]
+    assert all(team["roster_fallback"] and team["shifts"] == [] for team in result["teams"])
+    assert result["teams"][0]["schedules"][0]["name"] == "a / 1"
+
+
+@pytest.mark.parametrize("scopes", [
+    [], [{"scopeUuid": "other", "shifts": []}], [{"scopeUuid": "t1"}],
+    [{"scopeUuid": "t1", "shifts": []}] * 2,
+    [{"scopeUuid": "t1", "shifts": [{"uuid": "wrong", "scheduleUuid": "other"}]}],
+])
+def test_invalid_batch_cannot_remove_imported_shifts(source, snapshot, monkeypatch, scopes):
+    with monkeypatch.context() as initial:
+        initial.setattr(service, "fetch_snapshot", lambda _client: snapshot)
+        service.run(source.id)
+    source.config["shift_batch_size"] = 50
+    source.save(only=[Source.config])
+    responses = iter([{"teams": [{"name": "Ops", "enrolledScopeUuid": "t1"}]},
+                      {"name": "Ops", "roster": [], "schedules": [{"uuid": "s1"}]}, {"scopes": scopes}])
+    monkeypatch.setattr(client_module, "_request_once", lambda *a, **kw: (200, {}, json.dumps(next(responses)).encode()))
+    with pytest.raises(SyncError, match="batch_shifts|unknown schedule"):
+        service.run(source.id)
+    assert Shift.get().external_id == "shift1"
+
+
+def test_rotation_roles_follow_external_ids_and_preserve_unmapped_roles(source, fetched):
+    team = fetched["teams"][0]
+    team["cmdb_id"] = "11"
+    team["schedules"][0].update(rotation_id="duty", rotation_name="Support")
+    source.config["rotation_roles"] = {"duty": "secondary"}
+    source.save()
+    preview = service.run(source.id, mode="preview")
+    entry = preview["team_catalog"][0]
+    assert entry["rotations"] == [{"id": "duty", "name": "Support"}]
+    assert "secondary" in {role["slug"] for role in entry["roles"]}
+    assert not Rotation.select().exists() and not Source.get_by_id(source.id).last_result
+    service.run(source.id, mode="apply", preview_token=preview["preview_token"])
+    assert Source.get_by_id(source.id).last_result["cmdb_team_ids"] == {"t1": "11"}
+    first = binding(source, "rotation", "s1").local_id
+    second = binding(source, "rotation", "s2").local_id
+    assert Rotation.get_by_id(first).on_call_role == "secondary"
+    assert Rotation.get_by_id(second).on_call_role == "primary"
+    now = utc_now()
+    events = build_team_calendar(Rotation.get_by_id(first).team_id, now - timedelta(hours=2), now + timedelta(hours=2))
+    shifts = [event for event in events if event["rotation_id"] == first]
+    assert [event["username"] for event in shifts] == ["first", "second", "first"]
+    assert {(event["on_call_role"], event["on_call_role_name"]) for event in shifts} == {("secondary", "Secondary")}
+    Rotation.update(on_call_role="incident_commander").where(Rotation.id == second).execute()
+    team["schedules"][0].update(name="New", rotation_name="New")
+    team.pop("cmdb_id")
+    service.run(source.id)
+    assert Rotation.get_by_id(first).on_call_role == "secondary"
+    assert Rotation.get_by_id(second).on_call_role == "incident_commander"
+    assert "cmdb_team_ids" not in Source.get_by_id(source.id).last_result
+    source.config["rotation_roles"] = {"duty": "network"}
+    source.save(only=[Source.config])
+    with pytest.raises(SyncError, match="on-call role"):
+        service.run(source.id, mode="preview")
+    OnCallRole.create(team=Rotation.get_by_id(first).team_id, slug="network", name="Network")
+    preview = service.run(source.id, mode="preview")
+    assert {"slug": "network", "name": "Network"} in preview["team_catalog"][0]["roles"]
+    service.run(source.id, mode="apply", preview_token=preview["preview_token"])
+    assert Rotation.get_by_id(first).on_call_role == "network"
+    assert service.run(source.id)["changes"] == []
 
 
 def test_generic_mapping_and_bulk_people(monkeypatch):
@@ -685,6 +857,8 @@ def test_local_edit_setting_preserves_approval_and_schedule(
     ("horizon_months", 3), ("membership_authority", "oidc"),
     ("group_role", "editor"), ("member_role", "viewer"),
     ("responsible_role", "responder"), ("user_fetch", "all"),
+    ("member_source", "source"), ("shift_batch_size", 50),
+    ("use_rotation_names", True), ("rotation_roles", {"duty": "secondary"}),
     ("base_url", "https://changed.example.com"),
     ("team_filter", "active"), ("team_fields", {"id": "uuid", "name": "label"}),
     ("team_matches", {"t1": 1}), ("catalog_operation", "/new-catalog"),

@@ -1,14 +1,19 @@
 """OpenAPI documentation for Event Orchestration control-plane APIs."""
 
-from app.api.openapi.common import ERROR_SCHEMA, json_body, path_param, query_param, response
+from app.api.openapi.common import (
+    ERROR_SCHEMA, catalog_page_schema, json_body, page_parameters, path_param, query_param, response,
+)
 from app.services.integrations.normalizers.registry import SUPPORTED_NORMALIZER_SOURCES
 from app.services.alerts.event_history import ALERT_EVENT_HISTORY_LEVELS
+from app.services.alerts.review_policy import ALERT_CLASSIFICATIONS
 from app.services.orchestration.actions import (
     EVENT_ACTIONS,
     FAILURE_MODES,
+    PARTICIPANT_ROLES,
     PROCESS_DISPOSITIONS,
     SUPPORTED_ACTION_TYPES,
     TRACE_LEVELS,
+    TRIGGER_FIELDS,
 )
 from app.services.orchestration.conditions import SUPPORTED_OPERATORS
 
@@ -114,7 +119,13 @@ ACTION_SCHEMA = {
         "type": {
             "type": "string",
             "enum": sorted(SUPPORTED_ACTION_TYPES),
-            "description": "Deterministic built-in action type.",
+            "description": (
+                "Deterministic built-in action type. declare_incident creates an Incident only "
+                "when none is open with the same team, service and title. attach_to_open_incident "
+                "links the AlertGroup to a unique match. create_incident_draft requests manual confirmation "
+                "when no match exists and takes precedence over declare_incident. These actions accept an "
+                "optional trigger and preserve previous links and decisions. Simulation and shadow mode only preview them."
+            ),
             "example": "set_severity",
         },
         "value": {
@@ -136,6 +147,46 @@ ACTION_SCHEMA = {
         "route_id": {"type": "integer", "minimum": 1},
         "team_id": {"type": "integer", "minimum": 1},
         "service_id": {"type": "integer", "minimum": 1},
+        "coordinator_role_id": {"type": "integer", "minimum": 1,
+                                "description": "Team duty selected by set_coordinator."},
+        "trigger": {
+            "description": (
+                "For declare_incident, attach_to_open_incident, create_incident_draft, assign_incident_participant "
+                "and set_alert_group_classification. Omit for immediate execution. Duration counts seconds "
+                "from episode start. Escalation level 1 is the first escalation after initial assignment. "
+                "Schedule once per episode, published rule version and threshold."
+            ),
+            "oneOf": [
+                {
+                    "type": "object", "additionalProperties": False, "required": ["type", field],
+                    "properties": {
+                        "type": {"type": "string", "enum": [kind]},
+                        field: {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                    },
+                }
+                for kind, field in TRIGGER_FIELDS.items()
+            ],
+        },
+        "role": {
+            "type": "string", "enum": list(PARTICIPANT_ROLES),
+            "description": "Incident role required by assign_incident_participant.",
+        },
+        "on_call_role_id": {
+            "type": "integer", "minimum": 1,
+            "description": (
+                "Optional on-call role for assign_incident_participant from an active team in this group. "
+                "Defaults to the saved coordinator duty for commander, or the Incident team's "
+                "incident_responder or customer_communications duty for the other roles."
+            ),
+        },
+        "classification": {
+            "type": "string", "enum": list(ALERT_CLASSIFICATIONS),
+            "description": (
+                "Required for set_alert_group_classification. A fixed outcome for an unreviewed AlertGroup. "
+                "Incident and duplicate require an active Incident link in the same team. "
+                "The action respects the team's policy and preserves manual changes, including clears."
+            ),
+        },
         "label_key": {
             "type": "string", "minLength": 1, "maxLength": 128,
             "description": (
@@ -287,7 +338,7 @@ CREATE_SCHEMA = {
         "compatibility_mode": {
             "type": "string",
             "enum": ORCHESTRATION_COMPATIBILITY_MODES,
-            "default": "legacy",
+            "default": "hybrid",
         },
     },
     "additionalProperties": False,
@@ -347,7 +398,7 @@ RUNTIME_SCHEMA = {
         "compatibility_mode": {
             "type": "string",
             "enum": ORCHESTRATION_COMPATIBILITY_MODES,
-            "default": "legacy",
+            "default": "hybrid",
         },
     },
     "additionalProperties": False,
@@ -695,10 +746,10 @@ def paths():
                 "summary": "List orchestration executions",
                 "operationId": "listEventOrchestrationExecutions",
                 "parameters": _orchestration_id_params() + [
-                    query_param("limit", "Maximum execution rows.", {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}),
+                    *page_parameters(),
                     query_param("include_trace", "Set to 1 to include full explain traces.", {"type": "string", "enum": ["1"]}),
                 ],
-                "responses": {"200": response("Execution history.", GENERIC_OBJECT_SCHEMA), **_standard_errors(401, 403, 404)},
+                "responses": {"200": response("Execution history.", catalog_page_schema(GENERIC_OBJECT_SCHEMA, ["total"])), **_standard_errors(401, 403, 404)},
             }),
         },
         "/api/event-orchestrations/{orchestration_id}/shadow-metrics": {

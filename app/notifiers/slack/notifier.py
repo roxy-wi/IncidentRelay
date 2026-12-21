@@ -9,7 +9,7 @@ from app.services.alerts.priority import (
 )
 from app.services.links import build_alert_web_url, build_source_event_url
 from app.services.outbound_http import safe_request
-from app.services.notifications.templates import channel_content, slack_message
+from app.services.notifications.templates import channel_content, plain_message, slack_message
 from app.services.routing.service_context import (
     get_alert_service_links,
     get_alert_service_runbooks,
@@ -301,11 +301,12 @@ class SlackNotifier(IncomingWebhookNotifier):
         """Build a Slack Block Kit message."""
         custom = channel_content(channel, alert, event_type)
         if custom:
-            section = {"type": "mrkdwn", "verbatim": True, "text": slack_message(custom.text)[:3000]}
+            section = {"type": "mrkdwn", "verbatim": True, "text": slack_message(custom.text_segments, 3000)}
             blocks = [{"type": "section", "text": section}]
             if include_actions and self._can_show_actions(alert):
                 blocks.append(self._actions(channel, alert))
-            return {"text": self._escape_text(custom.text)[:4000], "blocks": blocks, "mrkdwn": False}
+            fallback = plain_message(custom.text_segments, 4000, literal=self._escape_text)
+            return {"text": fallback, "blocks": blocks, "mrkdwn": False}
         title = self._title_for_alert(alert, event_type)
         description = self._description_for_alert(
             alert,
@@ -469,7 +470,7 @@ class SlackNotifier(IncomingWebhookNotifier):
             return f"🔕 SHELVED: {title}"
 
         if event_type == "acknowledged" or status == "acknowledged":
-            return f"🟡 ACKNOWLEDGED: {title}"
+            return f"🟠 ACKNOWLEDGED: {title}"
 
         if event_type == "reminder":
             return f"⏰ REMINDER: {title}"

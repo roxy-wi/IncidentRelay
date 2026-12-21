@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "В заголовок можно подставить название группы алертов и её приоритет.",
   "channels.templates.help_metadata": "Метки и аннотации берутся из последнего алерта в группе.",
   "channels.templates.help_default": "Если поле пустое или может отсутствовать, задайте значение по умолчанию.",
-  "channels.templates.help_links": "Ссылку на ранбук можно взять из аннотаций алерта.",
+  "channels.templates.help_links": "Ссылку записывайте как [подпись](url), например адрес ранбука из аннотаций алерта. Ссылки работают только в теле.",
   "channels.templates.help_json": "Если значение целиком состоит из выражения, оно сохраняет свой тип JSON, например число или объект.",
   "channels.templates.kind": "Формат",
   "channels.templates.message": "Сообщение",
@@ -194,5 +194,9 @@
   "channels.email.test_help": "Кнопка Test отправляет письмо на email вашего профиля, а не на резервный или фиксированный адрес.",
   "channels.email.template_custom": "Свой HTML-шаблон",
   "channels.email.template_default": "Стандартный HTML-шаблон",
-  "channels.validation.recipient_email_required": "Укажите email-адрес для резервного или фиксированного получателя."
+  "channels.validation.recipient_email_required": "Укажите email-адрес для резервного или фиксированного получателя.",
+  "channels.max.comments": "Синхронизировать комментарии канала",
+  "channels.max.comments_help": "Новые комментарии синхронизируются между алертом в IncidentRelay и постом с этим алертом в канале MAX. Включите комментарии в канале. Если используете webhook, подпишитесь на событие comment_created.",
+  "channels.max.mode": "Режим подключения MAX",
+  "channels.max.webhook_secret": "Секрет webhook (32–256 символов, только для webhook)"
 }

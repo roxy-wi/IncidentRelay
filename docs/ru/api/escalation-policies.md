@@ -135,6 +135,18 @@ POST /api/escalation-policies/{policy_id}/rules
 }
 ```
 
+Для роли дежурного получите `id` из `GET /api/on-call-roles?team_id=1` для команды политики. Поле `target_role_slug` в ответе содержит код роли.
+
+```json
+{
+  "position": 3,
+  "delay_seconds": 300,
+  "target_type": "on_call_role",
+  "target_id": 7,
+  "enabled": true
+}
+```
+
 Правила вычисляются по `position` в порядке возрастания.
 
 ## Обновление правила
@@ -236,6 +248,7 @@ DELETE /api/escalation-policies/rules/{rule_id}
 | HTTP-статус | Ошибка | Значение |
 |---:|---|---|
 | `400` | `rotation_team_mismatch` | Целевая ротация правила принадлежит другой команде |
+| `400` | `on_call_role_team_mismatch` | Целевая роль дежурного отсутствует в команде политики |
 | `400` | `user_team_mismatch` | Целевой пользователь правила не является участником команды политики |
 | `400` | `escalation_policy_team_mismatch` | Маршрут использует политику из другой команды |
 | `403` | `permission_denied` | У пользователя нет прав на запись |

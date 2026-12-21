@@ -102,7 +102,7 @@ def test_standalone_pwa_masks_the_saved_home_snapshot_while_resuming():
 
 
 def test_alert_deep_link_opens_loading_modal_before_request_completes():
-    show_details = ALERTS.index("function showAlertDetails(alertId)")
+    show_details = ALERTS.index("function showAlertDetails(")
     open_loading_modal = ALERTS.index("openAlertDetailsModal();", show_details)
     request = ALERTS.index("apiGet(", show_details)
 

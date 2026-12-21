@@ -5,33 +5,34 @@
     <title id="offline-title">IncidentRelay offline</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#1570ef">
+    <link rel="stylesheet" href="/static/themes/classic/theme.css">
+    <script>
+        const appearance = document.cookie.match(
+            /(?:^|;\s*)incidentrelay_appearance=([a-z][a-z0-9-]{0,31})\.(system|light|dark)(?:;|$)/
+        );
+        const style = appearance?.[1] || "classic";
+        const mode = appearance?.[2] || "system";
+        const root = document.documentElement;
+        const systemScheme = window.matchMedia("(prefers-color-scheme: dark)");
+        function applyScheme() {
+            root.dataset.colorScheme = mode === "system" ? (systemScheme.matches ? "dark" : "light") : mode;
+            root.style.colorScheme = root.dataset.colorScheme;
+        }
+        root.dataset.interfaceStyle = style;
+        applyScheme();
+        systemScheme.addEventListener("change", applyScheme);
+        if (style !== "classic") {
+            const css = document.createElement("link");
+            css.rel = "stylesheet";
+            css.href = "/static/themes/" + style + "/theme.css";
+            document.head.appendChild(css);
+        }
+    </script>
     <style>
         :root {
-            color-scheme: light dark;
             font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-            --offline-bg: #f8fafc;
-            --offline-surface: #ffffff;
-            --offline-border: #e5edf6;
-            --offline-text: #101828;
-            --offline-muted: #667085;
-            --offline-primary: #1570ef;
-            --offline-on-primary: #ffffff;
-            --offline-shadow: 0 18px 45px rgba(16, 24, 40, 0.08);
-            background: var(--offline-bg);
-            color: var(--offline-text);
-        }
-
-        @media (prefers-color-scheme: dark) {
-            :root {
-                --offline-bg: #0b1220;
-                --offline-surface: #111827;
-                --offline-border: #334155;
-                --offline-text: #e5edf6;
-                --offline-muted: #94a3b8;
-                --offline-primary: #60a5fa;
-                --offline-on-primary: #0b1220;
-                --offline-shadow: 0 18px 45px rgba(0, 0, 0, 0.34);
-            }
+            background: var(--md-bg);
+            color: var(--md-text);
         }
 
         body {
@@ -45,10 +46,10 @@
         main {
             width: min(440px, 100%);
             padding: 28px;
-            border: 1px solid var(--offline-border);
+            border: 1px solid var(--md-border);
             border-radius: 18px;
-            background: var(--offline-surface);
-            box-shadow: var(--offline-shadow);
+            background: var(--md-surface);
+            box-shadow: var(--md-shadow-md);
         }
 
         h1 {
@@ -59,7 +60,7 @@
 
         p {
             margin: 0;
-            color: var(--offline-muted);
+            color: var(--md-muted);
             line-height: 1.5;
         }
 
@@ -69,14 +70,14 @@
             gap: 8px;
             margin-bottom: 18px;
             font-weight: 800;
-            color: var(--offline-primary);
+            color: var(--md-primary);
         }
 
         .dot {
             width: 10px;
             height: 10px;
             border-radius: 999px;
-            background: var(--offline-primary);
+            background: var(--md-primary);
         }
 
         button {
@@ -85,15 +86,15 @@
             padding: 0 14px;
             border: 0;
             border-radius: 10px;
-            background: var(--offline-primary);
-            color: var(--offline-on-primary);
+            background: var(--md-primary);
+            color: var(--md-on-accent);
             font: inherit;
             font-weight: 700;
             cursor: pointer;
         }
     </style>
 </head>
-<body>
+<body class="offline-shell">
 <main>
     <div class="brand">
         <span class="dot"></span>

@@ -155,6 +155,27 @@ async function main() {
         await sliModal.locator(".app-modal-close").click();
     }
     try {
+        await page.goto("/groups");
+        await page.locator("#groups-table .app-action-menu-toggle").first().click();
+        await page.getByRole("menuitem", {name: "Edit", exact: true}).click();
+        const groupPicker = page.locator("#group-coordinator-ts-control");
+        const matches = page.locator("#group-coordinator-ts-dropdown [data-selectable]");
+        await groupPicker.fill("unlisted-team");
+        await page.locator("#group-coordinator-ts-dropdown .no-results").waitFor({state: "visible"});
+        assert.equal(await matches.count(), 0);
+        await groupPicker.fill("мки");
+        await matches.first().waitFor({state: "visible"});
+        const teamRoles = await matches.allTextContents();
+        assert.ok(teamRoles.length > 1 && teamRoles.every(label => label.includes("МКИ")));
+        await groupPicker.fill("мки commander");
+        await page.waitForFunction(() =>
+            document.querySelectorAll("#group-coordinator-ts-dropdown [data-selectable]").length === 1);
+        await groupPicker.press("Enter");
+        assert.equal(await page.locator("#group-coordinator").inputValue(), String(fixture.coordinatorRoleId));
+        const groupSaved = page.waitForResponse(r => r.request().method() === "PUT" &&
+            new URL(r.url()).pathname === "/api/groups/" + fixture.groupId);
+        await page.locator("#save-group").click();
+        assert.equal((await (await groupSaved).json()).coordinator_role_id, fixture.coordinatorRoleId);
         await page.goto("/services");
         // Shared helpers must retain their legacy behavior for other pages.
         assert.deepEqual(await page.evaluate(() => {
@@ -236,12 +257,16 @@ async function main() {
         const rules = [{source: "heartbeat"}, {labels: {kind: "synthetic"}}];
         await exclusions.fill(JSON.stringify(rules));
         await page.locator("#service-change-correlation-enabled").check();
+        await page.locator("#service-coordinator").selectOption(String(fixture.coordinatorRoleId));
         const policySaved = await save();
+        assert.equal(policySaved.coordinator_role_id, fixture.coordinatorRoleId);
         assert.equal(policySaved.change_correlation_enabled, true);
         assert.deepEqual(policySaved.change_correlation_exclusions, rules);
         await openEdit();
         assert.equal(await page.locator("#service-change-correlation-enabled").isChecked(), true);
         assert.deepEqual(JSON.parse(await exclusions.inputValue()), rules);
+        await page.waitForFunction(role => document.querySelector("#service-coordinator").value === String(role),
+            fixture.coordinatorRoleId);
         const writesBeforeInvalid = writes;
         for (const invalid of ["", "{", "[]", "null", "true", "42", '"owner"']) {
             await editor.fill(invalid);

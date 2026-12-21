@@ -74,6 +74,7 @@ nav:
           - OpenSearch Alerting: integrations/opensearch.md
           - Kibana Alerting: integrations/kibana.md
           - Google Cloud Monitoring: integrations/google-cloud-monitoring.md
+          - Yandex Monium (Cloud Functions): integrations/yandex-monium.md
           - Azure Monitor: integrations/azure-monitor.md
           - Cloud.ru: integrations/cloud-ru.md
           - Nagios: integrations/nagios.md
@@ -91,6 +92,7 @@ nav:
           - Mattermost: integrations/mattermost.md
           - Feishu / Lark: integrations/lark.md
           - Telegram: integrations/telegram.md
+          - MAX ChatOps: integrations/max.md
           - Email: integrations/email.md
           - Email Templates: integrations/email-channel-templates.md
           - Webhook-based Channels: integrations/webhook-channels.md

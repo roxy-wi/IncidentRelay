@@ -46,11 +46,16 @@ def copy_table(source, cursor, table, target_columns):
         data.seek(0)
         cursor.copy_expert(command, data)
 
-    if "id" in columns:
+    if "id" not in columns:
+        return
+
+    # PostgreSQL must not even plan MAX(id) for UUID keys such as incident_draft.id.
+    cursor.execute("SELECT pg_get_serial_sequence(%s, 'id')", (name,))
+    sequence = cursor.fetchone()[0]
+    if sequence is not None:
         cursor.execute(
-            "SELECT setval(pg_get_serial_sequence(%s, 'id'), "
-            f"GREATEST(MAX(id), 1), COALESCE(MAX(id) >= 1, false)) FROM {name}",
-            (name,),
+            f"SELECT setval(%s, GREATEST(MAX(id), 1), COALESCE(MAX(id) >= 1, false)) FROM {name}",
+            (sequence,),
         )
 
 
@@ -73,8 +78,17 @@ def transfer(source, db):
         cursor.execute("SELECT set_config('search_path', quote_ident(current_schema()), true)")
         cursor.execute("SELECT pg_advisory_xact_lock(hashtext('incidentrelay.sqlite_import'))")
         cursor.execute("""
-            SELECT 1 FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
-            WHERE nspname <> 'information_schema' AND nspname !~ '^pg_' LIMIT 1
+            SELECT 1
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
+              AND NOT (c.relkind = 'v' AND c.oid IN (
+                  SELECT d.objid
+                  FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
+                  WHERE e.extname = 'pg_stat_statements' AND d.deptype = 'e'
+                    AND d.classid = 'pg_catalog.pg_class'::regclass
+                    AND d.refclassid = 'pg_catalog.pg_extension'::regclass
+              ))
+            LIMIT 1
         """)
         if cursor.fetchone():
             raise ValueError("The PostgreSQL database is not empty. Select a new, empty database.")
@@ -85,8 +99,11 @@ def transfer(source, db):
             except MigrationError as exc:
                 raise ValueError(f"Could not create the PostgreSQL schema: {exc}") from exc
         cursor.execute("""
-            SELECT table_name, column_name FROM information_schema.columns
-            WHERE table_schema = current_schema() ORDER BY table_name, ordinal_position
+            SELECT table_name, column_name
+            FROM information_schema.columns
+            JOIN information_schema.tables USING (table_catalog, table_schema, table_name)
+            WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+            ORDER BY table_name, ordinal_position
         """)
         target = {}
         for table, column in cursor:

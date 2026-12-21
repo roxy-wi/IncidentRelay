@@ -50,6 +50,10 @@ const fixture = JSON.parse(process.env.SEARCHABLE_SELECTS_FIXTURE);
         assert.equal(catalogResponse.status(), 200, "orchestration catalog must load after the large team selector");
         await page.waitForFunction(() => orchestrationCatalogCache !== null);
         await page.locator("#create-orchestration").click();
+        const compatibility = page.locator("#orchestration-create-compatibility");
+        assert.deepEqual(await compatibility.locator("option").evaluateAll(options => options.map(o => o.value)),
+            ["hybrid", "orchestration"]);
+        assert.equal(await compatibility.inputValue(), "hybrid");
         await page.locator("#orchestration-create-scope").selectOption("service");
         await searchSelect("#orchestration-create-service", "Search target", fixture.serviceId);
         await page.locator('#orchestration-create-modal [data-close-modal]').first().click();
@@ -65,6 +69,13 @@ const fixture = JSON.parse(process.env.SEARCHABLE_SELECTS_FIXTURE);
         await page.locator('#orchestration-create-modal [data-close-modal]').first().click();
 
         await page.evaluate(id => openOrchestration(id), fixture.orchestrationId);
+        await page.locator("#orchestration-workspace").waitFor();
+        assert.doesNotMatch(await page.locator("#orchestration-workspace-subtitle").innerText(), /legacy/i);
+        const settings = page.locator("#orchestration-runtime-compatibility");
+        assert.deepEqual(await settings.locator("option").evaluateAll(options => options.map(o => o.value)),
+            ["hybrid", "orchestration"]);
+        assert.equal(await settings.inputValue(), "hybrid");
+        assert.equal(await page.locator("#orchestration-runtime-mode").inputValue(), "disabled");
         await page.locator("#orchestration-add-rule").click();
         await page.locator("#orchestration-rule-name").fill("Searchable destinations");
         await page.locator("#orchestration-action-add").click();

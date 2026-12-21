@@ -10,9 +10,10 @@ from app.modules.common import utc_now
 from app.modules.crypto import decrypt_json, encrypt_json
 from app.modules.db.models import (
     AppLock, DirectorySyncBinding as Binding, DirectorySyncCurrent as Current,
-    DirectorySyncSource as Source, Group, User, UserGroup,
+    DirectorySyncSource as Source, Group, OnCallRole, User, UserGroup,
 )
 from app.modules.db.transactions import lock_row, write_transaction
+from app.services.sync.audit import audit_applied_changes
 from app.services.sync.directory.client import ApiClient
 from app.services.sync.directory.config import SyncBusy, SyncConfig, SyncError, current_api_enabled
 from app.services.sync.directory.diagnostics import error_message, log_failure, logged_operation
@@ -103,6 +104,29 @@ def digest(value):
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()
 
 
+def preview_teams(source, snapshot):
+    """List the role choices available inside the preview transaction."""
+    catalog = {}
+    for team in snapshot["teams"]:
+        entry = {"id": team["id"], "name": team["name"]}
+        if team.get("roster_fallback"):
+            entry["roster_fallback"] = True
+        rotations = {item["rotation_id"]: item["rotation_name"]
+                     for item in team["schedules"] if item.get("rotation_id")}
+        if rotations:
+            entry["rotations"] = [{"id": key, "name": name} for key, name in rotations.items()]
+        catalog[team["id"]] = entry
+    if any("rotations" in entry for entry in catalog.values()):
+        roles = (Binding.select(Binding.external_id, OnCallRole.slug, OnCallRole.name)
+                 .join(OnCallRole, on=(Binding.local_id == OnCallRole.team))
+                 .where(Binding.source == source.id, Binding.kind == "team",
+                        Binding.owned == True, Binding.present == True).order_by(OnCallRole.id))
+        for key, slug, name in roles.tuples():
+            if "rotations" in catalog.get(key, {}):
+                catalog[key].setdefault("roles", []).append({"slug": slug, "name": name})
+    return list(catalog.values())
+
+
 @logged_operation("sync")
 def run(source_id, *, mode="run", preview_token=None, scheduled=False):
     """Fetch outside transactions, then preview/apply one complete snapshot atomically."""
@@ -140,10 +164,11 @@ def run(source_id, *, mode="run", preview_token=None, scheduled=False):
             if mode == "preview":
                 with db.atomic() as preview:
                     changes = reconcile(source, snapshot)
+                    catalog = preview_teams(source, snapshot)
                     preview.rollback()
                 result = {"changes": changes, "from": snapshot["from"], "to": snapshot["to"],
                           "teams": len(snapshot["teams"]), "users": len(snapshot["users"]),
-                          "team_catalog": [{"id": team["id"], "name": team["name"]} for team in snapshot["teams"]],
+                          "team_catalog": catalog,
                           "samples": client.samples}
                 source.preview_token = str(uuid.uuid4())
                 source.preview_until = utc_now() + timedelta(minutes=15)
@@ -164,6 +189,9 @@ def run(source_id, *, mode="run", preview_token=None, scheduled=False):
             source.last_result = {"teams": len(snapshot["teams"]), "users": len(snapshot["users"]),
                                   "changes": len(changes), "from": snapshot["from"], "to": snapshot["to"],
                                   "schedule_ids": [s["id"] for team in snapshot["teams"] for s in team["schedules"]]}
+            cmdb_ids = {team["id"]: team["cmdb_id"] for team in snapshot["teams"] if team.get("cmdb_id")}
+            if cmdb_ids:
+                source.last_result["cmdb_team_ids"] = cmdb_ids
             source.next_run_at = now + timedelta(seconds=config.interval_seconds)
             # Periodic imports must not shorten the independent duty interval.
             # Explicit imports still request an immediate check of the new data.
@@ -175,10 +203,7 @@ def run(source_id, *, mode="run", preview_token=None, scheduled=False):
             source.save(only=[Source.last_success_at, Source.approved_revision, Source.last_error, Source.last_result,
                               Source.next_run_at, Source.next_current_at, Source.preview_encrypted,
                               Source.preview_token, Source.preview_until])
-            from app.services.audit import record_audit
-            record_audit("directory_sync.apply", object_type="directory_sync", object_id=source.id,
-                         group_id=source.group_id, user_id=source.created_by_id,
-                         data=source.last_result, transport="system")
+            audit_applied_changes(source, changes, scheduled=scheduled)
             return {**source.last_result, "changes": changes}
     except Exception as error:
         # Exceptions may embed credentials/URLs/response bodies; store only our

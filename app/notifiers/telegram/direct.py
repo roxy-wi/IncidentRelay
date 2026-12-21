@@ -118,7 +118,7 @@ def _message_for_recipient(alert, chat_id, event_type, post_url, actions):
         "reply_markup": direct_keyboard(alert, post_url, actions),
         "disable_web_page_preview": True,
     }
-    current = get_alert_for_assignee_notification(alert.id, alert.team_id)
+    current = get_alert_for_assignee_notification(alert.id, alert.team_id, alert.assignee_id)
     if current is None or current.assignee_id != alert.assignee_id:
         return None
     if current.status != alert.status:

@@ -3,6 +3,7 @@ from typing import Annotated, Any, Dict, List, Literal
 from pydantic import BeforeValidator, ConfigDict, Field, model_validator
 
 from app.api.schemas.base import ApiModel
+from app.services.integrations.normalizers.slack import slack_webhook_fields
 
 
 def _empty_dict_if_none(value):
@@ -516,6 +517,19 @@ class UptimeKumaWebhookSchema(ApiModel):
         return self
 
 
+class YandexMoniumWebhookSchema(ApiModel):
+    """Accept the normalized event produced by the Monium Cloud Function."""
+
+    title: str = Field(min_length=1, max_length=255)
+    external_id: str = Field(min_length=1)
+    fingerprint: str = Field(pattern=r"^monium:[0-9a-f]{64}$")
+    status: Literal["firing", "resolved"]
+    severity: Literal["critical", "warning", "info"]
+    message: str = ""
+    labels: StringPayloadMap = Field(default_factory=dict)
+    details: PayloadMap = Field(default_factory=dict)
+
+
 class GenericWebhookSchema(ApiModel):
     """Validate generic or PagerDuty Events API v2-compatible payloads."""
 
@@ -551,6 +565,10 @@ class GenericWebhookSchema(ApiModel):
     images: List[Dict[str, Any]] = Field(default_factory=list)
     client: str | None = None
     client_url: str | None = None
+
+    def normalization_payload(self):
+        # A validated message without a title or action gets its defaults from Slack.
+        return self.model_dump(exclude_unset=self.title is None and not self.event_action)
 
     @model_validator(mode="after")
     def validate_supported_format(self):
@@ -595,10 +613,13 @@ class GenericWebhookSchema(ApiModel):
 
             return self
 
+        if self.title is None and slack_webhook_fields(self.model_extra or {}).get("title"):
+            return self
+
         if not str(self.title or "").strip():
             raise ValueError(
-                "Generic webhook payload must contain title, or use "
-                "PagerDuty Events API v2 event_action"
+                "Webhook payload must contain a title, a Slack message with text, "
+                "or a PagerDuty Events API v2 event_action"
             )
 
         return self

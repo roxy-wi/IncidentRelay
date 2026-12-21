@@ -51,7 +51,7 @@ It is designed for SRE, DevOps, platform, infrastructure and operations teams th
 - rotations, rotation layers, restrictions and temporary overrides;
 - on-call calendar, ICS feeds and CalDAV access;
 - route channels and service Notification Policies;
-- Mattermost, Slack, Feishu/Lark, Telegram, Discord, Microsoft Teams, email and generic webhook delivery;
+- Mattermost, Slack, Feishu/Lark, Telegram, MAX, Discord, Microsoft Teams, email and generic webhook delivery;
 - interactive ACK / Resolve / Shelve actions for supported chat providers;
 - temporary per-AlertGroup shelving with automatic expiry, notification/escalation pause and responder-audited Unshelve;
 - profile-level browser/PWA push notifications;
@@ -138,6 +138,7 @@ Read more: [Event Orchestration](docs/usage/event-orchestration.md) and [Explain
 | Alertmanager | `POST /api/integrations/alertmanager` | [Alertmanager](docs/integrations/alertmanager.md) |
 | AWS SNS / CloudWatch | `POST /api/integrations/aws-sns/<route_id>` | [AWS SNS / CloudWatch](docs/integrations/aws-sns-cloudwatch.md) |
 | Google Cloud Monitoring | `POST /api/integrations/google-cloud-monitoring` | [Google Cloud Monitoring](docs/integrations/google-cloud-monitoring.md) |
+| Yandex Monium (Cloud Functions) | `POST /api/integrations/yandex-monium` | [Yandex Monium](docs/integrations/yandex-monium.md) |
 | Azure Monitor | `POST /api/integrations/azure-monitor` | [Azure Monitor](docs/integrations/azure-monitor.md) |
 | Cloud.ru Cloud Eye / SMN | `POST /api/integrations/cloud-ru/<route_id>` | [Cloud.ru](docs/integrations/cloud-ru.md) |
 | Datadog | `POST /api/integrations/datadog` | [Datadog](docs/integrations/datadog.md) |
@@ -161,6 +162,7 @@ Most incoming integrations use route intake credentials. Signed provider transpo
 | Slack | Incoming webhook or Bot API; interactive ACK / Resolve / Shelve actions can use HTTP callbacks or Socket Mode worker |
 | Feishu / Lark | Custom bot webhook delivery with optional signature verification |
 | Telegram | Bot notifications with optional ACK / Resolve / Shelve action buttons |
+| MAX | Bot notifications, message updates, ACK / Resolve / Shelve / Unshelve, verified profile linking; [setup](docs/integrations/max.md) |
 | Discord | Webhook delivery |
 | Microsoft Teams | Webhook delivery |
 | Email | Delivered through global SMTP configuration |
@@ -176,7 +178,15 @@ Read more: [Notification channels](docs/integrations/channels.md) and [Notificat
 
 ### Docker Compose
 
-Docker Compose is the fastest way to run a small self-hosted installation. The repository Compose file uses the published IncidentRelay image and starts the web service, scheduler, Telegram worker and Slack Socket Mode worker.
+Docker Compose starts the web service, scheduler, Telegram and Slack Socket Mode workers. To enable MAX ChatOps, use the `max` profile and an image containing the MAX worker for all services. For example, from the repository root:
+
+```bash
+docker build -t incidentrelay:max-chatops -f docker/Dockerfile .
+cd docker
+INCIDENTRELAY_IMAGE=incidentrelay:max-chatops docker compose --profile max up -d
+```
+
+For the default installation:
 
 ```bash
 cd docker
@@ -189,7 +199,7 @@ Open:
 http://SERVER_IP:8080/login
 ```
 
-Use PostgreSQL with the supplied override:
+To use PostgreSQL instead, run this from `docker/`:
 
 ```bash
 docker compose \
@@ -207,11 +217,11 @@ The Helm chart is published as an OCI artifact in GHCR:
 ```bash
 helm install incidentrelay \
   oci://ghcr.io/roxy-wi/incidentrelay-charts/incidentrelay \
-  --version 2.6.0 \
+  --version 2.7.0 \
   --set-string config.main.secret_key="$(openssl rand -hex 32)"
 ```
 
-The chart defaults to the `ghcr.io/roxy-wi/incidentrelay:2.6.0` application image. Configuration can be rendered from `config.*` values or supplied through `existingConfigSecret`.
+The chart defaults to the `ghcr.io/roxy-wi/incidentrelay:2.7.0` application image. Configuration can be rendered from `config.*` values or supplied through `existingConfigSecret`.
 
 Read more: [Kubernetes installation](docs/getting-started/kubernetes.md).
 

@@ -105,6 +105,10 @@ def build_openapi_spec():
         "components": {
             "schemas": schemas,
             "securitySchemes": {
+                "maxWebhookSecret": {
+                    "type": "apiKey", "in": "header", "name": "X-Max-Bot-Api-Secret",
+                    "description": "MAX webhook subscription secret configured on the channel.",
+                },
                 "gitlabChangeToken": {
                     "type": "apiKey",
                     "in": "header",

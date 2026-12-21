@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -88,6 +88,27 @@ class IncidentMergeConfirmSchema(IncidentMergePreviewSchema):
     keep_target_primary: bool = False
 
 
+class IncidentSplitPreviewSchema(ApiModel):
+    """Move only explicitly selected links into a new incident."""
+
+    title: str = Field(min_length=1, max_length=255)
+    alert_group_ids: list[Annotated[int, Field(strict=True, ge=1)]] = Field(default_factory=list)
+    service_ids: list[Annotated[int, Field(strict=True, ge=1)]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_selection(self):
+        if not self.alert_group_ids and not self.service_ids:
+            raise ValueError("Select at least one alert group or affected service")
+        for ids in (self.alert_group_ids, self.service_ids):
+            if len(ids) != len(set(ids)):
+                raise ValueError("Select each link only once")
+        return self
+
+
+class IncidentSplitConfirmSchema(IncidentSplitPreviewSchema):
+    preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class IncidentLinkSchema(ApiModel):
     alert_group_id: int = Field(ge=1)
     relation_type: IncidentRelationType = "related"
@@ -112,6 +133,19 @@ class IncidentLinkUpdateSchema(ApiModel):
 class IncidentParticipantCreateSchema(ApiModel):
     user_id: int = Field(ge=1)
     role: Literal["commander", "responder", "communications"]
+
+
+class IncidentParticipantsBatchSchema(ApiModel):
+    """Assign a group of responders or communications contacts atomically."""
+
+    user_ids: list[Annotated[int, Field(ge=1)]] = Field(min_length=1, max_length=100)
+    role: Literal["responder", "communications"]
+
+    @model_validator(mode="after")
+    def unique_users(self):
+        if len(set(self.user_ids)) != len(self.user_ids):
+            raise ValueError("Select each participant once")
+        return self
 
 
 class IncidentStakeholderCreateSchema(ApiModel):

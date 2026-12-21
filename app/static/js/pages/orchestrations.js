@@ -1,14 +1,23 @@
 let orchestrationItems = [];
 let orchestrationCurrent = null;
+let orchestrationOpenRequest = 0;
+let orchestrationExecutionRequest = 0;
+const orchestrationExecutionPagination = createServerTablePagination({
+    id: "orchestration-execution-pagination",
+    tableSelector: "#orchestration-execution-table",
+    onChange: fetchOrchestrationExecutionPage,
+});
+let orchestrationExplicitGroupId = null;
 let orchestrationCatalogCache = null;
 let orchestrationDefinition = {schema_version: 1, rules: []};
 let orchestrationRuleBuffer = null;
 let orchestrationRuleIndex = null;
 let orchestrationVersions = [];
-let orchestrationExecutions = [];
 let orchestrationRulesView = "builder";
 let orchestrationEditorId = null;
 let orchestrationEditorItem = null;
+let orchestrationCreateGroupRequest = 0;
+let orchestrationCreateGroupChanged = false;
 
 const ORCHESTRATION_CONDITION_OPERATORS = [
     "equals", "not_equals", "contains", "not_contains", "starts_with",
@@ -24,21 +33,26 @@ const ORCHESTRATION_ACTION_TYPES = [
     "set_priority", "set_dedup_key", "set_group_key", "set_event_action",
     "set_trace_level", "set_alert_event_history",
     "set_label", "remove_label", "set_custom_field", "remove_custom_field",
-    "set_team", "set_route", "set_service", "set_escalation_policy",
+    "set_team", "set_route", "set_service", "set_coordinator", "set_escalation_policy",
     "set_notification_policy", "set_priority_policy", "set_grouping",
+    "declare_incident", "create_incident_draft", "attach_to_open_incident", "assign_incident_participant",
+    "set_alert_group_classification",
     "add_note", "suppress", "pause", "drop", "enqueue_webhook"
 ];
 
 function orchestrationGroupId() {
-    const active = Number($("#active-group-select").val() || 0);
-    if (active) {
-        return active;
-    }
-    if (currentUser && currentUser.active_group_id) {
-        return Number(currentUser.active_group_id);
-    }
     const groups = asArray(currentUser && currentUser.groups);
-    return groups.length ? Number(groups[0].group_id) : null;
+    const isAvailable = id => Number.isSafeInteger(id) && id > 0 &&
+        groups.some(group => Number(group.group_id) === id);
+    if (isAvailable(orchestrationExplicitGroupId)) {
+        return orchestrationExplicitGroupId;
+    }
+    orchestrationExplicitGroupId = null;
+    const candidates = [
+        currentUser && currentUser.active_group_id,
+        groups.length === 1 && groups[0].group_id
+    ];
+    return candidates.map(Number).find(isAvailable) || null;
 }
 
 function orchestrationClone(value) {
@@ -108,6 +122,13 @@ function orchestrationPermissions() {
 
 function orchestrationCan(permission) {
     return !!orchestrationPermissions()[permission];
+}
+
+function orchestrationForDisplay(item) {
+    if (item.compatibility_mode !== "legacy") { return item; }
+    // Active legacy rules never ran. Switching them to Hybrid must require explicit activation.
+    const mode = item.mode === "shadow" ? "shadow" : "disabled";
+    return {...item, mode, enabled: mode === "shadow", compatibility_mode: "hybrid"};
 }
 
 function orchestrationStatusBadge(mode) {
@@ -189,13 +210,18 @@ function renderOrchestrationActions(item) {
     });
 }
 
+function orchestrationGroupLabel(groupId) {
+    const group = asArray(currentUser && currentUser.groups).find(group => Number(group.group_id) === Number(groupId));
+    return group && group.group_name || String(groupId);
+}
+
 function renderOrchestrationTable() {
     const tbody = $("#orchestration-table").empty();
     const items = orchestrationFilteredItems();
     $("#orchestration-filtered-count").text(items.length);
     $("#orchestration-total-count").text(orchestrationItems.length);
     if (!items.length) {
-        tbody.append($("<tr>").append($("<td>").attr("colspan", 7).addClass("empty-cell").text(i18n.t("orchestrations.empty.none"))));
+        tbody.append($("<tr>").append($("<td>").attr("colspan", 8).addClass("empty-cell").text(i18n.t("orchestrations.empty.none"))));
         return;
     }
     items.forEach(function (item) {
@@ -213,27 +239,29 @@ function renderOrchestrationTable() {
         );
         const row = $("<tr>").append(
             $("<td>").append(name),
+            $("<td>").text(orchestrationGroupLabel(item.group_id)),
             $("<td>").text(orchestrationScopeLabel(item)),
             $("<td>").append(orchestrationStatusBadge(item.mode)),
             $("<td>").text(item.compatibility_mode),
             $("<td>").text(item.active_version ? "v" + item.active_version.version_number : "—"),
             $("<td>").text(item.updated_at ? formatDateTimeMinutes(item.updated_at) : "—"),
-            $("<td>").addClass("actions-td").append(renderOrchestrationActions(item))
+            $("<td>").addClass("actions-cell").append(renderOrchestrationActions(item))
         );
         tbody.append(row);
     });
 }
 
-function loadOrchestrationCatalog(callback, requestedGroupId) {
-    const groupId = Number(requestedGroupId || orchestrationGroupId() || 0);
+function loadOrchestrationCatalog(callback, requestedGroupId, isCurrent) {
+    const groupId = Number(requestedGroupId || (orchestrationCurrent && orchestrationCurrent.group_id) || orchestrationGroupId() || 0);
     if (!groupId) {
         orchestrationCatalogCache = null;
         if (callback) { callback(); }
         return;
     }
     apiGet("/api/event-orchestrations/catalog?group_id=" + groupId, function (catalog) {
+        if (isCurrent && !isCurrent()) { return; }
         orchestrationCatalogCache = catalog;
-        populateOrchestrationCreateServices();
+        populateOrchestrationServiceSelect("#orchestration-settings-service", orchestrationCurrent && orchestrationCurrent.service_id);
         populateOrchestrationSimulationSources();
         if (callback) { callback(catalog); }
     });
@@ -241,31 +269,45 @@ function loadOrchestrationCatalog(callback, requestedGroupId) {
 
 function loadOrchestrations() {
     const groupId = orchestrationGroupId();
+    const groups = asArray(currentUser && currentUser.groups);
+    const picker = $("#orchestration-group").empty();
+    picker.append($("<option>").val("").prop("disabled", true).text(i18n.t(
+        groups.length ? "teams.validation.select_group" : "teams.empty.no_groups"
+    )));
+    groups.forEach(group => picker.append($("<option>").val(group.group_id).text(group.group_name)));
+    picker.val(groupId ? String(groupId) : "").prop("disabled", groups.length < 2);
+    $("#create-orchestration").prop("disabled", !orchestrationCreationGroups().length);
+    orchestrationItems = [];
+    renderOrchestrationSummary();
+    renderOrchestrationTable();
     if (!groupId) {
-        orchestrationItems = [];
-        renderOrchestrationSummary();
-        renderOrchestrationTable();
+        const linkedId = orchestrationIdFromLocation();
+        if (linkedId && (!orchestrationCurrent || Number(orchestrationCurrent.id) !== linkedId)) {
+            openOrchestration(linkedId, {updateUrl: false});
+        }
         return;
     }
+    const openRequest = orchestrationOpenRequest;
+    const isCurrent = () => groupId === orchestrationGroupId() && openRequest === orchestrationOpenRequest;
     loadOrchestrationCatalog(function () {
         apiGet("/api/event-orchestrations?group_id=" + groupId, function (response) {
-            orchestrationItems = asArray(response && response.items);
+            if (!isCurrent()) { return; }
+            orchestrationItems = asArray(response && response.items).map(orchestrationForDisplay);
             renderOrchestrationSummary();
             renderOrchestrationTable();
-            $("#create-orchestration").prop("disabled", !orchestrationCan("create"));
 
             const linkedId = orchestrationIdFromLocation();
             if (linkedId && (!orchestrationCurrent || Number(orchestrationCurrent.id) !== linkedId)) {
                 openOrchestration(linkedId, {updateUrl: false});
             }
         });
-    });
+    }, groupId, isCurrent);
 }
 
-function populateOrchestrationServiceSelect(selector, selectedId) {
+function populateOrchestrationServiceSelect(selector, selectedId, catalog = orchestrationCatalogCache) {
     destroyTomSelectIfExists(getSelectElement(selector));
     const select = $(selector).empty();
-    asArray(orchestrationCatalogCache && orchestrationCatalogCache.services).forEach(function (item) {
+    asArray(catalog && catalog.services).forEach(function (item) {
         select.append($("<option>").val(item.id).text(item.name));
     });
     if (selectedId) {
@@ -274,12 +316,27 @@ function populateOrchestrationServiceSelect(selector, selectedId) {
     initSearchableSelect(select);
 }
 
-function populateOrchestrationCreateServices() {
-    populateOrchestrationServiceSelect("#orchestration-create-service");
-    populateOrchestrationServiceSelect(
-        "#orchestration-settings-service",
-        orchestrationCurrent && orchestrationCurrent.service_id
+function orchestrationCreationGroups() {
+    return asArray(currentUser && currentUser.groups).filter(group =>
+        group.active !== false && (currentUser.is_admin || group.role === "editor")
     );
+}
+
+function loadOrchestrationCreateGroup() {
+    const request = ++orchestrationCreateGroupRequest;
+    const groupId = Number($("#orchestration-create-group").val());
+    const submit = $("#orchestration-create-submit").prop("disabled", true);
+    const applyCatalog = catalog => {
+        if (orchestrationEditorId || request !== orchestrationCreateGroupRequest) { return; }
+        populateOrchestrationServiceSelect("#orchestration-create-service", null, catalog);
+        submit.prop("disabled", !catalog.permissions.create);
+    };
+    if (Number(orchestrationCatalogCache?.group?.id) === groupId) {
+        applyCatalog(orchestrationCatalogCache);
+    } else {
+        populateOrchestrationServiceSelect("#orchestration-create-service", null, null);
+        if (groupId) { apiGet("/api/event-orchestrations/catalog?group_id=" + groupId, applyCatalog); }
+    }
 }
 
 function setOrchestrationEditorScopeVisibility() {
@@ -323,13 +380,22 @@ function configureOrchestrationEditor(item) {
     $("#orchestration-create-name").val(item ? item.name : "");
     $("#orchestration-create-description").val(item ? (item.description || "") : "");
     $("#orchestration-create-scope").val(item ? item.scope : "global");
-    populateOrchestrationServiceSelect(
-        "#orchestration-create-service",
-        item && item.service_id
-    );
-    $("#orchestration-create-compatibility").val(
-        item ? item.compatibility_mode : "legacy"
-    );
+    const picker = $("#orchestration-create-group").empty().prop("disabled", editing);
+    if (editing) {
+        picker.append($("<option>").val(item.group_id).text(orchestrationGroupLabel(item.group_id)));
+        populateOrchestrationServiceSelect("#orchestration-create-service", item.service_id);
+        $("#orchestration-create-submit").prop("disabled", false);
+    } else {
+        orchestrationCreateGroupChanged = false;
+        const groups = orchestrationCreationGroups();
+        picker.append($("<option>").val("").prop("disabled", true).text(i18n.t("teams.validation.select_group")));
+        groups.forEach(group => picker.append($("<option>").val(group.group_id).text(group.group_name)));
+        const groupId = orchestrationGroupId();
+        const preferred = groups.find(group => Number(group.group_id) === groupId) || (groups.length === 1 && groups[0]);
+        picker.val(preferred ? preferred.group_id : "");
+        loadOrchestrationCreateGroup();
+    }
+    $("#orchestration-create-compatibility").val(item ? item.compatibility_mode : "hybrid");
     $("#orchestration-create-mode").val(item ? item.mode : "disabled");
     $("#orchestration-create-compatibility, #orchestration-create-mode")
         .prop("disabled", editing && !canPublish);
@@ -359,7 +425,7 @@ function finishOrchestrationEditor(item) {
 }
 
 function submitOrchestrationCreate() {
-    const groupId = orchestrationGroupId();
+    const groupId = Number($("#orchestration-create-group").val());
     const scope = $("#orchestration-create-scope").val();
     const metadata = {
         name: $("#orchestration-create-name").val(),
@@ -369,10 +435,16 @@ function submitOrchestrationCreate() {
     };
 
     if (!orchestrationEditorId) {
+        if (!groupId) {
+            showAppError(i18n.t("teams.validation.select_group"));
+            return;
+        }
+        const groupChanged = orchestrationCreateGroupChanged;
         apiPost("/api/event-orchestrations", $.extend({
             group_id: groupId,
             compatibility_mode: $("#orchestration-create-compatibility").val()
         }, metadata), function (item) {
+            if (groupChanged) { orchestrationExplicitGroupId = groupId; }
             finishOrchestrationEditor(item);
             openOrchestration(item.id);
         });
@@ -381,18 +453,21 @@ function submitOrchestrationCreate() {
 
     const editingId = orchestrationEditorId;
     const canPublish = orchestrationItemCan(orchestrationEditorItem, "publish");
+    const runtime = {
+        mode: $("#orchestration-create-mode").val(),
+        compatibility_mode: $("#orchestration-create-compatibility").val()
+    };
+    const runtimeChanged = runtime.mode !== orchestrationEditorItem.mode ||
+        runtime.compatibility_mode !== orchestrationEditorItem.compatibility_mode;
     apiRequest("PATCH", "/api/event-orchestrations/" + editingId, metadata, function (item) {
-        if (!canPublish) {
+        if (!canPublish || !runtimeChanged) {
             finishOrchestrationEditor(item);
             return;
         }
         apiRequest(
             "PATCH",
             "/api/event-orchestrations/" + editingId + "/runtime",
-            {
-                mode: $("#orchestration-create-mode").val(),
-                compatibility_mode: $("#orchestration-create-compatibility").val()
-            },
+            runtime,
             function (updated) { finishOrchestrationEditor(updated || item); }
         );
     });
@@ -416,9 +491,16 @@ function deleteOrchestrationItem(item) {
 
 function openOrchestration(id, options) {
     const settings = $.extend({updateUrl: true}, options || {});
+    const request = ++orchestrationOpenRequest;
+    const isCurrent = () => request === orchestrationOpenRequest;
 
-    apiGet("/api/event-orchestrations/" + id, function (item) {
+    apiGet("/api/event-orchestrations/" + id, function (response) {
+        if (!isCurrent()) { return; }
         const renderWorkspace = function () {
+            const item = orchestrationForDisplay(response);
+            orchestrationExecutionPagination.reset();
+            $("#orchestration-execution-table, #orchestration-shadow-metrics").empty();
+            $("#orchestration-execution-pagination").hide();
             orchestrationCurrent = item;
             orchestrationDefinition = orchestrationClone(
                 item.draft && item.draft.definition ? item.draft.definition :
@@ -458,8 +540,8 @@ function openOrchestration(id, options) {
                 : 0
         );
 
-        if (catalogGroupId !== Number(item.group_id)) {
-            loadOrchestrationCatalog(renderWorkspace, item.group_id);
+        if (catalogGroupId !== Number(response.group_id)) {
+            loadOrchestrationCatalog(renderWorkspace, response.group_id, isCurrent);
         } else {
             renderWorkspace();
         }
@@ -468,6 +550,7 @@ function openOrchestration(id, options) {
 
 function closeOrchestrationWorkspace(options) {
     const settings = $.extend({updateUrl: true}, options || {});
+    orchestrationOpenRequest++;
     orchestrationCurrent = null;
     setOrchestrationRulesView("builder");
     $("#orchestration-workspace").addClass("is-hidden");
@@ -788,7 +871,8 @@ function orchestrationActionOptions(select, selected) {
 
 function orchestrationCatalogOptions(type) {
     const map = {
-        set_team: "teams", set_route: "routes", set_service: "services",
+        assign_incident_participant: "coordinator_roles",
+        set_coordinator: "coordinator_roles", set_team: "teams", set_route: "routes", set_service: "services",
         set_escalation_policy: "escalation_policies",
         set_notification_policy: "notification_policies",
         set_priority_policy: "priority_policies", enqueue_webhook: "webhook_actions"
@@ -848,13 +932,36 @@ function orchestrationActionFailureEditor(action) {
         .val(action.on_failure || "continue");
 }
 
+const orchestrationGroupActions = new Set([
+    "declare_incident", "create_incident_draft", "attach_to_open_incident",
+    "assign_incident_participant", "set_alert_group_classification"
+]);
+
+function orchestrationTriggerEditor(trigger) {
+    const select = $("<select>").addClass("input orchestration-action-trigger")
+        .attr("aria-label", i18n.t("orchestrations.trigger.when"));
+    ["immediate", "duration", "escalation"].forEach(kind => {
+        select.append($("<option>").val(kind).text(i18n.t("orchestrations.trigger." + kind)));
+    });
+    const input = $("<input>").addClass("input orchestration-trigger-value")
+        .attr({type: "number", min: 1, step: 1, max: 2147483647});
+    select.val(trigger?.type || "immediate").on("change", function () {
+        const active = this.value !== "immediate";
+        const label = i18n.t("orchestrations.trigger." + this.value);
+        input.val("").prop("required", active).prop("disabled", !active)
+            .toggleClass("is-hidden", !active).attr({"aria-label": label, placeholder: label});
+    }).triggerHandler("change");
+    input.val(trigger?.seconds ?? trigger?.level ?? "");
+    return $("<div>").addClass("orchestration-trigger-editor").append(select, input);
+}
+
 function orchestrationActionParamEditor(action, index) {
     const type = action.type || "set_title";
     const container = $("<div>")
         .addClass("orchestration-action-params")
         .attr("aria-label", i18n.t("orchestrations.rule_editor.parameters"));
     const textActions = ["set_title", "set_message", "set_description", "set_severity", "set_priority", "set_dedup_key", "set_group_key", "add_note"];
-    const referenceActions = ["set_team", "set_route", "set_service", "set_escalation_policy", "set_notification_policy", "set_priority_policy", "enqueue_webhook"];
+    const referenceActions = ["set_team", "set_route", "set_service", "set_coordinator", "set_escalation_policy", "set_notification_policy", "set_priority_policy", "enqueue_webhook"];
     if (type === "extract_regex") {
         container.append(
             $("<input>").addClass("input orchestration-action-source")
@@ -927,6 +1034,34 @@ function orchestrationActionParamEditor(action, index) {
         container.append($("<input>").addClass("input orchestration-action-value").attr("placeholder", "value or {{ template }}").val(action.template !== undefined ? action.template : (action.value !== undefined ? action.value : "")));
     } else if (type === "set_event_action") {
         container.append($("<select>").addClass("input orchestration-action-value").append($("<option>").val("trigger").text("trigger"), $("<option>").val("resolve").text("resolve")).val(action.value || "trigger"));
+    } else if (type === "assign_incident_participant") {
+        const role = $("<select>").addClass("input orchestration-participant-role")
+            .attr("aria-label", i18n.t("incidents.workspace.role_label")).prop("required", true)
+            .append($("<option>").val("").text(i18n.t("orchestrations.participant.choose")));
+        ["commander", "responder", "communications"].forEach(function (value) {
+            role.append($("<option>").val(value).text(i18n.t("incidents.workspace.role." + value)));
+        });
+        const duty = $("<select>").addClass("input orchestration-action-reference")
+            .attr("aria-label", i18n.t("incidents.assignment.duty"))
+            .append($("<option>").val("default").text(i18n.t("orchestrations.participant.default_duty")));
+        const duties = orchestrationCatalogOptions(type);
+        duties.forEach(function (item) {
+            duty.append($("<option>").val(item.id).text(item.name));
+        });
+        if (action.on_call_role_id && !duties.some(item => item.id === action.on_call_role_id)) {
+            duty.append($("<option>").val(action.on_call_role_id).text("#" + action.on_call_role_id));
+        }
+        container.append(role.val(action.role || ""), duty.val(action.on_call_role_id || "default"),
+            $("<span>").addClass("row-subtitle").text(i18n.t("orchestrations.participant.help")));
+    } else if (type === "set_alert_group_classification") {
+        const select = $("<select>").addClass("input orchestration-action-classification")
+            .attr("aria-label", i18n.t("alert_details.review.title")).prop("required", true)
+            .append($("<option>").val("").text(i18n.t("orchestrations.classification.choose")));
+        $(".orchestration-page").data("classifications").forEach(function (value) {
+            select.append($("<option>").val(value).text(i18n.t("alert_details.review." + value)));
+        });
+        container.append(select.val(action.classification || ""),
+            $("<span>").addClass("row-subtitle").text(i18n.t("orchestrations.classification.help")));
     } else if (type === "set_trace_level") {
         container.append(
             $("<select>")
@@ -974,7 +1109,7 @@ function orchestrationActionParamEditor(action, index) {
         }
         const select = $("<select>").addClass("input orchestration-action-reference").attr("aria-label", type);
         orchestrationCatalogOptions(type).forEach(function (item) { select.append($("<option>").val(item.id).text(item.name)); });
-        const value = action.action_id || action.team_id || action.route_id || action.service_id || action.escalation_policy_id || action.notification_policy_id || action.priority_policy_id || action.value;
+        const value = action.coordinator_role_id || action.params?.coordinator_role_id || action.action_id || action.team_id || action.route_id || action.service_id || action.escalation_policy_id || action.notification_policy_id || action.priority_policy_id || action.value;
         select.val(value || "");
         container.append(select);
     } else if (type === "set_grouping") {
@@ -989,6 +1124,8 @@ function orchestrationActionParamEditor(action, index) {
                 .attr("title", i18n.t("orchestrations.rule_editor.reopen_window_help"))
                 .val(action.reopen_window_seconds === undefined ? "" : action.reopen_window_seconds)
         );
+    } else if (["declare_incident", "create_incident_draft", "attach_to_open_incident"].includes(type)) {
+        container.append($("<span>").addClass("row-subtitle").text(i18n.t("orchestrations.incident." + type)));
     } else if (["suppress", "drop"].includes(type)) {
         container.append($("<input>").addClass("input orchestration-action-reason").attr("placeholder", "reason").val(action.reason || ""));
     } else if (type === "pause") {
@@ -997,6 +1134,9 @@ function orchestrationActionParamEditor(action, index) {
             $("<select>").addClass("input orchestration-action-retrigger").append($("<option>").val("preserve").text("preserve"), $("<option>").val("reset").text("reset")).val(action.retrigger || "preserve"),
             $("<input>").addClass("input orchestration-action-reason").attr("placeholder", "reason").val(action.reason || "")
         );
+    }
+    if (orchestrationGroupActions.has(type)) {
+        container.append(orchestrationTriggerEditor(action.trigger));
     }
     return container;
 }
@@ -1047,6 +1187,11 @@ function syncOrchestrationActionEditor() {
         const row = $(this);
         const type = row.find(".orchestration-action-type").val();
         const action = {type: type};
+        const trigger = row.find(".orchestration-action-trigger").val();
+        if (orchestrationGroupActions.has(type) && ["duration", "escalation"].includes(trigger)) {
+            const value = row.find(".orchestration-trigger-value").val();
+            action.trigger = {type: trigger, [trigger === "duration" ? "seconds" : "level"]: value ? Number(value) : null};
+        }
         const value = row.find(".orchestration-action-value").val();
         if (value !== undefined) {
             if (["set_variable", "static"].includes(type)) {
@@ -1090,7 +1235,12 @@ function syncOrchestrationActionEditor() {
             }
         }
         const ref = Number(row.find(".orchestration-action-reference").val() || 0);
-        const refKeys = {set_team: "team_id", set_route: "route_id", set_service: "service_id", set_escalation_policy: "escalation_policy_id", set_notification_policy: "notification_policy_id", set_priority_policy: "priority_policy_id", enqueue_webhook: "action_id"};
+        const refKeys = {
+            assign_incident_participant: "on_call_role_id", set_coordinator: "coordinator_role_id",
+            set_team: "team_id", set_route: "route_id", set_service: "service_id",
+            set_escalation_policy: "escalation_policy_id", set_notification_policy: "notification_policy_id",
+            set_priority_policy: "priority_policy_id", enqueue_webhook: "action_id"
+        };
         if ((type === "set_team" || type === "set_service") && row.find(".orchestration-reference-mode").val() === "label") {
             action.label_key = row.find(".orchestration-label-key").val() || "";
         } else if (refKeys[type] && ref) {
@@ -1105,6 +1255,12 @@ function syncOrchestrationActionEditor() {
             if (dedupKey) { action.dedup_key = dedupKey; }
             if (windowValue !== "") { action.window_seconds = Number(windowValue); }
             if (reopenValue !== "") { action.reopen_window_seconds = Number(reopenValue); }
+        }
+        if (type === "assign_incident_participant") {
+            action.role = row.find(".orchestration-participant-role").val();
+        }
+        if (type === "set_alert_group_classification") {
+            action.classification = row.find(".orchestration-action-classification").val();
         }
         const traceLevel = row.find(".orchestration-action-trace-level").val();
         if (type === "set_trace_level" && traceLevel) { action.level = traceLevel; }
@@ -1124,6 +1280,8 @@ function syncOrchestrationActionEditor() {
 }
 
 function saveOrchestrationRule() {
+    const missing = document.querySelector("#orchestration-action-editor [required]:invalid");
+    if (missing) { missing.reportValidity(); return; }
     syncOrchestrationConditionEditor();
     syncOrchestrationActionEditor();
     orchestrationRuleBuffer.name = $("#orchestration-rule-name").val() || "Rule";
@@ -1177,13 +1335,25 @@ function publishOrchestrationDraft() {
 
 function loadOrchestrationVersions() {
     if (!orchestrationCurrent) { return; }
-    apiGet("/api/event-orchestrations/" + orchestrationCurrent.id + "/versions", function (response) {
+    const orchestrationId = orchestrationCurrent.id;
+    apiGet("/api/event-orchestrations/" + orchestrationId + "/versions", function (response) {
+        if (orchestrationCurrent?.id !== orchestrationId) return;
         orchestrationVersions = asArray(response && response.items);
         const tbody = $("#orchestration-version-table").empty();
         orchestrationVersions.forEach(function (version) {
-            const actions = $("<div>").addClass("table-actions").append($("<button>").addClass("btn btn-compact").attr("data-version-view", version.id).text(i18n.t("orchestrations.actions.view")));
-            if (["published", "archived"].includes(version.status) && orchestrationCan("publish")) { actions.append($("<button>").addClass("btn btn-compact").attr("data-version-rollback", version.id).text(i18n.t("orchestrations.actions.rollback"))); }
-            tbody.append($("<tr>").append($("<td>").text("v" + version.version_number), $("<td>").text(version.status), $("<td>").text(version.comment || ""), $("<td>").text((version.definition_hash || "").slice(0, 12)), $("<td>").text(version.published_at ? formatDateTimeMinutes(version.published_at) : "—"), $("<td>").append(actions)));
+            const menu = window.makeActionMenu({items: [
+                {label: i18n.t("orchestrations.actions.view"), icon: "fas fa-eye",
+                    onClick: () => viewOrchestrationVersion(version.id)},
+                {label: i18n.t("orchestrations.actions.rollback"), icon: "fas fa-undo",
+                    visible: () => ["published", "archived"].includes(version.status) && orchestrationCan("publish"),
+                    onClick: () => rollbackOrchestrationVersion(version.id)}
+            ]});
+            tbody.append($("<tr>").append(
+                $("<td>").text("v" + version.version_number), $("<td>").text(version.status),
+                $("<td>").text(version.comment || ""), $("<td>").text((version.definition_hash || "").slice(0, 12)),
+                $("<td>").text(version.published_at ? formatDateTimeMinutes(version.published_at) : "—"),
+                $("<td>").addClass("actions-cell").append(menu)
+            ));
         });
     });
 }
@@ -1298,6 +1468,10 @@ function orchestrationSimulationConditionText(condition) {
 
 function orchestrationSimulationActionText(action) {
     const type = action.type || "action";
+    if (action.code === "action_planned" && action.after?.trigger) {
+        const {trigger} = action.after;
+        return type + " · " + i18n.t("orchestrations.trigger." + trigger.type) + " · " + (trigger.seconds ?? trigger.level);
+    }
     const before = orchestrationSimulationCompactValue(action.before);
     const after = orchestrationSimulationCompactValue(action.after);
     if (before === after) { return type + " · " + after; }
@@ -1397,17 +1571,67 @@ function renderOrchestrationSimulationSummary(result, targetSelector, options) {
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.route"), orchestrationSimulationEntity(selected.route)),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.team"), orchestrationSimulationEntity(selected.team)),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.service"), orchestrationSimulationEntity(selected.service)),
+            orchestrationSimulationKeyValue(i18n.t("shared.coordinator.label"),
+                selected.coordinator ? selected.coordinator.team_name + " · " + selected.coordinator.role_name : null),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.escalation_policy"), orchestrationSimulationEntity(selected.escalation_policy)),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.notification_policy"), orchestrationSimulationEntity(selected.notification_policy)),
             orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.priority_policy"), orchestrationSimulationEntity(selected.priority_policy))
         )
     );
 
-    const versionLabel = settings.recorded
-        ? "#" + (result.version_id || "—")
-        : "v" + (result.version_number || result.version_id || "—");
+    if (selected.hook) {
+        const {trigger, rule_path} = selected.hook;
+        selectionSection.find(".orchestration-simulation-kv-grid").empty().append(
+            orchestrationSimulationKeyValue(i18n.t("orchestrations.trigger." + trigger.type),
+                (trigger.seconds ?? trigger.level) + " · " + rule_path)
+        );
+    }
+    if (selected.incident_automation) {
+        const decision = selected.incident_automation;
+        const label = i18n.t("orchestrations.incident." + decision, {}, decision);
+        selectionSection.find(".orchestration-simulation-kv-grid").append(
+            orchestrationSimulationKeyValue(i18n.t("orchestrations.incident.label"),
+                label + (selected.incident_id ? " #" + selected.incident_id : ""))
+        );
+    }
+
+    asArray(selected.hooks).forEach(function ({type, trigger, outcome, role, classification}) {
+        const prefix = ["would_schedule", "scheduled", "duplicate", "unknown_start"].includes(outcome)
+            ? "orchestrations.trigger." : "orchestrations.incident.";
+        const target = role ? i18n.t("incidents.workspace.role." + role)
+            : classification ? i18n.t("alert_details.review." + classification) : type;
+        selectionSection.find(".orchestration-simulation-kv-grid").append(
+            orchestrationSimulationKeyValue(target, i18n.t("orchestrations.trigger." + trigger.type) + " · "
+                + (trigger.seconds ?? trigger.level) + " · " + i18n.t(prefix + outcome, {}, outcome))
+        );
+    });
+    Object.entries(selected.participant_automation || {}).forEach(function ([role, decision]) {
+        const {outcome, count} = decision;
+        const prefix = ["pause", "drop", "suppress", "planned", "unavailable", "inactive", "busy"].includes(outcome)
+            ? "orchestrations.incident." : "orchestrations.participant.";
+        selectionSection.find(".orchestration-simulation-kv-grid").append(
+            orchestrationSimulationKeyValue(i18n.t("incidents.workspace.role." + role),
+                i18n.t(prefix + outcome, {count}, outcome))
+        );
+    });
+
+    if (selected.classification_automation) {
+        const {classification, outcome} = selected.classification_automation;
+        const name = i18n.t("alert_details.review." + classification);
+        let prefix = "orchestrations.classification.";
+        if (["pause", "drop", "planned", "unavailable", "inactive", "busy"].includes(outcome)) {
+            prefix = "orchestrations.incident.";
+        } else if (["disabled", "canonical_in_use"].includes(outcome)) {
+            prefix = "alert_details.review.";
+        }
+        selectionSection.find(".orchestration-simulation-kv-grid").append(
+            orchestrationSimulationKeyValue(i18n.t("alert_details.review.title"),
+                name + " · " + i18n.t(prefix + outcome, {}, outcome))
+        );
+    }
+
     const executionInfo = [
-        orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.version"), versionLabel),
+        orchestrationSimulationKeyValue(i18n.t("orchestrations.simulator.version"), orchestrationVersionLabel(result)),
         orchestrationSimulationKeyValue(
             i18n.t(settings.recorded ? "orchestrations.executions.source" : "orchestrations.simulator.normalizer"),
             result.selected_normalizer
@@ -1426,7 +1650,8 @@ function renderOrchestrationSimulationSummary(result, targetSelector, options) {
         $("<div>").addClass("orchestration-simulation-kv-grid").append(...executionInfo)
     );
 
-    target.append(eventSection, selectionSection, executionSection);
+    if (!selected.hook) { target.append(eventSection); }
+    target.append(selectionSection, executionSection);
 
     const errors = asArray(result.errors);
     if (errors.length) {
@@ -1598,16 +1823,47 @@ function runOrchestrationSimulation() {
     });
 }
 
-function loadOrchestrationExecutions() {
+function orchestrationExecutionAlertCell(row) {
+    const cell = $("<td>");
+    const title = row.trace?.actual_result?.title || row.trace?.initial_context?.event?.title;
+    const identifier = row.alert_id == null ? row.event_fingerprint : "#" + row.alert_id;
+    const label = [identifier, title].filter(Boolean).join(" · ") || "—";
+    if (row.alert_id == null || row.alert_group_id == null) return cell.text(label);
+    return cell.append($("<a>").addClass("link-button").text(label)
+        .attr("href", "/alerts/" + row.alert_group_id + "#alert-" + row.alert_id));
+}
+
+function fetchOrchestrationExecutionPage() {
     if (!orchestrationCurrent || !orchestrationCan("view_executions")) { return; }
-    apiGet("/api/event-orchestrations/" + orchestrationCurrent.id + "/executions?limit=100&include_trace=1", function (response) {
-        orchestrationExecutions = asArray(response && response.items ? response.items : response);
+    const orchestrationId = orchestrationCurrent.id;
+    const request = ++orchestrationExecutionRequest;
+    const url = catalogPageUrl("/api/event-orchestrations/" + orchestrationId + "/executions",
+        {include_trace: "1"}, orchestrationExecutionPagination);
+    apiGet(url, function ({items, pagination}) {
+        if (request !== orchestrationExecutionRequest || orchestrationCurrent?.id !== orchestrationId) return;
+        orchestrationExecutionPagination.render(pagination);
         const tbody = $("#orchestration-execution-table").empty();
-        orchestrationExecutions.forEach(function (row) {
-            tbody.append($("<tr>").append($("<td>").text(row.id), $("<td>").text(row.source || "—"), $("<td>").text(row.disposition || "process"), $("<td>").text(row.matched_rule_count || 0), $("<td>").text(row.duration_ms === null ? "—" : row.duration_ms + " ms"), $("<td>").text(formatDateTimeMinutes(row.created_at)), $("<td>").append($("<button>").addClass("btn btn-compact").attr("data-execution-view", row.id).text(i18n.t("orchestrations.actions.trace")))));
+        items.forEach(function (row) {
+            const menu = window.makeActionMenu({items: [{
+                label: i18n.t("orchestrations.actions.trace"), icon: "fas fa-list",
+                onClick: () => openOrchestrationExecutionTrace(row, "summary", menu.find(".app-action-menu-toggle")[0])
+            }]});
+            tbody.append($("<tr>").append(
+                $("<td>").text(row.id), orchestrationExecutionAlertCell(row), $("<td>").text(row.source || "—"),
+                $("<td>").text(row.disposition || "process"), $("<td>").text(row.matched_rule_count || 0),
+                $("<td>").text(row.duration_ms == null ? "—" : row.duration_ms + " ms"),
+                $("<td>").text(formatDateTime(row.created_at)), $("<td>").addClass("actions-cell").append(menu)
+            ));
         });
     });
-    apiGet("/api/event-orchestrations/" + orchestrationCurrent.id + "/shadow-metrics", function (metrics) {
+}
+
+function loadOrchestrationExecutions() {
+    if (!orchestrationCurrent || !orchestrationCan("view_executions")) { return; }
+    fetchOrchestrationExecutionPage();
+    const orchestrationId = orchestrationCurrent.id;
+    apiGet("/api/event-orchestrations/" + orchestrationId + "/shadow-metrics", function (metrics) {
+        if (orchestrationCurrent?.id !== orchestrationId) return;
         const target = $("#orchestration-shadow-metrics").empty();
         const values = (metrics && metrics.metrics) || {};
         Object.keys(values).forEach(function (key) {
@@ -1618,27 +1874,31 @@ function loadOrchestrationExecutions() {
     });
 }
 
-function viewOrchestrationExecution(id, opener) {
-    const row = orchestrationExecutions.find(function (item) { return Number(item.id) === Number(id); });
-    if (row) {
-        openOrchestrationExecutionTrace(row, "summary", opener);
-    }
-}
-
 function loadOrchestrationWebhooks() {
-    const groupId = orchestrationGroupId();
+    if (!orchestrationCurrent) { return; }
+    const orchestrationId = orchestrationCurrent.id;
+    const groupId = orchestrationCurrent.group_id;
+    $("#orchestration-webhook-table").empty();
     apiGet("/api/orchestration-webhook-actions?group_id=" + groupId, function (response) {
+        if (!orchestrationCurrent || orchestrationCurrent.id !== orchestrationId ||
+            orchestrationCurrent.group_id !== groupId) {
+            return;
+        }
         if (orchestrationCatalogCache) { orchestrationCatalogCache.webhook_actions = asArray(response.items); }
         const tbody = $("#orchestration-webhook-table").empty();
         asArray(response.items).forEach(function (action) {
-            const actions = $("<div>").addClass("table-actions");
-            if (orchestrationCan("manage_actions")) {
-                actions.append(
-                    $("<button>").addClass("btn btn-compact").attr("data-webhook-edit", action.id).text(i18n.t("orchestrations.actions.edit")),
-                    $("<button>").addClass("btn btn-compact btn-danger").attr("data-webhook-delete", action.id).text(i18n.t("orchestrations.actions.delete"))
-                );
-            }
-            tbody.append($("<tr>").append($("<td>").text(action.name), $("<td>").text(action.url), $("<td>").text(action.method), $("<td>").text(action.retry_count), $("<td>").text(action.enabled ? i18n.t("orchestrations.rule_editor.enabled") : i18n.t("orchestrations.rule_editor.disabled")), $("<td>").append(actions)));
+            const menu = orchestrationCan("manage_actions") ? window.makeActionMenu({items: [
+                {label: i18n.t("orchestrations.actions.edit"), icon: "fas fa-edit",
+                    onClick: () => openOrchestrationWebhookEditor(action.id)},
+                {label: i18n.t("orchestrations.actions.delete"), icon: "fas fa-trash", danger: true,
+                    onClick: () => deleteOrchestrationWebhook(action.id)}
+            ]}) : null;
+            tbody.append($("<tr>").append(
+                $("<td>").text(action.name), $("<td>").text(action.url), $("<td>").text(action.method),
+                $("<td>").text(action.retry_count),
+                $("<td>").text(i18n.t(action.enabled ? "orchestrations.rule_editor.enabled" : "orchestrations.rule_editor.disabled")),
+                $("<td>").addClass("actions-cell").append(menu)
+            ));
         });
     });
 }
@@ -1673,7 +1933,7 @@ function saveOrchestrationWebhook() {
     };
     if (!id || Object.keys(headers).length) { payload.headers = headers; }
     const method = id ? "PATCH" : "POST";
-    if (!id) { payload.group_id = orchestrationGroupId(); }
+    if (!id) { payload.group_id = orchestrationCurrent.group_id; }
     apiRequest(method, "/api/orchestration-webhook-actions" + (id ? "/" + id : ""), payload, function () {
         orchestrationCloseModal("orchestration-webhook-modal");
         loadOrchestrationCatalog(function () { loadOrchestrationWebhooks(); renderOrchestrationActionEditor(); });
@@ -1714,9 +1974,17 @@ function deleteCurrentOrchestration() {
 }
 
 $(document).on("click", "#reload-orchestrations", loadOrchestrations);
+$(document).on("change", "#orchestration-group", function () {
+    orchestrationExplicitGroupId = Number(this.value);
+    closeOrchestrationWorkspace();
+});
 $(document).on("input change", "#orchestration-search, #orchestration-mode-filter, #orchestration-scope-filter", renderOrchestrationTable);
 $(document).on("click", "#create-orchestration", openOrchestrationCreateModal);
 $(document).on("change", "#orchestration-create-scope", setOrchestrationEditorScopeVisibility);
+$(document).on("change", "#orchestration-create-group", function () {
+    orchestrationCreateGroupChanged = true;
+    loadOrchestrationCreateGroup();
+});
 $(document).on("change", "#orchestration-settings-scope", setOrchestrationSettingsScopeVisibility);
 $(document).on("click", "#orchestration-create-submit", submitOrchestrationCreate);
 $(document).on("click", "[data-close-modal]", function () { orchestrationCloseModal($(this).attr("data-close-modal")); });
@@ -1804,13 +2072,8 @@ $(document).on("click", "#orchestration-apply-json", function () {
 });
 $(document).on("click", "#orchestration-run-simulation", runOrchestrationSimulation);
 $(document).on("click", "#reload-orchestration-versions", loadOrchestrationVersions);
-$(document).on("click", "[data-version-view]", function () { viewOrchestrationVersion($(this).attr("data-version-view")); });
-$(document).on("click", "[data-version-rollback]", function () { rollbackOrchestrationVersion($(this).attr("data-version-rollback")); });
 $(document).on("click", "#reload-orchestration-executions", loadOrchestrationExecutions);
-$(document).on("click", "[data-execution-view]", function () { viewOrchestrationExecution($(this).attr("data-execution-view"), this); });
 $(document).on("click", "#orchestration-add-webhook", function () { openOrchestrationWebhookEditor(null); });
-$(document).on("click", "[data-webhook-edit]", function () { openOrchestrationWebhookEditor($(this).attr("data-webhook-edit")); });
-$(document).on("click", "[data-webhook-delete]", function () { deleteOrchestrationWebhook($(this).attr("data-webhook-delete")); });
 $(document).on("click", "#orchestration-webhook-format-headers", function () {
     formatJsonTextarea(
         "#orchestration-webhook-headers",

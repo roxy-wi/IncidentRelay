@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "主题中可以使用告警组的标题和优先级。",
   "channels.templates.help_metadata": "标签和注解来自组内最新的告警。",
   "channels.templates.help_default": "字段可能为空或不存在时，可设置默认值。",
-  "channels.templates.help_links": "可以从告警注解中引用运行手册链接。",
+  "channels.templates.help_links": "链接写成 [标签](url)，例如告警注解中的运行手册地址。链接只能用在正文中。",
   "channels.templates.help_json": "如果整个值都是表达式，结果将保留其 JSON 类型，例如数字或对象。",
   "channels.templates.kind": "输出格式",
   "channels.templates.message": "消息",
@@ -194,5 +194,9 @@
   "channels.email.test_help": "测试邮件始终发送到您个人资料中的邮箱，而非备用或固定地址。",
   "channels.email.template_custom": "自定义 HTML 模板",
   "channels.email.template_default": "默认 HTML 模板",
-  "channels.validation.recipient_email_required": "请为备用或固定收件人输入邮箱地址。"
+  "channels.validation.recipient_email_required": "请为备用或固定收件人输入邮箱地址。",
+  "channels.max.comments": "同步频道评论",
+  "channels.max.comments_help": "IncidentRelay 中的告警与 MAX 频道中对应的告警帖子会双向同步新评论。请在频道中启用评论。如果使用 webhook，请订阅 comment_created 事件。",
+  "channels.max.mode": "MAX 连接模式",
+  "channels.max.webhook_secret": "Webhook 密钥（32–256 个字符，仅 webhook 模式）"
 }

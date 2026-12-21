@@ -22,7 +22,10 @@ from app.notifiers.slack.notifier import SlackNotifier
 from app.notifiers.telegram import bot as telegram
 from app.notifiers.telegram.direct import refresh_direct, send_direct
 from app.notifiers.telegram.direct_policy import telegram_chat_id
-from app.services.alerts.assignment import get_alert_for_assignee_notification
+from app.services.alerts.assignment import (
+    get_alert_for_assignee_notification,
+    notification_recipient_ids,
+)
 from app.services.alerts.shelving import is_alert_group_shelved
 from app.settings import Config
 
@@ -201,7 +204,7 @@ def send_alert(delivery, group):
     """Deliver a matching rule to the current authorized assignee."""
     from app.services.notifications.rules import rule_matches_group
 
-    current = get_alert_for_assignee_notification(group.id, group.team_id)
+    current = get_alert_for_assignee_notification(group.id, group.team_id, delivery.user_id)
     if not current or current.assignee_id != delivery.user_id:
         raise PersonalUnavailable("assignee_changed")
     rule = delivery.rule
@@ -235,7 +238,7 @@ def send_alert(delivery, group):
 
 def check_assignee(group, user_id, method, contact):
     """Recheck group access, ownership and the current contact binding."""
-    current = get_alert_for_assignee_notification(group.id, group.team_id)
+    current = get_alert_for_assignee_notification(group.id, group.team_id, user_id)
     if (
         not current
         or current.assignee_id != user_id
@@ -262,11 +265,18 @@ def latest_card(group_id, user_id, method):
 
 
 def refresh_alert_cards(group, event_type):
-    """Edit the most recent Telegram and Mattermost DM of the current recipient."""
-    if not group.assignee_id:
-        return
+    """Refresh both private messengers for every current recipient."""
+    success = True
+    for user_id in notification_recipient_ids(group):
+        if not _refresh_recipient_cards(group, user_id, event_type):
+            success = False
+    return success
+
+
+def _refresh_recipient_cards(group, user_id, event_type):
+    success = True
     for method in ("telegram", "mattermost"):
-        row = latest_card(group.id, group.assignee_id, method)
+        row = latest_card(group.id, user_id, method)
         if not row:
             continue
         stored = row.provider_payload or {}
@@ -306,8 +316,10 @@ def refresh_alert_cards(group, event_type):
         except PersonalUnavailable:
             continue
         except Exception as error:
+            success = False
             logging.getLogger(__name__).warning(
                 "Personal card refresh failed: delivery=%s error=%s",
                 row.id,
                 type(error).__name__,
             )
+    return success

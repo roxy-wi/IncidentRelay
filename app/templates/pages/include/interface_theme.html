@@ -1,0 +1,8 @@
+{% macro stylesheet(style) -%}
+<link rel="stylesheet" href="{{ url_for('static', filename='themes/' ~ style.id ~ '/theme.css', v=style.version) }}">
+{%- endmacro %}
+{{ stylesheet(base_interface_style) }}
+{% if current_interface_style != base_interface_style.id %}
+{{ stylesheet(interface_styles[current_interface_style]) }}
+{% endif %}
+<script src="{{ url_for('static', filename='js/core/theme.js', v='43855c50d454') }}"></script>

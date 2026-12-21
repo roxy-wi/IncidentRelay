@@ -6,11 +6,13 @@ caller decides how to report them.
 """
 
 from dataclasses import dataclass, field
+import time
 
 from app.db import init_database
 from app.modules.db.migrations import (
     get_applied_migrations,
     get_migration_files,
+    read_applied_migrations,
 )
 
 
@@ -26,7 +28,7 @@ class ReadinessProbeResult:
     pending: list[str] = field(default_factory=list)
 
 
-def run_readiness_probe() -> ReadinessProbeResult:
+def run_readiness_probe(*, read_only: bool = False) -> ReadinessProbeResult:
     """
     Run SELECT 1 and the pending migration check.
 
@@ -53,7 +55,7 @@ def run_readiness_probe() -> ReadinessProbeResult:
             return result
 
         try:
-            applied = set(get_applied_migrations())
+            applied = set(read_applied_migrations() if read_only else get_applied_migrations())
             on_disk = [
                 filename.replace(".py", "")
                 for filename in get_migration_files()
@@ -71,3 +73,27 @@ def run_readiness_probe() -> ReadinessProbeResult:
                 db.close()
             except Exception:
                 pass
+
+
+def wait_for_migrations(timeout: int = 900) -> None:
+    """Wait for the schema required by this image without applying any changes."""
+    deadline = time.monotonic() + timeout
+    last_status = None
+    while True:
+        result = run_readiness_probe(read_only=True)
+        if result.database_error is not None:
+            status = f"database unavailable ({type(result.database_error).__name__})"
+        elif result.migration_error is not None:
+            status = f"cannot read migration history ({type(result.migration_error).__name__})"
+        elif result.pending:
+            status = f"{len(result.pending)} pending migrations"
+        else:
+            return
+
+        if status != last_status:
+            print(f"Waiting for migrations: {status}", flush=True)
+            last_status = status
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"Timed out waiting for migrations: {status}")
+        time.sleep(min(5, remaining))

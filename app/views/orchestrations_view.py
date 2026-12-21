@@ -32,9 +32,11 @@ from app.modules.db.models import (
     Service,
     Team,
 )
+from app.modules.db.transactions import lock_row, write_transaction
 from app.services.audit import write_audit
 from app.services.orchestration import simulator, webhooks
 from app.services.integrations.normalizers.registry import SUPPORTED_NORMALIZER_SOURCES
+from app.services.incidents.coordinator import role_options
 from app.services.orchestration.permissions import (
     CREATE,
     DELETE,
@@ -253,20 +255,31 @@ def create_orchestration():
     if error:
         return error
     try:
-        orchestration = orchestrations_repo.create_orchestration(
-            group_id=payload.group_id,
-            name=payload.name,
-            description=payload.description,
-            scope=payload.scope,
-            service_id=payload.service_id,
-            compatibility_mode=payload.compatibility_mode,
-            created_by_id=user.id,
-        )
-        draft = orchestrations_repo.get_or_create_draft(
-            orchestration.id,
-            actor_id=user.id,
-            comment="Initial draft",
-        )
+        with write_transaction():
+            group = lock_row(Group.select(Group.id).where(
+                (Group.id == payload.group_id)
+                & Group.active
+                & (Group.deleted == False)  # noqa: E712
+                & Group.deleted_at.is_null(True)
+            ))
+            if group is None:
+                return make_error_response(
+                    "group_unavailable", "The selected group does not exist or is inactive.", 404
+                )
+            orchestration = orchestrations_repo.create_orchestration(
+                group_id=group.id,
+                name=payload.name,
+                description=payload.description,
+                scope=payload.scope,
+                service_id=payload.service_id,
+                compatibility_mode=payload.compatibility_mode,
+                created_by_id=user.id,
+            )
+            draft = orchestrations_repo.get_or_create_draft(
+                orchestration.id,
+                actor_id=user.id,
+                comment="Initial draft",
+            )
     except orchestrations_repo.OrchestrationError as exc:
         return _repo_error_response(exc)
     write_audit(
@@ -618,6 +631,7 @@ def orchestration_catalog():
             "group": {"id": group_id, "name": group.name if group else str(group_id)},
             "permissions": _permission_map(user, group_id),
             "teams": [_simple_entity(item) for item in teams],
+            "coordinator_roles": role_options(group_id),
             "services": [_simple_entity(item) for item in service_query],
             "routes": [_simple_entity(item) for item in routes],
             "escalation_policies": [_simple_entity(item) for item in escalation],
@@ -707,13 +721,13 @@ def list_orchestration_executions(orchestration_id):
     orchestration, error = _require_permission(orchestration_id, VIEW_EXECUTIONS)
     if error:
         return error
-    limit = request.args.get("limit", default=50, type=int)
     include_trace = request.args.get("include_trace") == "1"
     return jsonify(
         simulator.list_executions(
             orchestration.id,
-            limit=limit,
             include_trace=include_trace,
+            page=request.args.get("page", 1, type=int),
+            page_size=request.args.get("page_size", 25, type=int),
         )
     )
 

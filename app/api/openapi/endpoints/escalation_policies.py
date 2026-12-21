@@ -42,15 +42,21 @@ ESCALATION_POLICY_RULE_SCHEMA = {
         },
         "target_type": {
             "type": "string",
-            "enum": ["rotation", "user"],
+            "enum": ["rotation", "user", "on_call_role"],
             "description": "Escalation target type.",
             "example": "rotation",
         },
         "target_id": {
             "type": "integer",
             "minimum": 1,
-            "description": "Rotation id when target_type=rotation, user id when target_type=user.",
+            "description": "ID of the rotation, user or on-call role in the policy team. See GET /api/on-call-roles.",
             "example": 10,
+        },
+        "target_role_slug": {
+            "type": "string",
+            "nullable": True,
+            "readOnly": True,
+            "description": "Team duty slug for on_call_role targets.",
         },
         "target_name": {
             "type": "string",

@@ -1,20 +1,40 @@
 from datetime import timedelta
+from importlib import import_module
+from unittest.mock import Mock
 
-from app.modules.db.models import AlertEvent, AlertGroup
+import pytest
+
+from app.modules.db import escalation_policies_repo
+from app.modules.db.models import (
+    AlertEvent,
+    AlertGroup,
+    EscalationPolicyRule,
+    IncidentResponder,
+    OnCallRole,
+    TeamUser,
+    UserNotificationDelivery,
+)
+from app.services.alerts.assignment import set_alert_group_assignee
+from app.services.notifications import rules
+from app.services.user_oncall_status import get_user_oncall_status
 from app.services.alerts.escalation import maybe_escalate_alert
 from app.services.alerts.lifecycle import upsert_alert
 from app.services.incidents.manual import create_manual_alert_group
+from app.services.incidents.responder_notifications import resolve_responder_recipients
 from app.services.alerts.reminders import send_unacked_reminders
 import app.services.alerts.escalation as alert_escalation
 import app.services.alerts.notification_queue as notification_queue
 from app.settings import Config
 from tests.factories import (
     add_user_to_team,
+    attach_channel,
+    create_channel,
     create_escalation_policy,
     create_escalation_policy_rule,
     create_group,
     create_route,
     create_rotation,
+    create_rotation_override,
     create_service,
     create_team,
     create_user,
@@ -209,12 +229,13 @@ def test_initial_policy_assignment_schedules_zero_and_positive_delays(db):
             user=user,
         )
 
-        selected, rotation, assignee, next_at = (
+        selected, rotation, assignee, next_at, recipients = (
             alert_escalation.apply_initial_escalation_policy_assignment(
                 policy, None, now=now,
             )
         )
 
+        assert recipients is None
         assert selected.id == rule.id
         assert rotation is None
         assert assignee.id == user.id
@@ -695,3 +716,176 @@ def test_policy_escalation_moves_to_next_rule_without_notification_target(
         (AlertEvent.group == stored.id)
         & (AlertEvent.event_type == "escalation_notification_skipped")
     ).exists()
+
+
+def _role(team, slug="primary"):
+    return OnCallRole.get(OnCallRole.team == team, OnCallRole.slug == slug)
+
+
+def _role_rule(policy, role, position=1, delay_seconds=60):
+    return escalation_policies_repo.create_rule(
+        policy.id, position, delay_seconds, "on_call_role", role.id,
+    )
+
+
+def test_role_target_crud_and_team_isolation(client, admin_headers, db):
+    group = create_group()
+    team = create_team(group)
+    policy = create_escalation_policy(team)
+    other = _role(create_team(group))
+    custom = OnCallRole.create(team=team, slug="storage", name="Storage")
+    roles = client.get(f"/api/on-call-roles?team_id={team.id}", headers=admin_headers).json
+    assert next(role["id"] for role in roles if role["slug"] == "storage") == custom.id
+    url = f"/api/escalation-policies/{policy.id}/rules"
+    data = dict(position=1, delay_seconds=10, target_type="on_call_role", target_id=other.id)
+    assert client.post(url, headers=admin_headers, json=data).status_code == 400
+    data["target_id"] = custom.id
+    response = client.post(url, headers=admin_headers, json=data)
+    assert response.status_code == 201
+    assert response.json["target_role_slug"] == "storage"
+    assert response.json["target_name"] == "Storage"
+    rule_id = response.json["id"]
+    url = f"/api/escalation-policies/rules/{rule_id}"
+    assert client.put(url, headers=admin_headers, json={"target_id": other.id}).status_code == 400
+    primary = _role(team)
+    updated = client.put(url, headers=admin_headers, json={"target_id": primary.id})
+    assert updated.json["target_role_slug"] == "primary"
+    user = create_user(group=group)
+    add_user_to_team(team, user)
+    assert client.put(url, headers=admin_headers, json={
+        "target_type": "user", "target_id": user.id,
+    }).status_code == 200
+    assert EscalationPolicyRule.get_by_id(rule_id).target_on_call_role is None
+    assert client.put(url, headers=admin_headers, json=data).status_code == 200
+    assert EscalationPolicyRule.get_by_id(rule_id).target_user_id is None
+    assert client.delete(url, headers=admin_headers).status_code == 200
+
+
+def test_role_step_pages_each_current_member_once_and_honors_overrides(db, monkeypatch):
+    group = create_group()
+    team = create_team(group)
+    first, second, relieved, outsider = [create_user(group=group) for _ in range(4)]
+    for user in (first, second, relieved):
+        add_user_to_team(team, user)
+        rules.create_user_rule(user, method="email")
+    create_rotation(team, users=[first])
+    create_rotation(team, users=[first])
+    create_rotation_override(create_rotation(team, users=[relieved]), second)
+    create_rotation(team, users=[outsider])
+    other = create_rotation(team, users=[relieved])
+    other.on_call_role = "secondary"
+    other.save()
+    policy = create_escalation_policy(team)
+    _role_rule(policy, _role(team))
+    route = create_route(team, escalation_policy=policy)
+    channel = create_channel(group, team)
+    attach_channel(route, channel)
+    shared = Mock()
+    shared.send.return_value = {}
+    monkeypatch.setattr("app.services.notifications.delivery.get_notifier", lambda kind: shared)
+    sent = []
+    monkeypatch.setattr(
+        rules.DIRECT_NOTIFIERS["email"], "send",
+        lambda channel, alert, *args, **kwargs: sent.append(alert.assignee.email),
+    )
+    alert = upsert_alert(normalized_alert(team_slug=team.slug)).group
+    assert alert.escalation_recipient_ids == [first.id, second.id]
+    assert alert.assignee_id is None
+    assert rules.has_deliverable_user_notification(alert)
+    AlertGroup.update(notification_due_at=utc_now()).where(AlertGroup.id == alert.id).execute()
+    assert notification_queue.process_due_alert_group_notifications()["sent"] == 1
+    assert sent == [first.email, second.email]
+    shared.send.assert_called_once()
+    assert shared.send.call_args.args[0].id == channel.id
+    assert AlertGroup.get_by_id(alert.id).assignee_id is None
+    assert alert.assignee_id is None
+    responder = IncidentResponder(target_type="escalation_policy", target_escalation_policy=policy)
+    assert [user.id for user in resolve_responder_recipients(responder)] == [first.id, second.id]
+
+
+def test_uncovered_duty_keeps_delay_and_advances_to_a_single_duty(db, monkeypatch):
+    group = create_group()
+    team = create_team(group)
+    user = create_user(group=group)
+    add_user_to_team(team, user)
+    rotation = create_rotation(team, users=[user])
+    policy = create_escalation_policy(team)
+    _role_rule(policy, _role(team, "secondary"), delay_seconds=0)
+    second = _role_rule(policy, _role(team), position=2, delay_seconds=0)
+    create_escalation_policy_rule(policy, position=3, target_type="user", user=user)
+    create_route(team, escalation_policy=policy, rotation=rotation)
+    alert = upsert_alert(normalized_alert(team_slug=team.slug)).group
+    assert alert.assignee_id is None and alert.rotation_id is None
+    assert alert.escalation_recipient_ids == []
+    assert rules.enqueue_user_notifications(alert) == 0
+    assert AlertEvent.select().where(
+        AlertEvent.group == alert, AlertEvent.event_type == "escalation_role_resolved",
+        AlertEvent.message.contains("no eligible"),
+    ).exists()
+    deliveries = []
+    monkeypatch.setattr(
+        alert_escalation, "_deliver_escalation_notification",
+        lambda row: deliveries.append(row.assignee_id),
+    )
+    stale = AlertGroup.get_by_id(alert.id)
+    assert maybe_escalate_alert(alert)
+    assert not maybe_escalate_alert(stale)
+    alert = AlertGroup.get_by_id(alert.id)
+    assert alert.escalation_rule_id == second.id
+    status = get_user_oncall_status(user)
+    assert any(item["target_type"] == "on_call_role" for item in status["escalation_current"])
+    assert alert.assignee_id == user.id
+    assert alert.escalation_recipient_ids == [user.id]
+    assert maybe_escalate_alert(alert)
+    assert AlertGroup.get_by_id(alert.id).escalation_recipient_ids is None
+    assert deliveries == [user.id, user.id]
+
+
+def test_delayed_duty_delivery_rechecks_membership_and_manual_assignment(db, monkeypatch):
+    group = create_group()
+    team = create_team(group)
+    first, second, replacement = [create_user(group=group) for _ in range(3)]
+    for user in (first, second, replacement):
+        add_user_to_team(team, user)
+    for user in (first, second):
+        create_rotation(team, users=[user])
+        rules.create_user_rule(user, method="email", delay_seconds=60)
+    policy = create_escalation_policy(team)
+    _role_rule(policy, _role(team))
+    create_route(team, escalation_policy=policy)
+    alert = upsert_alert(normalized_alert(team_slug=team.slug)).group
+    assert rules.enqueue_user_notifications(alert) == 0
+    rows = list(UserNotificationDelivery.select().where(
+        UserNotificationDelivery.group == alert,
+    ).order_by(UserNotificationDelivery.id))
+    assert [row.user_id for row in rows] == [first.id, second.id]
+    sent = []
+    monkeypatch.setattr(
+        rules.DIRECT_NOTIFIERS["email"], "send", lambda *a, **kw: sent.append(True),
+    )
+    TeamUser.update(active=False).where(TeamUser.team == team, TeamUser.user == first).execute()
+    assert rules.send_delivery(rows[0]) == 0
+    assigned = set_alert_group_assignee(alert.id, replacement.id)
+    assert assigned.escalation_recipient_ids is None
+    assert rules.send_delivery(rows[1]) == 0
+    assert sent == []
+    assert [row.status for row in UserNotificationDelivery.select().where(
+        UserNotificationDelivery.group == alert,
+    )] == ["skipped", "skipped"]
+
+
+def test_upgrade_keeps_existing_policy_targets_and_protects_role_rules(db):
+    migration = import_module("app.migrations.20261213010000_escalation_on_call_role")
+    team = create_team(create_group())
+    policy = create_escalation_policy(team)
+    rotation = create_rotation(team)
+    first = create_escalation_policy_rule(policy, rotation=rotation)
+    migration.downgrade()
+    migration.upgrade()
+    migration.upgrade()
+    existing = EscalationPolicyRule.get_by_id(first.id)
+    assert existing.target_rotation_id == rotation.id
+    assert existing.target_on_call_role is None
+    _role_rule(policy, _role(team), position=2)
+    with pytest.raises(RuntimeError, match="discard"):
+        migration.downgrade()

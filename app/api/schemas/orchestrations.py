@@ -16,7 +16,7 @@ class OrchestrationCreateSchema(ApiModel):
     description: str | None = Field(default=None, max_length=8192)
     scope: Literal["global", "service"] = "global"
     service_id: int | None = Field(default=None, ge=1)
-    compatibility_mode: Literal["legacy", "hybrid", "orchestration"] = "legacy"
+    compatibility_mode: Literal["legacy", "hybrid", "orchestration"] = "hybrid"
 
     @model_validator(mode="after")
     def validate_scope(self):
@@ -52,7 +52,7 @@ class OrchestrationRollbackSchema(ApiModel):
 
 class OrchestrationRuntimeSchema(ApiModel):
     mode: Literal["active", "shadow", "disabled"]
-    compatibility_mode: Literal["legacy", "hybrid", "orchestration"] = "legacy"
+    compatibility_mode: Literal["legacy", "hybrid", "orchestration"] = "hybrid"
 
     @property
     def enabled(self) -> bool:

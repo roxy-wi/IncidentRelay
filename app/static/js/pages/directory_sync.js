@@ -13,7 +13,12 @@ let directorySyncListVersion = 0;
 let directorySyncPollFailure = null;
 const directorySyncListWrites = new Set();
 const directorySyncPath = "/api/admin/directory-sync";
-const directorySyncMappingKeys = ["team_fields", "detail_fields", "team_filter", "members", "responsible", "schedules", "shift_fields", "replacements", "user_fields", "current_fields", "team_matches", "group_role", "member_role", "responsible_role", "user_fetch", "current_fetch", "timeout_seconds", "current_max_age_seconds"];
+const directorySyncMappingKeys = [
+    "team_fields", "detail_fields", "team_filter", "team_source_fields", "members", "responsible",
+    "source_members", "source_leader_path", "schedules", "rotation_fields", "rotation_roles", "shift_fields",
+    "batch_team_path", "batch_shifts_path", "replacements", "user_fields", "current_fields", "team_matches",
+    "group_role", "member_role", "responsible_role", "user_fetch", "current_fetch", "timeout_seconds", "current_max_age_seconds"
+];
 
 function dsText(key) { return i18n.t("ds." + key); }
 
@@ -196,13 +201,13 @@ function openDirectorySync(source) {
     directorySyncDirty = false;
     const config = source ? source.config : directorySyncOptions.preset;
     $("#ds-type").val(source?.source_type || "directory");
-    if (dsIsCmdb()) cmdbOpen(config, source?.preview_result);
     $("#ds-headers").val("");
     $("#ds-editor-title").text(source ? source.name : dsText("new"));
     $("#ds-name").val(source?.name || "");
     const groups = $("#ds-group").empty().prop("disabled", Boolean(source));
     directorySyncOptions.groups.forEach(group => groups.append($("<option>", {value: group.id, text: group.name})));
     if (source) groups.val(source.group_id);
+    if (dsIsCmdb()) cmdbOpen(config, source?.preview_result);
     dsRetainedSources(config.retained_source_id);
     $("#ds-url").val(config.base_url);
     $("#ds-network").val(config.private_network_policy);
@@ -216,6 +221,9 @@ function openDirectorySync(source) {
     $("#ds-current-interval").val(config.current_interval_seconds);
     $("#ds-horizon").val(config.horizon_months);
     $("#ds-authority").val(config.membership_authority);
+    $("#ds-member-source").val(config.member_source || "roster");
+    $("#ds-shift-batch-size").val(config.shift_batch_size ?? 0);
+    $("#ds-rotation-names").prop("checked", Boolean(config.use_rotation_names));
     $("#ds-editable").prop("checked", config.editable);
     $("#ds-overwrite").prop("checked", config.overwrite_existing);
     $("#ds-delete").prop("checked", config.delete_missing);
@@ -320,6 +328,15 @@ function dsWatchPreviewExpiry(source) {
     }, Date.parse(source.preview_until) - Date.now() + 50);
 }
 
+function dsSetMapping(field, key, value) {
+    try {
+        const mapping = JSON.parse($("#ds-mapping").val());
+        mapping[field] = {...mapping[field], [key]: value};
+        if (!value) delete mapping[field][key];
+        $("#ds-mapping").val(JSON.stringify(mapping, null, 2)).trigger("input");
+    } catch (_error) { dsStatus(dsText("invalid_json")); }
+}
+
 function dsRenderResult(source) {
     const busy = directorySyncSaving || Boolean(source?.pending_mode || source?.running);
     const action = dsOperation(source);
@@ -350,16 +367,23 @@ function dsRenderResult(source) {
             directorySyncOptions.teams.filter(local => local.group_id === source.group_id).forEach(local =>
                 select.append($("<option>", {value: local.id, text: local.name})));
             select.val(source.config.team_matches[team.id] || "");
-            select.on("change", () => {
-                try {
-                    const mapping = JSON.parse($("#ds-mapping").val());
-                    mapping.team_matches = mapping.team_matches || {};
-                    if (select.val()) mapping.team_matches[team.id] = Number(select.val());
-                    else delete mapping.team_matches[team.id];
-                    $("#ds-mapping").val(JSON.stringify(mapping, null, 2)).trigger("input");
-                } catch (_error) { $("#ds-status").text(dsText("invalid_json")); }
+            select.on("change", () => dsSetMapping("team_matches", team.id, Number(select.val())));
+            const group = $("<div>").addClass("form-group");
+            group.append($("<label>").text(team.name + " (" + team.id + ")")).append(select);
+            if (team.roster_fallback) group.append($("<small>").addClass("muted").text(dsText("roster_fallback")));
+            matches.append(group);
+            if (!team.roles?.length) return;
+            team.rotations.forEach(rotation => {
+                const label = team.name + " / " + rotation.name + " · " + dsText("rotation_role");
+                const role = $("<select>", {class: "input", "aria-label": label, "data-rotation-id": rotation.id})
+                    .append($("<option>", {value: "", text: dsText("role_default")}));
+                team.roles.forEach(item => role.append($("<option>", {
+                    value: item.slug, text: rotationRoleLabel(item.slug, item.name)
+                })));
+                role.val(source.config.rotation_roles?.[rotation.id] || "");
+                role.on("change", () => dsSetMapping("rotation_roles", rotation.id, role.val()));
+                matches.append($("<div>").addClass("form-group").append($("<label>").text(label)).append(role));
             });
-            matches.append($("<div>").addClass("form-group").append($("<label>").text(team.name + " (" + team.id + ")")).append(select));
         });
     }
 }
@@ -477,6 +501,18 @@ $(document).on("click", "#ds-sample", () => {
         $("#ds-sample-output").text(JSON.stringify(data.samples, null, 2)).prop("hidden", false);
     }, xhr => dsWriteError(version, xhr));
 });
+// Sources saved before these operations were introduced opt in from the same form.
+$(document).on("change", "#ds-member-source, #ds-shift-batch-size", function () {
+    const operation = this.id === "ds-member-source" ? "source_members" : "batch_shifts";
+    if (operation === "source_members" ? this.value !== "source" : Number(this.value) <= 0) return;
+    try {
+        const operations = JSON.parse($("#ds-operations").val());
+        if (!operations[operation]) {
+            operations[operation] = directorySyncOptions.preset.operations[operation];
+            $("#ds-operations").val(JSON.stringify(operations, null, 2));
+        }
+    } catch (_error) { dsStatus(dsText("invalid_json")); }
+});
 $(document).on("submit", "#ds-form", function (event) {
     event.preventDefault();
     if (directorySyncSaving || directorySyncSource?.pending_mode || directorySyncSource?.running) return;
@@ -489,6 +525,8 @@ $(document).on("submit", "#ds-form", function (event) {
             verify_tls: !$("#ds-skip-tls").prop("checked"),
             current_enabled: $("#ds-current-enabled").prop("checked"),
             current_interval_seconds: Number($("#ds-current-interval").val()), horizon_months: Number($("#ds-horizon").val()),
+            member_source: $("#ds-member-source").val(), shift_batch_size: Number($("#ds-shift-batch-size").val()),
+            use_rotation_names: $("#ds-rotation-names").prop("checked"),
             membership_authority: $("#ds-authority").val(), editable: $("#ds-editable").prop("checked"),
             overwrite_existing: $("#ds-overwrite").prop("checked"), delete_missing: $("#ds-delete").prop("checked")};
         if (config.current_enabled && !config.operations.current) {

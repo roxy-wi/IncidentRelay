@@ -1,4 +1,4 @@
-SERVICE_VERSION = "2.6.0"
+SERVICE_VERSION = "2.7.0"
 
 
 def get_service_version():

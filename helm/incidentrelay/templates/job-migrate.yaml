@@ -1,0 +1,88 @@
+{{- if include "incidentrelay.migrationJobEnabled" . }}
+{{- $job := deepCopy (default (dict) .Values.migrationJob) }}
+{{- /* Keep the original order for $(VAR) references. Replace entire entries, including valueFrom. */}}
+{{- $env := dict }}
+{{- $names := list }}
+{{- range concat (default (list) .Values.web.extraEnv) (default (list) $job.extraEnv) }}
+  {{- if not (hasKey $env .name) }}
+    {{- $names = append $names .name }}
+  {{- end }}
+  {{- $_ := set $env .name . }}
+{{- end }}
+{{- $_ := set $job "extraEnv" (list) }}
+{{- range $names }}
+  {{- if and (hasPrefix "INCIDENTRELAY__" .) (hasKey $env (printf "%s__FILE" .)) }}
+    {{- fail (printf "Migration Job has both %s and %s__FILE; check web.extraEnv and migrationJob.extraEnv" . .) }}
+  {{- end }}
+  {{- $_ := set $job "extraEnv" (append $job.extraEnv (get $env .)) }}
+{{- end }}
+
+{{- /* A shared data PVC requires co-location in addition to the Job's own constraints. */}}
+{{- $affinity := default (dict) $job.affinity }}
+{{- if and .Values.persistence.enabled (gt (int .Values.web.replicaCount) 0) }}
+  {{- $shared := include "incidentrelay.dataWorkerAffinity" . | fromYaml }}
+  {{- $pod := default (dict) $affinity.podAffinity }}
+  {{- $required := "requiredDuringSchedulingIgnoredDuringExecution" }}
+  {{- $_ := set $pod $required (concat (default (list) (get $pod $required)) (get $shared.podAffinity $required)) }}
+  {{- $_ := set $affinity "podAffinity" $pod }}
+{{- end }}
+{{- $suffix := printf "-migrate-%d" .Release.Revision }}
+{{- $limit := int (sub 63 (len $suffix)) }}
+{{- $name := include "incidentrelay.fullname" . }}
+{{- if gt (len $name) $limit }}
+{{- $name = printf "%s-%s" ($name | trunc (int (sub $limit 9)) | trimSuffix "-") (sha256sum $name | trunc 8) }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}{{ $suffix }}
+  labels:
+    {{- include "incidentrelay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "incidentrelay.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+        {{- with omit (default (dict) $job.podLabels) "app.kubernetes.io/component" "app.kubernetes.io/name" "app.kubernetes.io/instance" }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $job.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "incidentrelay.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if include "incidentrelay.customCAEnabled" . }}
+      initContainers:
+        {{- include "incidentrelay.customCAInitContainer" . | nindent 8 }}
+      {{- end }}
+      containers:
+        {{- include "incidentrelay.migrationContainer" (dict "root" . "component" $job "service" "migrate") | nindent 8 }}
+      volumes:
+        {{- include "incidentrelay.volumes" . | nindent 8 }}
+      {{- with $job.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $job.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

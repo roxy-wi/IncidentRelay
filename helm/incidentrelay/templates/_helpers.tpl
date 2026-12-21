@@ -74,6 +74,26 @@ Name of the Secret holding incidentrelay.conf.
 {{- end }}
 
 {{/*
+Database type when known at render time. An external override can only
+be resolved by the application after Kubernetes mounts the configuration.
+*/}}
+{{- define "incidentrelay.databaseType" -}}
+{{- $database := default (dict) (get (default (dict) .Values.config) "database") -}}
+{{- $type := default "sqlite" (get $database "type") -}}
+{{- if or .Values.existingConfigSecret (hasKey (default (dict) .Values.configFrom) "database.type") -}}
+{{- $type = "unknown" -}}
+{{- end -}}
+{{- range .Values.web.extraEnv -}}
+{{- if eq .name "INCIDENTRELAY__DATABASE__TYPE" -}}
+{{- $type = default "unknown" .value -}}
+{{- else if eq .name "INCIDENTRELAY__DATABASE__TYPE__FILE" -}}
+{{- $type = "unknown" -}}
+{{- end -}}
+{{- end -}}
+{{- $type -}}
+{{- end }}
+
+{{/*
 Validate chart-rendered configuration before creating workloads. Use get/default
 so upgrades that reuse pre-2.0 values fail cleanly instead of dereferencing a
 missing nested map.
@@ -109,8 +129,7 @@ missing nested map.
 {{- if has ($voiceSecret | toString | trim) $knownInsecure -}}
 {{- fail "config.voice.callback_secret uses a known insecure default; set a unique cryptographically random value or leave it empty to inherit main.secret_key" -}}
 {{- end -}}
-{{- $database := default (dict) (get $config "database") -}}
-{{- $dbType := default "sqlite" (get $database "type") | toString -}}
+{{- $dbType := include "incidentrelay.databaseType" . -}}
 {{- if and (eq $dbType "sqlite") (not .Values.persistence.enabled) -}}
 {{- fail "SQLite requires persistence.enabled=true so web and worker pods share the same database; use PostgreSQL before disabling persistence" -}}
 {{- end -}}
@@ -398,6 +417,24 @@ entrypoint leaves empty shared security keys empty and the application falls
 back to main.secret_key, so every pod uses the same keys.
 */}}
 {{- define "incidentrelay.configFromEnv" -}}
+{{- $components := list "web" -}}
+{{- range $component := list "scheduler" "telegram" "slack" "max" -}}
+{{- if (default (dict) (get $.Values $component)).enabled -}}
+{{- $components = append $components $component -}}
+{{- end -}}
+{{- end -}}
+{{- if include "incidentrelay.migrationJobEnabled" . -}}
+{{- $components = append $components "migrationJob" -}}
+{{- end -}}
+{{- range $component := $components -}}
+{{- range (default (dict) (get $.Values $component)).extraEnv -}}
+{{- if eq .name "INCIDENTRELAY_SERVICE" -}}
+{{- fail (printf "INCIDENTRELAY_SERVICE is managed by the chart; remove it from %s.extraEnv" $component) -}}
+{{- else if and (eq .name "INCIDENTRELAY_RUN_MIGRATIONS") (ne (toString .value) "0") -}}
+{{- fail (printf "Remove INCIDENTRELAY_RUN_MIGRATIONS from %s.extraEnv; use migrationJob.enabled" $component) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- range $key, $source := default (dict) .Values.configFrom }}
 {{- if not (regexMatch "^[a-z0-9_]+\\.[a-z0-9_]+$" $key) -}}
 {{- fail (printf "configFrom key %q must look like <section>.<option>, e.g. database.password" $key) -}}
@@ -405,17 +442,14 @@ back to main.secret_key, so every pod uses the same keys.
 {{- $parts := splitn "." 2 $key -}}
 {{- $name := printf "INCIDENTRELAY__%s__%s" (upper $parts._0) (upper $parts._1) -}}
 {{- /*
-A Deployment can't hold the same variable twice (server-side apply rejects
+A container can't hold the same variable twice (server-side apply rejects
 it, and a plain create keeps only one of them), and the application refuses
 a variable together with its __FILE form.
 */ -}}
-{{- range $component := list "web" "scheduler" "telegram" "slack" -}}
-{{- $values := default (dict) (get $.Values $component) -}}
-{{- if or (eq $component "web") $values.enabled -}}
-{{- range (default (list) $values.extraEnv) -}}
+{{- range $component := $components -}}
+{{- range (default (dict) (get $.Values $component)).extraEnv -}}
 {{- if has (toString .name) (list $name (printf "%s__FILE" $name)) -}}
 {{- fail (printf "configFrom.%s and %s.extraEnv (%s) set the same option; set it in only one of them" $key $component .name) -}}
-{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -558,5 +592,44 @@ Empty when an existing Secret is used (the chart cannot see its content).
 {{- define "incidentrelay.configChecksum" -}}
 {{- if not .Values.existingConfigSecret -}}
 checksum/config: {{ include "incidentrelay.config" . | sha256sum }}
+{{- end }}
+{{- end }}
+
+{{/* Old values supplied with Helm --reuse-values have no migrationJob map. */}}
+{{- define "incidentrelay.migrationJobEnabled" -}}
+{{- if dig "enabled" true (default (dict) .Values.migrationJob) }}true{{ end -}}
+{{- end }}
+
+{{/* Both the Job and the read-only schema check use the same entrypoint,
+     configuration, mounts and security settings as the component they serve. */}}
+{{- define "incidentrelay.migrationContainer" -}}
+{{- $component := .component -}}
+{{- $service := .service -}}
+{{- with .root }}
+- name: {{ $service }}
+  image: {{ include "incidentrelay.image" . }}
+  imagePullPolicy: {{ .Values.image.pullPolicy }}
+  {{- with .Values.securityContext }}
+  securityContext:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  env:
+    - name: INCIDENTRELAY_CONFIG_FILE
+      value: /etc/incidentrelay/incidentrelay.conf
+    - name: INCIDENTRELAY_SERVICE
+      value: {{ $service }}
+    {{- include "incidentrelay.customCAEnv" . | nindent 4 }}
+    {{- with include "incidentrelay.configFromEnv" . }}
+    {{- . | trim | nindent 4 }}
+    {{- end }}
+    {{- with $component.extraEnv }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $component.resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  volumeMounts:
+    {{- include "incidentrelay.volumeMounts" . | nindent 4 }}
 {{- end }}
 {{- end }}

@@ -1,5 +1,11 @@
 from app.modules.user_colors import user_color
-from app.modules.db import maintenance_repo, business_services_repo, notification_policies_repo
+from app.modules.db import (
+    business_services_repo,
+    maintenance_repo,
+    notification_policies_repo,
+    orchestrations_repo,
+)
+from app.modules.db.models import EventOrchestrationVersion, OrchestrationExecution
 from app.services.incidents.responder_display import responder_target_label
 from app.services.serializers.business_services import serialize_business_service_incident_impact, \
     serialize_alert_group_business_impact_summary
@@ -299,6 +305,7 @@ def serialize_alert(
         "escalation_rule_id": escalation_rule.id if escalation_rule else None,
         "escalation_rule_position": escalation_rule.position if escalation_rule else None,
         "escalation_rule_target_type": escalation_rule.target_type if escalation_rule else None,
+        "escalation_rule_role": escalation_rule.target_on_call_role if escalation_rule else None,
         "next_escalation_at": serialize_utc_datetime(getattr(alert, "next_escalation_at", None)),
         "last_escalated_at": serialize_utc_datetime(getattr(alert, "last_escalated_at", None)),
         "escalation_repeat_count": getattr(alert, "escalation_repeat_count", 0),
@@ -690,6 +697,8 @@ def serialize_alert_group(
         "escalation_rule_id": group.escalation_rule_id,
         "escalation_rule_position": group.escalation_rule.position if group.escalation_rule else None,
         "escalation_rule_target_type": group.escalation_rule.target_type if group.escalation_rule else None,
+        "escalation_rule_role": group.escalation_rule.target_on_call_role if group.escalation_rule else None,
+        "escalation_recipient_ids": group.escalation_recipient_ids,
         "team_escalation_enabled": group.team.escalation_enabled if group.team else None,
         "maintenance_suppressed": group.maintenance_suppressed,
         "orchestration_suppressed": bool(
@@ -755,6 +764,8 @@ def serialize_alert_comment(comment):
             "color": user_color(user),
         } if user else None,
         "body": comment.body,
+        "source": comment.source,
+        "author_is_fallback": comment.author_is_fallback,
         "created_at": created_at,
         "updated_at": updated_at,
         "edited": bool(
@@ -839,9 +850,56 @@ def serialize_alert_explain_step(row):
     }
 
 
+def _include_historical_execution_metadata(steps):
+    """Fill older Explain snapshots from their original execution records."""
+    missing = {}
+    for step in steps:
+        if step["stage"] != "orchestration":
+            continue
+        runtime = step["data"].get("orchestration")
+        if not isinstance(runtime, dict):
+            continue
+        key = "executions" if runtime.get("executions") else "steps"
+        runs = runtime.get(key) or []
+        historical = [
+            index for index, run in enumerate(runs)
+            if isinstance(run, dict) and run.get("execution_id")
+            and (run.get("version_number") is None or not run.get("created_at"))
+        ]
+        if not historical:
+            continue
+        runs = list(runs)
+        step["data"] = {**step["data"], "orchestration": {**runtime, key: runs}}
+        for index in historical:
+            run = runs[index] = dict(runs[index])
+            missing.setdefault(run["execution_id"], []).append(run)
+
+    if not missing:
+        return
+    rows = orchestrations_repo.executions_with_versions(
+        OrchestrationExecution.id, OrchestrationExecution.version, OrchestrationExecution.created_at,
+    ).where(OrchestrationExecution.id.in_(list(missing)))
+    for row in rows:
+        for run in missing.pop(row.id):
+            run["version_number"] = row.version.version_number
+            run["created_at"] = serialize_utc_datetime(row.created_at)
+
+    # A retained Explain trace can outlive its execution audit row.
+    if missing:
+        retained = [run for runs in missing.values() for run in runs if run.get("version_id")]
+        version_ids = {run["version_id"] for run in retained}
+        versions = dict(EventOrchestrationVersion.select(
+            EventOrchestrationVersion.id, EventOrchestrationVersion.version_number,
+        ).where(EventOrchestrationVersion.id.in_(version_ids)).tuples())
+        for run in retained:
+            run["version_number"] = versions.get(run["version_id"])
+
+
 def serialize_alert_explain_trace(row, steps=None):
     started_at = serialize_utc_datetime(getattr(row, "started_at", None))
     finished_at = serialize_utc_datetime(getattr(row, "finished_at", None))
+    serialized_steps = [serialize_alert_explain_step(step) for step in steps or ()]
+    _include_historical_execution_metadata(serialized_steps)
 
     return {
         "id": row.id,
@@ -859,10 +917,7 @@ def serialize_alert_explain_trace(row, steps=None):
         "result": row.result or {},
         "started_at": started_at,
         "finished_at": finished_at,
-        "steps": [
-            serialize_alert_explain_step(step)
-            for step in (steps or [])
-        ],
+        "steps": serialized_steps,
     }
 
 

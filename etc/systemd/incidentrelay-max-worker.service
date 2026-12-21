@@ -1,0 +1,22 @@
+[Unit]
+Description=IncidentRelay MAX ChatOps worker
+After=network.target
+
+[Service]
+Type=simple
+User=incidentrelay
+Group=incidentrelay
+WorkingDirectory=/var/www/incidentrelay
+Environment=INCIDENTRELAY_CONFIG_FILE=/etc/incidentrelay/incidentrelay.conf
+Environment=PYTHONUNBUFFERED=1
+Environment=PROMETHEUS_MULTIPROC_DIR=/run/incidentrelay/metrics
+RuntimeDirectory=incidentrelay
+RuntimeDirectoryMode=0755
+ExecStart=/usr/bin/python3 -m app.max_worker
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

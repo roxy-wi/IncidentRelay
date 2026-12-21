@@ -133,6 +133,7 @@ config:
     file: /var/log/incidentrelay/incidentrelay.log
     scheduler_file: /var/log/incidentrelay/incidentrelay-scheduler.log
     telegram_worker_file: /var/log/incidentrelay/incidentrelay-telegram-worker.log
+    max_worker_file: /var/log/incidentrelay/incidentrelay-max-worker.log
     slack_worker_file: /var/log/incidentrelay/incidentrelay-slack-worker.log
   mattermost:
     # Deprecated fallback for existing bot channels without a callback_secret.
@@ -194,6 +195,21 @@ persistence:
   existingClaim: ""
   annotations: {}
 
+# One schema migration Job per release revision, for SQLite and PostgreSQL.
+# Disable only if your deployment pipeline applies migrations separately.
+migrationJob:
+  enabled: true
+  # These pod settings are independent of web and the wait init containers.
+  resources: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  # With a shared PVC the Job also has to run on the web pod's node.
+  affinity: {}
+  # Inherit web.extraEnv, replace matching names and append Job-only entries.
+  extraEnv: []
+
 web:
   replicaCount: 1
   # Recreate is the safe default while SQLite lives on the shared PVC:
@@ -202,11 +218,6 @@ web:
   # PostgreSQL feel free to switch to RollingUpdate.
   strategy:
     type: Recreate
-  # Run database migrations in the entrypoint before gunicorn starts.
-  # Keep replicaCount at 1 while this is on: several pods starting at
-  # once would race on the migrations. To scale web, set this to false
-  # and run migrations out of band (`python app/migrate.py migrate`).
-  runMigrations: true
   port: 8080
   gunicorn:
     workers: 1
@@ -237,6 +248,19 @@ scheduler:
 # configured bot (it idles), disable it if you do not use Telegram.
 telegram:
   enabled: true
+  strategy:
+    type: Recreate
+  resources: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraEnv: []
+
+# MAX worker handles polling and the durable webhook inbox.
+max:
+  enabled: false
   strategy:
     type: Recreate
   resources: {}

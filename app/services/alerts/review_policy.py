@@ -1,6 +1,16 @@
 """Apply a team's classification policy to technical alert groups."""
 
+from typing import Literal, get_args
+
 from app.modules.db.models import AlertGroupReview
+
+
+AlertClassification = Literal[
+    "incident", "false_positive", "duplicate", "known_issue",
+    "no_action_required", "planned_activity", "test_alert", "other",
+]
+ALERT_CLASSIFICATIONS = get_args(AlertClassification)
+LINKED_CLASSIFICATIONS = ("incident", "duplicate")
 
 
 class ClassificationRequired(ValueError):

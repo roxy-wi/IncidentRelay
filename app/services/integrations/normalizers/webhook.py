@@ -8,6 +8,7 @@ from app.services.integrations.normalizers.common import (
     make_dedup_key,
     normalize_label_value,
 )
+from app.services.integrations.normalizers.slack import is_slack_webhook, slack_webhook_fields
 from app.services.severity import normalize_severity
 
 
@@ -166,11 +167,27 @@ def _normalize_pagerduty_events_v2(payload):
 
 
 def normalize_webhook(payload):
-    """Normalize a generic or PagerDuty Events API v2 webhook payload."""
+    """Normalize a generic, Slack, or PagerDuty Events API v2 webhook payload."""
 
     if is_pagerduty_events_v2(payload):
         return _normalize_pagerduty_events_v2(payload)
 
+    if is_slack_webhook(payload):
+        defaults = slack_webhook_fields(payload)
+        if defaults.get("title"):
+            payload = {**defaults, **payload, "title": defaults["title"]}
+            if "labels" in defaults and isinstance(payload.get("labels"), dict):
+                payload["labels"] = {**defaults["labels"], **payload["labels"]}
+
+    return _normalize_generic_webhook(payload, "webhook")
+
+
+def normalize_yandex_monium(payload):
+    """Use the Cloud Function's stable fingerprint for each Monium sub-alert."""
+    return _normalize_generic_webhook(payload, "yandex_monium")
+
+
+def _normalize_generic_webhook(payload, source):
     labels = dict(payload.get("labels") or {})
 
     event_link = first_event_link(
@@ -194,11 +211,11 @@ def normalize_webhook(payload):
 
     return [
         {
-            "source": "webhook",
+            "source": source,
             "team_slug": payload.get("team") or labels.get("team") or labels.get("oncall_team"),
             "external_id": payload.get("external_id"),
             "dedup_key": payload.get("fingerprint")
-                         or make_dedup_key("webhook", payload.get("external_id"), title, labels),
+                         or make_dedup_key(source, payload.get("external_id"), title, labels),
             "title": title,
             "message": payload.get("message") or "",
             "severity": normalize_severity(payload.get("severity")) or "info",

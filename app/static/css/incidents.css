@@ -246,10 +246,18 @@ body.md-theme .incidents-inline-form > .btn {justify-self:end;width:auto;align-s
 
 /* Incident-specific content spacing; section headers use workspace_sections.css. */
 body.md-theme .incidents-workspace .incidents-operation-grid { padding: 20px; }
-body.md-theme #incident-merge { padding: 0 20px 20px; }
-body.md-theme #incident-merge summary { cursor: pointer; font-weight: 600; }
-body.md-theme #incident-merge[open] summary { margin-bottom: 12px; }
-body.md-theme #incident-merge-result { overflow-wrap: anywhere; }
+body.md-theme :is(#incident-merge, #incident-split) { padding: 0 20px 20px; }
+body.md-theme :is(#incident-merge, #incident-split) summary { cursor: pointer; font-weight: 600; }
+body.md-theme :is(#incident-merge, #incident-split)[open] summary { margin-bottom: 12px; }
+body.md-theme :is(#incident-merge-result, #incident-split-result) { overflow-wrap: anywhere; }
+body.md-theme #incident-split fieldset { border: 0; min-width: 0; margin: 0; padding: 0; }
+body.md-theme #incident-split legend { font-weight: 600; padding: 0 0 4px; }
+body.md-theme #incident-split fieldset > div { max-height: 14rem; overflow: auto; }
+body.md-theme #incident-split fieldset label {
+    display: flex; align-items: baseline; gap: 8px; padding: 5px 0;
+    cursor: pointer; overflow-wrap: anywhere; font-weight: normal;
+}
+body.md-theme #incident-split input[type="checkbox"] { flex: 0 0 auto; width: auto; }
 body.md-theme .incidents-workspace .incidents-linked-groups { padding: 20px 20px 16px; }
 body.md-theme .incidents-workspace .incidents-link-controls { padding: 0 20px 20px; }
 body.md-theme .incidents-workspace .incidents-collaboration-card > .incidents-collection,
@@ -307,3 +315,15 @@ body.md-theme .incidents-service-resources a:hover { text-decoration: underline;
 .incidents-workspace .event-content { min-width: 0; overflow-wrap: anywhere; }
 .incidents-workspace .incidents-service-resources a { overflow-wrap: anywhere; }
 .incidents-workspace .incidents-service-impact { margin-top: 6px; font-size: 13px; }
+
+#incident-participant-choices { min-width: 0; margin: 0; border: 0; padding: 0; }
+#incident-participant-choices legend { padding: 0; margin-bottom: 5px; }
+#incident-participant-user { display: grid; max-height: 15rem; overflow-y: auto; gap: 2px; }
+#incident-participant-user .incident-person-choice {
+    display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; cursor: pointer;
+}
+.incident-person-choice input { flex: none; margin: 0; }
+.incident-person-choice span { overflow-wrap: anywhere; }
+.incident-duty-schedules { display: block; overflow-wrap: anywhere; font-weight: 400; }
+.incident-choice-heading { font-weight: 600; }
+#incident-participant-duty-status:not(:empty) { display: block; margin-top: 4px; }

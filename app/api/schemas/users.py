@@ -47,7 +47,6 @@ class UserFieldsSchema(ApiModel):
         default=None,
         max_length=CONTACT_ID_MAX_LENGTH,
     )
-    max_user_id: str | None = Field(default=None, pattern=MAX_USER_ID_PATTERN)
 
     @field_validator("phone")
     @classmethod
@@ -59,6 +58,7 @@ class UserFieldsSchema(ApiModel):
 class UserCreateSchema(UserFieldsSchema):
     """Validate global-admin user creation input."""
 
+    max_user_id: str | None = Field(default=None, pattern=MAX_USER_ID_PATTERN)
     active: bool = True
     is_admin: bool = False
     password: str | None = Field(default=None, min_length=8, max_length=256)
@@ -93,6 +93,7 @@ class UserUpdateSchema(UserFieldsSchema):
     They update the user's active group membership from the Users page.
     """
 
+    max_user_id: str | None = Field(default=None, pattern=MAX_USER_ID_PATTERN)
     active: bool = True
     is_admin: bool = False
     password: str | None = Field(default=None, min_length=8, max_length=256)

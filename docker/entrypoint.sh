@@ -30,7 +30,7 @@ fi
 # config changes take effect; shared keys the mounted config leaves empty are
 # carried over from the previous copy.
 if [ "$CONFIG_FILE" = "/etc/incidentrelay/incidentrelay.conf" ]; then
-  RUNTIME_CONFIG="/var/lib/incidentrelay/incidentrelay.conf"
+  RUNTIME_CONFIG=/var/lib/incidentrelay/incidentrelay.conf
   python - "$CONFIG_FILE" "$RUNTIME_CONFIG" <<'PY_CONFIG'
 import configparser
 import fcntl
@@ -223,6 +223,17 @@ fi
 # root mkdir outside the two trusted runtime paths.
 mkdir -p "$PROMETHEUS_MULTIPROC_DIR"
 
+# Kubernetes runs migrations once per release. Neither of these short-lived
+# containers should continue into a web server or a background worker.
+case "$SERVICE" in
+  migrate)
+    exec python app/migrate.py migrate
+    ;;
+  wait-for-migrations)
+    exec python app/migrate.py wait
+    ;;
+esac
+
 if [ "${INCIDENTRELAY_RUN_MIGRATIONS:-0}" = "1" ]; then
   echo "Running database migrations..."
   python app/migrate.py migrate
@@ -236,6 +247,7 @@ case "$SERVICE" in
       --threads "${INCIDENTRELAY_WEB_THREADS:-4}" \
       --timeout "${INCIDENTRELAY_WEB_TIMEOUT:-120}" \
       --access-logfile "-" \
+      --logger-class app.modules.gunicorn_logger.WebhookSafeLogger \
       --error-logfile "-" \
       "app:create_app()"
     ;;
@@ -246,6 +258,9 @@ case "$SERVICE" in
   telegram)
     exec python -m app.telegram_worker
     ;;
+  max)
+    exec python -m app.max_worker
+    ;;
   slack)
     exec python -m app.slack_worker
     ;;
@@ -255,7 +270,7 @@ case "$SERVICE" in
 
   *)
     echo "Unknown INCIDENTRELAY_SERVICE: $SERVICE"
-    echo "Allowed values: web, scheduler, telegram, slack, shell"
+    echo "Allowed values: web, scheduler, telegram, max, slack, migrate, wait-for-migrations, shell"
     exit 1
     ;;
 esac

@@ -7,12 +7,7 @@ from pydantic import AwareDatetime, Field, StringConstraints, field_validator, m
 from app.api.schemas.base import ApiModel
 from app.modules.db.alert_search import parse_label_search
 from app.modules.db.query_filters import normalize_filter_values
-
-
-AlertClassification = Literal[
-    "incident", "false_positive", "duplicate", "known_issue",
-    "no_action_required", "planned_activity", "test_alert", "other",
-]
+from app.services.alerts.review_policy import AlertClassification
 
 
 class AlertReviewVersion(ApiModel):
@@ -140,6 +135,7 @@ class AlertListQuerySchema(ApiModel):
     assigned_to_me: bool = False
     involvement: Literal["assigned", "responder", "stakeholder", "any"] | None = None
     shelved: bool = False
+    incident_draft: bool = False
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=25, ge=1, le=100)
     sort: str = Field(

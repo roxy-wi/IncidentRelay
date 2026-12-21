@@ -245,6 +245,28 @@ class AlertExplainTrace:
 
         return self
 
+    def group_action(self, execution_ids, code, result, group_id, *, role=None):
+        """Complete the pre-routing rule snapshots before flushing this intake."""
+        for step in self._pending_steps:
+            if step["stage"] != "orchestration":
+                continue
+            runtime = step["data"].get("orchestration") or {}
+            for run in runtime.get("executions", ()):
+                if run.get("execution_id") in execution_ids:
+                    if code == "hooks":
+                        run["trace"].setdefault(code, []).append(result)
+                    elif role:
+                        run["trace"].setdefault(code, {})[role] = result
+                    else:
+                        run["trace"][code] = result
+        applied = result["outcome"] in {"created", "linked", "classified", "drafted", "assigned", "scheduled"}
+        title = {"classification_automation": "Alert group classification", "hooks": "Alert group trigger"}
+        self.step(
+            "orchestration", code, "success" if applied else "skipped",
+            title.get(code, "Incident automation"),
+            result["outcome"], alert_group_id=group_id, **result, **({"role": role} if role else {}),
+        )
+
     def _flush_steps(self):
         if not self._pending_steps or self.row is None:
             return
@@ -706,7 +728,18 @@ class AlertExplainTrace:
         *,
         rotation=None,
         next_escalation_at=None,
+        recipients=None,
     ):
+        if recipients is not None and not assignee:
+            self.step(
+                "assignment",
+                "role_recipients_selected" if recipients else "assignee_missing",
+                "success" if recipients else "warning",
+                "On-call recipients selected" if recipients else "No eligible on-call users",
+                recipient_ids=recipients,
+                next_escalation_at=_iso(next_escalation_at),
+            )
+            return
         self.step(
             "assignment",
             "assignee_selected" if assignee else "assignee_missing",

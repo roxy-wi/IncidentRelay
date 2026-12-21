@@ -358,9 +358,41 @@ def test_execution_and_shadow_metrics_api_are_visible_to_viewer(client, db):
     )
 
     assert executions.status_code == 200
-    assert len(executions.get_json()) == 1
+    assert len(executions.get_json()["items"]) == 1
+    assert executions.get_json()["pagination"]["page_size"] == 25
     assert metrics.status_code == 200
     assert metrics.get_json()["metrics"]["executions"] == 1
+
+
+def test_execution_pages_reach_older_rows_and_count_only_this_orchestration(client):
+    group = create_group()
+    headers = _headers(create_user(group=group, group_role="viewer"))
+    orchestration, version = _fixture(group)
+    path = f"/api/event-orchestrations/{orchestration.id}/executions"
+    empty = client.get(path, headers=headers).get_json()
+    assert empty["items"] == [] and empty["pagination"]["total_items"] == 0
+
+    OrchestrationExecution.insert_many([
+        {"group": group.id, "orchestration": orchestration.id, "version": version.id,
+         "source": str(index)} for index in range(102)
+    ]).execute()
+    other_group = create_group()
+    other, other_version = _fixture(other_group)
+    OrchestrationExecution.create(group=other_group, orchestration=other, version=other_version)
+
+    first = client.get(path, headers=headers, query_string={"page_size": 500}).get_json()
+    assert len(first["items"]) == first["pagination"]["page_size"] == 100
+    assert first["items"][0]["source"] == "101" and first["items"][-1]["source"] == "2"
+    assert "trace" not in first["items"][0]
+    last = client.get(path, headers=headers, query_string={
+        "page_size": 100, "page": 3, "include_trace": 1,
+    }).get_json()
+    assert [row["source"] for row in last["items"]] == ["1", "0"]
+    assert "trace" in last["items"][0]
+    assert last["pagination"] == {
+        "page": 2, "page_size": 100, "total_items": 102, "total_pages": 2,
+        "from": 101, "to": 102, "has_next": False, "has_prev": True,
+    }
 
 
 def test_replay_api_rejects_alert_from_another_group(client, db):

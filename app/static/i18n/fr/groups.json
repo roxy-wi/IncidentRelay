@@ -1,4 +1,6 @@
 {
+  "groups.form.default_interface_style": "Apparence par défaut du groupe",
+  "groups.form.application_default": "Par défaut dans l’application",
   "groups.summary.groups": "Groupes",
   "groups.summary.groups_hint": "Groupes d’accès visibles",
   "groups.summary.active": "Actifs",

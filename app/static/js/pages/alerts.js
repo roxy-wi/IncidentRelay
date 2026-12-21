@@ -8,8 +8,8 @@ let currentShelveBulkMode = false;
 let currentShelveSuccessCallback = null;
 const ALERT_EVENTS_PAGE_SIZE = 50;
 let currentDetailsActiveTab = "summary";
-let currentDetailsExplainLoadedAlertId = null;
-let currentDetailsExplainTraceId = null;
+let pinnedExplainTraceId = null;
+let explainLoadGeneration = 0;
 let alertsCache = [];
 let alertsAutoRefreshTimer = null;
 let alertsHasLoaded = false;
@@ -470,6 +470,9 @@ function buildAlertsStateParams(options) {
     if ($("#shelved-only-filter").is(":checked")) {
         params.set("shelved", "1");
     }
+    if ($("#incident-draft-filter").is(":checked")) {
+        params.set("incident_draft", "1");
+    }
 
     params.set("page", String(alertsCurrentPage || 1));
     params.set("page_size", String(alertsPageSize || 25));
@@ -529,6 +532,12 @@ function openAlertDetailsPage(alertId) {
 }
 
 function syncAlertDetailsFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const traceId = params.get("trace_id") || params.get("explain_trace_id");
+    if (traceId) {
+        openAlertDetailsForTrace(traceId);
+        return;
+    }
     const alertId = getAlertIdFromPath(window.location.pathname);
     if (!alertId) {
         if (alertDetailsModal().hasClass("is-open")) {
@@ -536,10 +545,13 @@ function syncAlertDetailsFromUrl() {
         }
         return;
     }
+    const childMatch = /^#alert-(\d+)$/.exec(window.location.hash);
+    const childId = childMatch ? Number(childMatch[1]) : null;
     if (currentDetailsAlertId === alertId && alertDetailsModal().hasClass("is-open")) {
+        if (childId) focusAlertChildOccurrence(childId);
         return;
     }
-    showAlertDetails(alertId);
+    showAlertDetails(alertId, childId);
 }
 
 function alertDuration(alert) {
@@ -1069,6 +1081,9 @@ function renderActiveAlertFilters() {
             value: i18n.t("alerts.status.shelved")
         });
     }
+    if ($("#incident-draft-filter").is(":checked")) {
+        chips.push({label: i18n.t("alerts.filters.status"), value: i18n.t("alert_details.draft.title")});
+    }
 
     if (typeof selectedTeamId === "function" && selectedTeamId()) {
         chips.push({label: i18n.t("alerts.filters.team"), value: getSelectedTeamLabel()});
@@ -1104,6 +1119,10 @@ function getSelectedTeamLabel() {
 }
 function renderAlertsTable(alerts) {
     const tbody = $("#alerts-table");
+    // Keep expanded alert details readable when auto-refresh rebuilds the list.
+    const expanded = new Set(tbody.find(".alert-row-details[open]").map(function () {
+        return this.dataset.alertKey;
+    }).get());
     tbody.empty();
 
     pruneAlertGroupSelectionToCurrentPage(alerts);
@@ -1118,14 +1137,16 @@ function renderAlertsTable(alerts) {
         return;
     }
 
+    const expandable = getComputedStyle(document.documentElement)
+        .getPropertyValue("--ir-alert-title-layout").trim() === "expandable";
     alerts.forEach(function (alert) {
-        tbody.append(renderAlertPageRow(alert));
+        tbody.append(renderAlertPageRow(alert, expanded, expandable));
     });
 
     updateAlertsPageSelectAllState();
 }
 
-function renderAlertPageRow(alert) {
+function renderAlertPageRow(alert, expanded, expandable) {
     const row = $("<tr>").addClass("alerts-row alerts-row-" + normalizeAlertValue(alert.status));
 
     const canRespond = canRespondObject(alert);
@@ -1187,23 +1208,34 @@ function renderAlertPageRow(alert) {
         )
     );
 
+    const titleCell = $("<td>").addClass("alert-title-cell");
+    const subtitle = $("<div>").addClass("table-subtitle").text(buildAlertSubtitle(alert));
+    const groupCount = $("<div>").addClass("table-subtitle")
+        .text(alertGroupCountLabel(alert)).toggle(isAlertGroup(alert));
+    if (expandable) {
+        const key = (isAlertGroup(alert) ? "group:" : "alert:") + alert.id;
+        const details = $("<details>").addClass("alert-row-details").attr("data-alert-key", key)
+            .prop("open", expanded?.has(key) || false)
+            .append($("<summary>").text(alert.title || "-"));
+        if (alert.message) {
+            details.append($("<p>").addClass("alert-row-message").text(alert.message));
+        }
+        titleCell.append(details.append(subtitle, groupCount));
+        if (alert.service_id) {
+            titleCell.append($("<div>").addClass("table-subtitle").text(alertServiceLabel(alert)));
+        }
+    } else {
+        titleCell.append($("<div>").addClass("table-title").text(alert.title || "-"));
+    }
+
     row.append(
-        $("<td>")
-            .addClass("alert-title-cell")
-            .append($("<div>").addClass("table-title").text(alert.title || "-"))
+        titleCell
             .append(alert.classification
                 ? alertClassificationBadge(alert.classification, i18n.t("alert_details.review." + alert.classification))
                 : null)
             .append(alert.review_required ? uiStatusBadge(i18n.t("alert_details.review.review_required"), "warning") : null)
-            .append(
-                $("<div>").addClass("table-subtitle").text(buildAlertSubtitle(alert))
-            )
-            .append(
-                $("<div>")
-                    .addClass("table-subtitle")
-                    .text(alertGroupCountLabel(alert))
-                    .toggle(isAlertGroup(alert))
-            )
+            .append(alert.has_incident_draft ? uiStatusBadge(i18n.t("alert_details.draft.title"), "warning") : null)
+            .append(expandable ? null : [subtitle, groupCount])
             .append(renderAlertCorrelationBadges(alert))
             .append(renderAlertBusinessImpactBadges(alert))
             .append($("<div>").addClass("table-age").text(i18n.t("alerts.table.age", {value: alertDuration(alert)})))
@@ -1324,7 +1356,7 @@ function renderEscalationCell(alert) {
                 $("<div>")
                     .addClass("alerts-subtitle")
                     .text(
-                        i18n.t("alert_details.escalation.rule", {position: alert.escalation_rule_position, target: alert.escalation_rule_target_type || "-"})
+                        i18n.t("alert_details.escalation.rule", {position: alert.escalation_rule_position, target: alertEscalationTargetLabel(alert)})
                     )
             );
         }
@@ -1364,12 +1396,21 @@ function alertEscalationModeLabel(alert) {
     return i18n.t("alert_details.escalation.simple_rotation");
 }
 
+function alertEscalationTargetLabel(alert) {
+    if (!alert.escalation_rule_role) {
+        return alert.escalation_rule_target_type || "-";
+    }
+    const role = rotationRoleLabel(alert.escalation_rule_role);
+    const count = Array.isArray(alert.escalation_recipient_ids) ? " (" + alert.escalation_recipient_ids.length + ")" : "";
+    return i18n.t("escalations.rules.on_call_role") + " · " + role + count;
+}
+
 function alertPolicyRuleLabel(alert) {
     if (!alert.escalation_rule_position) {
         return "-";
     }
 
-    const targetType = alert.escalation_rule_target_type || "-";
+    const targetType = alertEscalationTargetLabel(alert);
 
     return "#" + alert.escalation_rule_position + " / " + targetType;
 }
@@ -1412,15 +1453,15 @@ function setAlertDetailsTab(tabName) {
             .prop("hidden", !isActive);
     });
 
-    if (tabName === "explain") {
+    if (tabName === "explain" && !pinnedExplainTraceId) {
         loadAlertExplainForCurrentDetails();
     }
 }
 
 function resetAlertDetailsTabs(alertId) {
     currentDetailsActiveTab = "summary";
-    currentDetailsExplainLoadedAlertId = null;
-    currentDetailsExplainTraceId = null;
+    ++explainLoadGeneration;
+    pinnedExplainTraceId = null;
 
     renderAlertExplainEmpty(i18n.t("alert_details.explain.open_tab"));
     setAlertDetailsTab("summary");
@@ -1545,6 +1586,12 @@ function renderAlertExplainOrchestration(item, runtime, shownExecutions) {
         const card = $("<div>").addClass("alert-explain-execution");
         const summary = $("<div>").append($("<strong>").text(title));
         const facts = [];
+        if (run.version_number != null || run.version_id) {
+            facts.push(i18n.t("orchestrations.table.version") + " " + orchestrationVersionLabel(run));
+        }
+        if (run.created_at) {
+            facts.push(i18n.t("orchestrations.executions.processed_at") + " " + formatDateTime(run.created_at));
+        }
         if (run.scope) facts.push(i18n.t("orchestrations.scope." + run.scope, {}, run.scope));
         const mode = run.mode || trace?.mode;
         if (mode) facts.push(i18n.t("orchestrations.mode." + mode, {}, mode));
@@ -1670,7 +1717,7 @@ function pickLatestAlertExplainTrace(traces) {
         })[0];
 }
 
-function loadAlertExplainTrace(traceId) {
+function loadAlertExplainTrace(traceId, generation) {
     if (!traceId) {
         renderAlertExplainEmpty(i18n.t("alert_details.explain.none_selected"));
         return;
@@ -1679,30 +1726,28 @@ function loadAlertExplainTrace(traceId) {
     renderAlertExplainLoading(i18n.t("alert_details.explain.loading"));
 
     apiGet("/api/alert-groups/explain/" + encodeURIComponent(traceId), function (trace) {
-        currentDetailsExplainTraceId = trace.trace_id;
+        if (generation !== explainLoadGeneration) return;
         renderAlertExplainSummary(trace);
         renderAlertExplainSteps(trace.steps || []);
     });
 }
 
 function loadAlertExplainForCurrentDetails() {
+    const generation = ++explainLoadGeneration;
     if (!currentDetailsAlertId) {
-        if (currentDetailsExplainTraceId) {
-            return;
+        if (pinnedExplainTraceId) {
+            loadAlertExplainTrace(pinnedExplainTraceId, generation);
+        } else {
+            renderAlertExplainEmpty(i18n.t("alert_details.explain.no_incident"));
         }
-
-        renderAlertExplainEmpty(i18n.t("alert_details.explain.no_incident"));
         return;
     }
 
-    if (currentDetailsExplainLoadedAlertId === currentDetailsAlertId) {
-        return;
-    }
-
-    currentDetailsExplainLoadedAlertId = currentDetailsAlertId;
+    pinnedExplainTraceId = null;
     renderAlertExplainLoading(i18n.t("alert_details.explain.loading_many"));
 
     apiGet("/api/alert-groups/" + encodeURIComponent(currentDetailsAlertId) + "/explain", function (traces) {
+        if (generation !== explainLoadGeneration) return;
         const latestTrace = pickLatestAlertExplainTrace(traces);
 
         if (!latestTrace) {
@@ -1710,11 +1755,11 @@ function loadAlertExplainForCurrentDetails() {
             return;
         }
 
-        loadAlertExplainTrace(latestTrace.trace_id);
+        loadAlertExplainTrace(latestTrace.trace_id, generation);
     });
 }
 
-function showAlertDetails(alertId) {
+function showAlertDetails(alertId, childId) {
     RelatedChanges.clear("alert");
     const isDifferentAlert = currentDetailsAlertId !== alertId;
     currentDetailsAlertId = alertId;
@@ -1727,6 +1772,7 @@ function showAlertDetails(alertId) {
     ) {
         currentDetailsAlertCanRespond = false;
         renderAlertReview(null, initialModal);
+        renderIncidentDraft(null, initialModal);
         resetAlertDetailsTabs(alertId);
 
         initialModal.find("#alert-details-title").text(
@@ -1787,6 +1833,7 @@ function showAlertDetails(alertId) {
         });
         renderAlertDetailsActionBar(alert, modal);
         renderAlertReview(alert, modal);
+        renderIncidentDraft(alert, modal);
         currentDetailsAlertShelved = Boolean(alert.shelved || (alert.shelve && alert.shelve.active));
 
         modal.find("#alert-details-title").text(alert.title || i18n.t("alert_details.entity.alert_number", {id: alert.id}));
@@ -1822,7 +1869,7 @@ function showAlertDetails(alertId) {
             });
         }
 
-        modal.find("#modal-alert-create-incident").toggle(currentDetailsAlertCanRespond);
+        modal.find("#modal-alert-create-incident").toggle(currentDetailsAlertCanRespond && !alert.incident_draft);
 
         if (!currentDetailsAlertCanRespond || normalizeAlertValue(alert.status) === "resolved") {
             modal.find("#modal-alert-ack").hide();
@@ -1839,6 +1886,7 @@ function showAlertDetails(alertId) {
         }
 
         openAlertDetailsModal();
+        if (childId) focusAlertChildOccurrence(childId);
     }, function (xhr) {
         if (currentDetailsAlertId !== alertId) {
             return;
@@ -2921,6 +2969,9 @@ function focusAlertChildOccurrence(childAlertId) {
 
 function alertEventTypeLabel(eventType) {
     const labels = {
+        incident_draft_created: i18n.t("alert_details.draft.created"),
+        incident_draft_confirmed: i18n.t("alert_details.draft.confirmed"),
+        incident_draft_dismissed: i18n.t("alert_details.draft.dismissed"),
         alert_classification_set: i18n.t("alert_details.events.classification_set"),
         alert_classification_changed: i18n.t("alert_details.events.classification_changed"),
         alert_classification_cleared: i18n.t("alert_details.events.classification_cleared"),
@@ -3104,8 +3155,8 @@ function closeAlertDetailsModal(options) {
     currentDetailsAlertId = null;
     currentDetailsAlertCanRespond = false;
     currentDetailsActiveTab = "summary";
-    currentDetailsExplainLoadedAlertId = null;
-    currentDetailsExplainTraceId = null;
+    ++explainLoadGeneration;
+    pinnedExplainTraceId = null;
 
     if (options.updateUrl === false) {
         return;
@@ -3235,6 +3286,7 @@ function applyAlertsQueryParams() {
         "checked",
         isAlertBoolQueryParamEnabled(params, "shelved")
     );
+    $("#incident-draft-filter").prop("checked", isAlertBoolQueryParamEnabled(params, "incident_draft"));
 
     alertsCurrentPage = parseInt(params.get("page") || "1", 10) || 1;
     alertsPageSize = parseInt(params.get("page_size") || "25", 10) || 25;
@@ -3248,14 +3300,15 @@ function applyAlertsQueryParams() {
 $(document).on("click", "#reload-alerts", function () {
     loadAlerts();
 });
+const alertFilterSelector = [
+    "#status-filter", "#severity-filter", "#priority-filter", "#alerts-classification-filter",
+    "#alerts-service-filter", "#alerts-involvement-filter", "#shelved-only-filter", "#incident-draft-filter"
+].join(", ");
 $(document)
-    .off(
-        "change.tableFilters",
-        "#status-filter, #severity-filter, #priority-filter, #alerts-classification-filter, #alerts-service-filter, #alerts-involvement-filter, #shelved-only-filter"
-    )
+    .off("change.tableFilters", alertFilterSelector)
     .on(
         "change.tableFilters",
-        "#status-filter, #severity-filter, #priority-filter, #alerts-classification-filter, #alerts-service-filter, #alerts-involvement-filter, #shelved-only-filter",
+        alertFilterSelector,
         function () {
             if (
                 typeof isTableFilterSilent === "function"
@@ -3354,8 +3407,6 @@ $(document).on("click", "[data-alert-details-tab]", function () {
     setAlertDetailsTab($(this).data("alert-details-tab"));
 });
 $(document).on("click", "#alert-explain-refresh", function () {
-    currentDetailsExplainLoadedAlertId = null;
-    currentDetailsExplainTraceId = null;
     loadAlertExplainForCurrentDetails();
 });
 $(document).on("click", "#close-alert-details", closeAlertDetailsModal);
@@ -3588,16 +3639,6 @@ window.addEventListener("popstate", function () {
 });
 initTableMultiSelects(document);
 loadManualIncidentPermissions();
-
-const initialExplainTraceId =
-    getAlertsQueryParam("trace_id") ||
-    getAlertsQueryParam("explain_trace_id");
-
-if (initialExplainTraceId) {
-    window.setTimeout(function () {
-        openAlertDetailsForTrace(initialExplainTraceId);
-    }, 100);
-}
 
 $(document).on("click", "#alerts-select-page", function (event) {
     event.stopPropagation();
@@ -3839,8 +3880,10 @@ function openAlertDetailsForTrace(traceId) {
         return;
     }
 
+    const generation = ++explainLoadGeneration;
     $.getJSON(`/api/alert-groups/explain/${encodeURIComponent(traceId)}`)
         .done((trace) => {
+            if (generation !== explainLoadGeneration) return;
             closeAlertExplainLookupModal();
 
             const modal = alertDetailsModal();
@@ -3848,10 +3891,10 @@ function openAlertDetailsForTrace(traceId) {
             currentDetailsAlertId = trace.group_id || null;
             currentDetailsAlertCanRespond = false;
             currentDetailsActiveTab = "explain";
-            currentDetailsExplainTraceId = trace.trace_id;
-            currentDetailsExplainLoadedAlertId = trace.group_id || null;
+            pinnedExplainTraceId = trace.trace_id;
 
             renderAlertReview(null, modal);
+            renderIncidentDraft(null, modal);
             modal.find("#alert-details-title").text(i18n.t("alert_details.trace.details_title"));
             modal.find("#alert-details-subtitle").text(
                 trace.group_id
@@ -3880,6 +3923,7 @@ function openAlertDetailsForTrace(traceId) {
             window.history.replaceState({}, document.title, url.toString());
         })
         .fail((xhr) => {
+            if (generation !== explainLoadGeneration) return;
             const payload = xhr.responseJSON || {};
             showAlertExplainLookupError(
                 payload.message || i18n.t("alert_details.trace.not_found")
@@ -3909,12 +3953,6 @@ $(document).on("keydown", "#alert-explain-trace-id", function (event) {
         );
     }
 });
-function getAlertsQueryParam(name) {
-    const params = new URLSearchParams(window.location.search);
-
-    return params.get(name);
-}
-
 function showManualIncidentError(message) {
     $("#manual-incident-error")
         .removeClass("is-hidden")

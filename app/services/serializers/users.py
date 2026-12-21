@@ -13,6 +13,20 @@ def serialize_user_identity(user):
     }
 
 
+def serialize_group_member(membership):
+    """Serialize a user's membership for the group administration table."""
+    user = membership.user
+    return {
+        "id": membership.id,
+        "user_id": user.id,
+        "username": user.username,
+        "display_name": user.display_name,
+        "color": user_color(user),
+        "role": membership.role,
+        "active": membership.active,
+    }
+
+
 def serialize_user_group(membership):
     """
     Serialize a group membership.
@@ -59,6 +73,7 @@ def serialize_user(user, groups=None):
         "locale": getattr(user, "locale", None),
         "theme": getattr(user, "theme", "system") or "system",
         "telegram_user_id": user.telegram_user_id,
+        "max_user_verified": bool(getattr(user, "max_user_verified", False)),
         "slack_user_id": user.slack_user_id,
         "mattermost_user_id": user.mattermost_user_id,
         "max_user_id": getattr(user, "max_user_id", None),
@@ -97,6 +112,7 @@ def serialize_user_short(user):
         "color": user_color(user),
         "email": user.email,
         "telegram_user_id": user.telegram_user_id,
+        "max_user_id": user.max_user_id,
         "slack_user_id": user.slack_user_id,
         "mattermost_user_id": user.mattermost_user_id,
     }

@@ -102,7 +102,9 @@ def create_incident_stakeholder(incident, user: User, *, notify_on_resolved: boo
 def create_team(group: Group, name: str | None = None, slug: str | None = None) -> Team:
     name = name or unique("Team")
     slug = slug or unique("team")
-    return Team.create(group=group, name=name, slug=slug, active=True)
+    team = Team.create(group=group, name=name, slug=slug, active=True)
+    rotations_repo.seed_on_call_roles(team.id)
+    return team
 
 
 def add_user_to_team(team: Team, user: User, role: str = "manager") -> TeamUser:

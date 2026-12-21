@@ -1,4 +1,5 @@
 {
+  "profile.fields.follow_group_style": "Использовать тему активной группы",
   "profile.shift_notifications.start_via": "Начало смены в",
   "profile.shift_notifications.reminder": "Напомнить перед дежурством",
   "profile.rules.off": "Выключено",
@@ -17,7 +18,8 @@
   "profile.interface.subtitle": "Язык, оформление и настройки локального времени.",
   "profile.fields.language": "Язык",
   "profile.fields.language_help": "Язык интерфейса изменится после сохранения профиля.",
-  "profile.fields.theme": "Тема",
+  "profile.fields.interface_style": "Оформление",
+  "profile.fields.theme": "Цветовая схема",
   "profile.fields.theme_help": "Системная тема следует настройкам операционной системы или браузера.",
   "profile.theme.system": "Системная",
   "profile.theme.light": "Светлая",
@@ -233,5 +235,10 @@
   "profile.oncall.no_next_backup": "В выбранном периоде будущих смен резерва эскалации нет.",
   "profile.push.device_placeholder": "Мой ноутбук, рабочий телефон...",
   "profile.fields.color": "Цвет пользователя",
-  "profile.fields.color_help": "Используется для вашего аватара и дежурств во всём IncidentRelay."
+  "profile.fields.color_help": "Используется для вашего аватара и дежурств во всём IncidentRelay.",
+  "profile.max.verified": "Привязка подтверждена",
+  "profile.max.unverified": "Только личные уведомления. Привяжите аккаунт для ChatOps.",
+  "profile.max.link": "Привязать MAX",
+  "profile.max.unlink": "Отвязать MAX",
+  "profile.max.help": "Создайте код и отправьте команду личным сообщением боту MAX в течение 10 минут. После привязки обновите страницу."
 }

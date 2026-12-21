@@ -34,11 +34,12 @@ def database():
 def setup():
     db = database()
     from app.modules.db.migrations import migrate
-    from app.modules.db.models import Group, Team, AlertRoute
+    from app.modules.db.models import Group, AlertRoute
+    from app.services.team_management import create_team_if_missing
     migrate()
     db.execute_sql("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
     group, _ = Group.get_or_create(slug="capacity-bench", defaults={"name": "Capacity benchmark", "active": True})
-    team, _ = Team.get_or_create(slug="capacity-bench", defaults={"group": group, "name": "Capacity benchmark", "active": True})
+    team = create_team_if_missing(slug="capacity-bench", name="Capacity benchmark", group_id=group.id)
     for mode in ("unique", "repeat", "hot"):
         AlertRoute.get_or_create(name="bench-" + mode, defaults={
             "team": team, "source": "webhook", "enabled": True,

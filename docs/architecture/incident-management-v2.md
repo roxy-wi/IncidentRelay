@@ -1,9 +1,9 @@
 # Incident Management v2
 
-**Status:** Proposed  
+**Status:** Staged delivery under [epic #45](https://github.com/roxy-wi/IncidentRelay/issues/45) · 2.3–2.13<br>
 **Target:** Production-ready staged delivery  
 **Project:** IncidentRelay  
-**Suggested document path:** `docs/architecture/incident-management-v2.md`
+**Document:** `docs/architecture/incident-management-v2.md`
 
 ## 1. Purpose
 
@@ -13,7 +13,7 @@ The goal is to preserve the current alert ingestion, grouping, escalation, notif
 
 The implementation must not create a second competing alert lifecycle. `AlertGroup` remains the technical aggregate, while `Incident` becomes a separate operational entity.
 
-## 2. Current state
+## 2. Baseline before 2.3
 
 IncidentRelay already provides most of the technical foundation:
 
@@ -38,7 +38,7 @@ The missing part is a separate operational Incident entity. The current manual i
 `AlertGroup` remains responsible for:
 
 - alert deduplication and grouping;
-- firing, acknowledged, silenced, maintenance and resolved state;
+- source state, acknowledgement and suppression as independent dimensions (#173), preserving existing public status values;
 - notification and escalation state;
 - assignee and priority;
 - service impact;
@@ -389,7 +389,8 @@ removed_at                     nullable
 Rules:
 
 - an Incident may have no linked Alert Groups;
-- one Alert Group cannot be actively linked twice to the same incident;
+- an AlertGroup may have at most one open Incident at a time. Historical links survive unlink, transfer and closure. Recheck ownership before reopening a closed Incident;
+- record relation changes, primary replacement and transfers in history. Preserve existing behavior during migration (see §8.3);
 - adding or removing a group creates timeline and audit events;
 - linked Alert Groups keep their own source, deduplication and timeline;
 - existing manual merge remains available for cases where groups truly should become one technical aggregate.
@@ -499,7 +500,7 @@ closed -> investigating       explicit reopen action
 
 ### 8.3 Synchronization rules
 
-Recommended first-version defaults:
+Baseline behavior through 2.7 and for upgrades that retain existing synchronization settings:
 
 - creating or linking an Incident does not change Alert Group status;
 - creating a manual Alert Group does not create an Incident;
@@ -512,11 +513,30 @@ Recommended first-version defaults:
 - closing may require classification according to group settings.
 - a new firing occurrence may reopen a recently resolved AlertGroup within the configured reopen grace period;
 - reopening an AlertGroup creates a new child Alert and never mutates an older resolved Alert back to firing;
-- an AlertGroup reopened after resolution causes a linked `resolved` or`monitoring` Incident to return to `investigating`;
+- an AlertGroup reopened after resolution causes a linked `resolved` or `monitoring` Incident to return to `investigating`;
 - expiration of the AlertGroup reopen grace period does not automatically
   close a linked Incident;
 - Incident `closed` remains an explicit operational transition;
 - inactivity alone never implies technical recovery unless an explicit stale-alert policy is configured.
+
+#### Target synchronization contract (2.10, #175 and #176)
+
+Configure resolution and reopen independently. New configurations default to
+Advisory. Preserve existing synchronization on upgrade until an operator
+changes the policy. Empty link sets never trigger a transition.
+
+| Mode | Effect |
+| --- | --- |
+| Manual | Record signals without changing workflow. |
+| Advisory | Explain a suggested transition and let the operator decide. |
+| Primary only | Only the current primary group can drive automatic transitions. |
+| All eligible | Require recovery of every eligible group for resolution. A recurrence of any eligible group may request reopen. |
+
+In the new modes, primary links are eligible. Symptoms participate only when
+explicitly enabled. Related and duplicate links provide context only. Explain
+eligibility before changing links. Define monitoring interruption and manual
+override rules explicitly. Revalidate after merge, split, unlink or reassignment.
+Linking alone cannot undo a manual decision. Only an operator may close.
 
 ### 8.4 Flapping and recovery policy
 
@@ -637,6 +657,8 @@ PATCH  /api/incidents/{id}
 POST   /api/incidents/{id}/status
 POST   /api/incidents/{id}/close
 POST   /api/incidents/{id}/reopen
+POST   /api/incidents/{id}/split/preview
+POST   /api/incidents/{id}/split
 GET    /api/incidents/{id}/alert-groups
 POST   /api/incidents/{id}/alert-groups
 DELETE /api/incidents/{id}/alert-groups/{group_id}
@@ -726,6 +748,41 @@ Suggested triggers:
 
 Duration and escalation triggers require asynchronous hooks and must not be implemented as purely intake-time rules.
 
+### 13.1 Incident transitions and durable retries (2.8)
+
+Event Orchestration proposes actions. The Incident service owns transitions
+for UI, API, technical reopen, workers and future connectors (#169). Recheck
+authority, current state and expected version inside the write transaction.
+Preserve transaction ownership, lock order and rollback. Repositories stay
+independent of services. Record source, actor and reason alongside history,
+audit and required queued effects. Contact providers only after commit.
+
+A busy target defers work without creating another Incident or waiting for
+a new alert (#170). Persist the episode and action identity. Revalidate the
+published rule, authorization, current link, explicit unlink, suppression and
+manual overrides before retrying. Make effects idempotent across concurrent
+workers and crashes. Bound retries, distinguish obsolete work from failure,
+and show attempts, reason and authorized replay in Explain.
+
+### 13.2 Event Contracts, Lifecycle History and AlertGroup States (2.9)
+
+Build on the transaction boundaries and durable actions introduced in 2.8.
+Keep the history of repeated cycles (#172) and separate signal, handling,
+suppression, ownership, classification and escalation states (#173).
+Preserve the public API when these states coexist.
+
+Version events (#171) with an event ID, type, schema version, aggregate ID,
+type and version, occurrence time, actor, source, correlation and causation
+IDs, and a safe payload. Persist publication atomically. Consumers handle
+duplicates and out-of-order delivery. Define replay, retention and schema
+compatibility without requiring an external broker.
+
+### 13.3 Correlation and response policies (2.10)
+
+- #174 separates the Incident correlation key from the Alert fingerprint and AlertGroup grouping key. Scope deterministic keys by access boundaries. Keep title matching for unconfigured installations. Serialize competing declarations, explain ambiguity and respect manual unlink.
+- #177 keeps missing-data handling disabled by default. A worker can mark stale, notify or resolve after a configured timeout. Recheck the latest observation and episode before acting. Distinguish inferred recovery from observed recovery.
+- #127 optionally selects the next covered shift with overrides and timezone applied. Choose immediate or deferred notification independently. Recheck coverage, ACK, resolution and reassignment before delivery. Preserve Incident participants.
+
 ## 14. ITSM integration architecture
 
 Use a provider-neutral service interface and an outbox/retry model.
@@ -749,10 +806,23 @@ Recommended rollout:
 1. Store external ID and URL manually.
 2. Create JSM ticket from IncidentRelay.
 3. Push selected updates from IncidentRelay.
-4. Receive JSM webhook updates.
-5. Add configurable source-of-truth and conflict handling.
+4. Set field ownership and conflict handling before enabling inbound changes.
+5. Authenticate and deduplicate inbound updates. Reconcile after outages.
+
+In 2.11 (#52, #53), default workflow and commander to outbound and ticket
+keys to inbound. Configure priority direction, status mapping and comment
+synchronization separately. Keep technical signal state local. Use #169 for
+accepted transitions and #171 for loop prevention. Surface conflicts, deleted
+tickets and safe replay without losing newer local changes.
 
 ## 15. Reporting
+
+Define metric inputs in 2.9 (#172). Preserve first and final resolution,
+every reopen, monitoring and impact intervals, detection, declaration,
+acknowledgement, investigation, mitigation and closure. Keep missing times
+unknown. Distinguish human and automatic decisions. In 2.12, #54 and #60
+use the same history and transfer attribution across merge and split.
+Use consistent denominators, time zones and formulas in reports and exports.
 
 Initial metrics:
 
@@ -836,8 +906,8 @@ Database migration must preserve supported historical data, but preserving data 
 
 ## 17.1 Forward-compatible Alert Handling contract
 
-IncidentRelay 2.10 extends AlertGroup handling without changing the staged
-2.3-2.9 responsibility boundary.
+IncidentRelay 2.13 extends AlertGroup handling without changing the staged
+2.3-2.12 responsibility boundary.
 
 The configuration domains remain separate:
 
@@ -875,14 +945,14 @@ The first acknowledgement remains authoritative for
 `acknowledged_by`/`acknowledged_at`. Repeated ACK remains idempotent.
 
 AlertGroup technical ownership and Incident operational ownership remain
-independent. `claim_on_ack`, when enabled in 2.10, may affect only
+independent. `claim_on_ack`, when enabled in 2.13, may affect only
 `AlertGroup.assignee`; it never silently rewrites `Incident.assignee`.
 
 To avoid rework in later releases:
 
-- 2.7 lifecycle/event hooks must accept explicit future AlertGroup lifecycle
+- 2.9 event contracts (#171) must accept explicit future AlertGroup lifecycle
   event types without being redesigned around intake-only events;
-- 2.8 outbox/retry/idempotency/dead-letter infrastructure must be reusable for
+- 2.11 outbox/retry/idempotency/dead-letter infrastructure must be reusable for
   provider-neutral outbound work rather than being Jira-only.
 
 Tracked implementation: #96. Originating request: #95.
@@ -930,28 +1000,46 @@ Approved 2.5 scope: remove the legacy AlertGroup responder/stakeholder API and s
   Incident mapping exists; reconcile migrated, merged and intentionally skipped records;
 - never backfill an Incident solely to move legacy collaboration data.
 
-### IncidentRelay 2.6: Classification, relations and merge/split
+### IncidentRelay 2.6: Classification, relations and merge
 
 - AlertGroup classification and review policy;
 - review-required queue;
 - duplicate canonical AlertGroup/Incident targets;
 - `primary`, `related`, `symptom`, `duplicate` relations;
-- Incident merge and split;
+- Incident merge
 - technical AlertGroup merge/link reconciliation;
 - RBAC, audit, history and concurrency coverage.
 
 ### IncidentRelay 2.7: On-call Roles and Incident automation
 
+- #50 Incident split with a preview of selected AlertGroups and affected services
 - #59 On-call Roles and concurrent role-aware coverage;
 - role-aware Incident assignee/commander/responder suggestions;
 - persist concrete users rather than live schedule ownership links;
 - #51 Event Orchestration Incident declaration/linking/assignment actions;
 - draft-and-confirm, similar-open-Incident checks and idempotency;
-- asynchronous duration/escalation hooks;
-- optional stale-signal policy, disabled by default;
-- inactivity alone never means technical recovery.
+- #51 automated classification and concrete participant selection. Verify existing duration and escalation paths. Remaining work belongs to #170.
 
-### IncidentRelay 2.8: ITSM and Jira
+### IncidentRelay 2.8: Incident Lifecycle and Automation Reliability
+
+- #169 Centralize manual and automated transitions, authorization, lock ordering, audit and queued effects.
+- #170 Complete remaining duration and escalation hooks, persist deferred actions and safely retry lock contention. Show failure reasons and authorized retries.
+
+### IncidentRelay 2.9: Event Contracts, Lifecycle History and AlertGroup States
+
+- #171 Version domain events and publish atomically with the mutation. Support replay and idempotent consumers.
+- #172 Preserve lifecycle cycles, impact windows and metric definitions before reporting.
+- #173 Separate technical signal, handling, suppression, ownership, classification and escalation states.
+
+### IncidentRelay 2.10: Incident Correlation and Response Policies
+
+- #174 Configure stable Incident correlation keys independent of technical grouping and mutable titles.
+- #175 Define relation eligibility, cardinality, historical links and merge/split semantics.
+- #176 Configure resolution and reopen independently. Protect manual decisions and preserve existing behavior on upgrade.
+- #177 Make missing-data handling opt-in. Inactivity alone never implies recovery.
+- #127 Optionally assign the next scheduled on-call user outside coverage. Schedule notification independently and revalidate before delivery.
+
+### IncidentRelay 2.11: ITSM and Jira
 
 - #52 `IncidentExternalReference` and provider-neutral ITSM framework;
 - manual external references, protected connector configuration;
@@ -960,14 +1048,14 @@ Approved 2.5 scope: remove the legacy AlertGroup responder/stakeholder API and s
 - authenticated inbound events, source-of-truth/conflict handling;
 - sync-loop prevention, secret redaction and SSRF/private-network controls.
 
-### IncidentRelay 2.9: Analytics, Postmortems and final cleanup
+### IncidentRelay 2.12: Analytics, Postmortems and final cleanup
 
 - #54 Incident and AlertGroup analytics with exact lifecycle definitions;
 - separate Incident reopen and AlertGroup reopen/flapping metrics;
 - classification, alert-quality and external-ticket metrics;
 - #60 configurable Postmortems / Incident Reviews;
 - corrective actions with owner/due date and export/reporting;
-- final Incident v2 cleanup;
+- #89 final Incident v2 cleanup and verification of transition paths;
 - responder/stakeholder API and storage removal was brought forward to 2.5;
 - preserve AlertGroup technical comments and Incident operational comments;
 - remove legacy Incident-as-AlertGroup terminology/helpers/adapters;
@@ -975,8 +1063,8 @@ Approved 2.5 scope: remove the legacy AlertGroup responder/stakeholder API and s
   idempotent migrations with reconciliation and documented rollback boundary;
 - never create historical Incidents solely to simplify cleanup.
 
-<!-- incidentrelay-2.10-release:start -->
-### IncidentRelay 2.10: Alert Handling Policies, lifecycle notifications and handling SLA
+<!-- incidentrelay-2.13-release:start -->
+### IncidentRelay 2.13: Alert Handling Policies, lifecycle notifications and handling SLA
 
 - team-owned reusable `AlertHandlingPolicy`;
 - team default policy with optional Service override;
@@ -984,13 +1072,14 @@ Approved 2.5 scope: remove the legacy AlertGroup responder/stakeholder API and s
 - priority-based handling SLA with stable effective-rule snapshot when handling starts;
 - `acknowledged`, `resolved` and `handling_overdue` lifecycle events available to Notification Policy;
 - structured lifecycle webhook delivery through the normal outbound delivery path;
-- asynchronous/idempotent overdue evaluation;
+- asynchronous/idempotent overdue evaluation using #170 and #171;
+- document how suppression, reopen, reassignment and #127 timing affect handling deadlines. Keep the #173 technical state independent from Incident workflow and expose SLA metrics through #54;
 - AlertGroup technical assignment remains independent from Incident operational ownership;
-- reuse 2.7 lifecycle hooks and 2.8 provider-neutral outbound reliability infrastructure;
+- reuse 2.8 retries, 2.9 lifecycle contracts and 2.11 provider-neutral outbound reliability infrastructure;
 - complete RBAC, audit, timeline, migration, concurrency, OpenAPI, localization, tests and documentation.
 
 Tracked implementation: #96. Originating request: #95.
-<!-- incidentrelay-2.10-release:end -->
+<!-- incidentrelay-2.13-release:end -->
 
 ### Cross-release hardening rule
 

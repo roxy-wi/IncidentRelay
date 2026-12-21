@@ -2,7 +2,6 @@
     "use strict";
 
     const MODAL_ID = "#rotation-health-modal";
-    const HEALTH_CSS_ID = "oncall-health-css";
     const SUMMARY_DEBOUNCE_MS = 120;
     const SUMMARY_ENDPOINT = "/api/oncall-health/rotations/summaries";
     const DETAIL_ENDPOINT_PREFIX = "/api/oncall-health/rotations/";
@@ -50,18 +49,6 @@
             },
             fallback || ""
         );
-    }
-
-    function loadOncallHealthCss() {
-        if (document.getElementById(HEALTH_CSS_ID)) {
-            return;
-        }
-
-        const link = document.createElement("link");
-        link.id = HEALTH_CSS_ID;
-        link.rel = "stylesheet";
-        link.href = "/static/css/oncall_health.css";
-        document.head.appendChild(link);
     }
 
     function getHealthStatus(health) {
@@ -675,7 +662,6 @@
     }
 
     function installRotationHealthIntegration(attempt) {
-        loadOncallHealthCss();
         ensureRotationHealthModal();
         ensureRotationHealthColumn();
         installTableObserver();

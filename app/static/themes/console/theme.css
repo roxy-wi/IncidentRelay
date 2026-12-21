@@ -1,0 +1,172 @@
+/* Neutral surfaces, a narrow navigation column and compact resource tables. */
+:root {
+    --md-bg: #f5f6f7;
+    --md-surface: #fff;
+    --md-surface-soft: #f7f8f8;
+    --md-surface-hover: #edf2ef;
+    --md-text: #1b2420;
+    --md-text-soft: #38433e;
+    --md-muted: #59665f;
+    --md-border: #dce1de;
+    --md-border-strong: #adb9b2;
+    --md-primary: #176942;
+    --md-primary-hover: #115435;
+    --md-primary-soft: #e4f2e9;
+    --md-on-accent: #fff;
+    --console-logo: brightness(0.24);
+    --console-section-text: #101713;
+    --md-disabled-bg: var(--md-surface-soft);
+    --md-input-bg: var(--md-surface);
+    --md-surface-glass: var(--md-surface);
+    --md-surface-card: var(--md-surface);
+    --md-sidebar-bg: var(--md-surface-soft);
+    --md-sidebar-bg-2: var(--md-sidebar-bg);
+    --md-sidebar-border: var(--md-border);
+    --md-sidebar-text: var(--md-text);
+    --md-sidebar-muted: var(--md-muted);
+    --md-sidebar-overlay: var(--md-surface-hover);
+    --md-sidebar-active: var(--md-primary-soft);
+    --md-brand-gradient: var(--md-primary);
+    --md-browser-theme-color: var(--md-surface);
+    --md-radius-sm: 4px;
+    --md-radius-md: 5px;
+    --md-radius-lg: 6px;
+    --md-radius-xl: 8px;
+    --md-shadow-sm: none;
+    --md-shadow-md: none;
+    --md-sidebar-width: 236px;
+    --md-topbar-height: 56px;
+    --ir-alert-title-layout: expandable;
+}
+
+:root[data-color-scheme="dark"] {
+    --md-bg: #171b19;
+    --md-surface: #202622;
+    --md-surface-soft: #262d29;
+    --md-surface-hover: #303b34;
+    --md-text: #edf2ee;
+    --md-text-soft: #d2dbd5;
+    --md-muted: #a7b5ac;
+    --md-border: #3a443e;
+    --md-border-strong: #65756a;
+    --md-primary: #83d4a2;
+    --md-primary-hover: #9de3b8;
+    --md-primary-soft: #253f30;
+    --md-on-accent: #13251b;
+    --console-logo: brightness(0) invert(0.9);
+    --console-section-text: #ffffff;
+}
+
+html body.md-theme, body.api-docs { background: var(--md-bg); }
+html body.md-theme .sidebar { background: var(--md-sidebar-bg); box-shadow: none; }
+html body.md-theme .brand-logo-full { max-width: 100%; filter: var(--console-logo); }
+html body.md-theme .sidebar :is(.menu-link, .menu-group-toggle) {
+    min-height: 34px;
+    border-radius: 3px;
+    color: var(--md-sidebar-text);
+    font-weight: 500;
+}
+html body.md-theme .sidebar .menu-link.active {
+    background: var(--md-sidebar-active);
+    box-shadow: inset 2px 0 var(--md-primary);
+    color: var(--md-primary);
+}
+html body.md-theme .sidebar .menu-group.is-active > .menu-group-toggle,
+html body.md-theme .sidebar .menu-group-toggle:hover {
+    background: var(--md-sidebar-overlay);
+    color: var(--console-section-text);
+}
+html body.md-theme .sidebar .menu-group-toggle {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--console-section-text);
+}
+html body.md-theme .sidebar .menu-link:hover { color: var(--md-sidebar-text); }
+html body.md-theme .sidebar .menu-group-chevron { color: currentColor; }
+html body.md-theme .sidebar :is(.menu-icon, .menu-group-chevron) { width: 16px; }
+html body.md-theme .sidebar :is(.card, select, input, .btn:not(.btn-primary)) {
+    background: var(--md-surface);
+    border-color: var(--md-border);
+    color: var(--md-text);
+}
+html body.md-theme :is(.topbar, .card-header, .app-modal-header, .page-toolbar, .login-card) {
+    background: var(--md-surface);
+    border-color: var(--md-border);
+    box-shadow: none;
+}
+html body.md-theme :is(.card, .details-card, .metric-card, .stack-card) {
+    border: 1px solid var(--md-border);
+    border-radius: var(--md-radius-lg);
+    background: var(--md-surface);
+    box-shadow: none;
+}
+html body.md-theme .view .summary-grid { gap: 8px; }
+html body.md-theme .view .summary-card {
+    position: relative;
+    display: block;
+    min-height: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--md-border);
+    border-radius: var(--md-radius-md);
+    background: var(--md-surface);
+    box-shadow: none;
+}
+html body.md-theme .summary-card .summary-icon { display: none; }
+html body.md-theme .summary-card .summary-title { font-weight: 500; }
+html body.md-theme .summary-card .summary-title::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-inline-end: 7px;
+    border-radius: 50%;
+    background: var(--console-dot, var(--md-muted));
+}
+.summary-success { --console-dot: var(--md-success); }
+.summary-danger { --console-dot: var(--md-danger); }
+.summary-warning { --console-dot: var(--md-warning); }
+.summary-info { --console-dot: var(--md-info); }
+html body.md-theme .summary-card .summary-value { font-size: 22px; font-weight: 600; }
+html body.md-theme :is(.alerts-page-tabs, .page-tabs) {
+    gap: 12px;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--md-border);
+    border-radius: 0;
+}
+html body.md-theme :is(.alerts-page-tab, .page-tab) {
+    padding: 8px 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--md-text-soft);
+    box-shadow: none;
+}
+html body.md-theme :is(.alerts-page-tab, .page-tab).is-active {
+    color: var(--md-text);
+    box-shadow: inset 0 -2px var(--md-primary);
+}
+html body.md-theme .data-table :is(th, td) {
+    padding-block: 8px;
+    border-bottom: 1px solid var(--md-border);
+}
+html body.md-theme .data-table th {
+    background: var(--md-surface-soft);
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: normal;
+}
+html body.md-theme :is(.table-title, .alerts-team, .topbar h1, .card-header h2, .alerts-page-tab) {
+    font-weight: 600;
+}
+html body.md-theme .alerts-inbox-table .alerts-row,
+html body.md-theme .alerts-inbox-table .alerts-row td { background: var(--md-surface); }
+html body.md-theme .alerts-inbox-table .alerts-row:hover td { background: var(--md-surface-hover); }
+html body.md-theme .alert-row-details summary { font-weight: 550; cursor: pointer; }
+html body.md-theme .btn { border-radius: var(--md-radius-sm); box-shadow: none; }
+html body.md-theme .btn-primary { background: var(--md-primary); color: var(--md-on-accent); }
+html body.md-theme .btn-primary:hover { background: var(--md-primary-hover); }
+html body.md-theme :is(button, a, select, input):focus-visible {
+    outline: 2px solid var(--md-primary);
+    outline-offset: 2px;
+}

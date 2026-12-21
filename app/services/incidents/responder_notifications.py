@@ -73,23 +73,6 @@ def _rotation_current_user(responder):
     return get_current_oncall_user(rotation)
 
 
-def _escalation_policy_first_user(responder):
-    policy = (
-        responder.target_escalation_policy
-        if responder.target_escalation_policy_id
-        else None
-    )
-
-    if not policy:
-        return None
-
-    rule = escalation_policy_service.get_first_enabled_rule(policy)
-    if not rule:
-        return None
-
-    return escalation_policy_service.resolve_rule_user(rule)
-
-
 def resolve_responder_recipients(responder):
     """Resolve responder request target to concrete users."""
     if responder.target_type == "user":
@@ -106,9 +89,8 @@ def resolve_responder_recipients(responder):
         ])
 
     if responder.target_type == "escalation_policy":
-        return _unique_active_users([
-            _escalation_policy_first_user(responder)
-        ])
+        rule = escalation_policy_service.get_first_enabled_rule(responder.target_escalation_policy)
+        return _unique_active_users(escalation_policy_service.resolve_rule_users(rule))
 
     return []
 

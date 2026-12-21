@@ -191,6 +191,7 @@ def shelve_alert_group(
     reason: str | None = None,
     source: str = "ui",
     api_token_id: int | None = None,
+    message_updater=None,
 ):
     """Shelve one open AlertGroup and pause active delivery/escalation work."""
     duration = _normalize_duration(duration_seconds)
@@ -258,7 +259,7 @@ def shelve_alert_group(
 
     from app.services.notifications.delivery import update_alert_messages
 
-    update_alert_messages(group, event_type="shelved")
+    (message_updater or update_alert_messages)(group, event_type="shelved")
     return group, shelf
 
 
@@ -272,6 +273,7 @@ def unshelve_alert_group(
     expired: bool = False,
     resume: bool = True,
     update_messages: bool = True,
+    message_updater=None,
     expected_shelf_id: int | None = None,
 ):
     """End the current shelf, optionally restarting delivery/escalation."""
@@ -331,7 +333,7 @@ def unshelve_alert_group(
     if update_messages:
         from app.services.notifications.delivery import update_alert_messages
 
-        update_alert_messages(
+        (message_updater or update_alert_messages)(
             group,
             event_type="unshelved" if not expired else "shelve_expired",
         )

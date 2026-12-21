@@ -1,0 +1,259 @@
+/* Journal uses the same controls and operational states in both color modes. */
+:root {
+    --md-bg: #ffffff;
+    --md-text: #242723;
+    --md-muted: #595d56;
+    --md-border: #d5d7cf;
+    --md-border-strong: #90948a;
+    --md-surface-soft: #f3f2ec;
+    --md-surface-hover: #ecece5;
+    --md-danger: #9e3529;
+    --md-danger-soft: #f7e9e5;
+    --md-danger-border: #d1a49b;
+    --journal-logo-filter: brightness(0.18);
+    --journal-alert-padding: 15px;
+    --ir-alert-title-layout: expandable;
+
+    --md-surface: var(--md-bg);
+    --md-surface-glass: var(--md-bg);
+    --md-surface-card: var(--md-bg);
+    --md-input-bg: var(--md-bg);
+    --md-disabled-bg: var(--md-surface-soft);
+    --md-text-soft: var(--md-text);
+    --md-placeholder: var(--md-muted);
+    --md-primary: var(--md-text);
+    --md-on-accent: var(--md-bg);
+    --md-brand-gradient: var(--md-primary);
+    --md-primary-hover: color-mix(in srgb, var(--md-text) 85%, var(--md-bg));
+    --md-primary-soft: var(--md-surface-hover);
+    --md-browser-theme-color: var(--md-bg);
+    --md-reload-bg: var(--md-bg);
+    --md-reload-hover: var(--md-surface-hover);
+    --md-reload-text: var(--md-text);
+    --md-reload-border: var(--md-border);
+    --md-sidebar-bg: var(--md-bg);
+    --md-sidebar-bg-2: var(--md-bg);
+    --md-sidebar-text: var(--md-text);
+    --md-sidebar-muted: var(--md-muted);
+    --md-sidebar-border: var(--md-border);
+    --md-sidebar-overlay: var(--md-surface-soft);
+    --md-sidebar-active: var(--md-surface-hover);
+    --md-chart-grid: var(--md-border);
+    --md-radius-sm: 3px;
+    --md-radius-md: 4px;
+    --md-radius-lg: 5px;
+    --md-radius-xl: 6px;
+    --md-shadow-sm: none;
+    --md-shadow-md: none;
+}
+
+:root[data-color-scheme="dark"] {
+    --md-bg: #20211f;
+    --md-text: #f0efe9;
+    --md-muted: #b8bbb2;
+    --md-border: #474a43;
+    --md-border-strong: #858980;
+    --md-surface-soft: #292b27;
+    --md-surface-hover: #34372f;
+    --md-danger: #ffab9d;
+    --md-danger-soft: #422e29;
+    --md-danger-border: #81574e;
+    --journal-logo-filter: grayscale(1);
+    --journal-alert-padding: 7px;
+}
+
+/* The shared shell only links this stylesheet for Journal. */
+html body.md-theme,
+html body.md-theme .sidebar,
+html body.md-theme .topbar,
+html body.md-theme :is(.card-header, .app-modal-header, .modal-header, .page-toolbar, .calendar-toolbar) {
+    background: var(--md-bg);
+}
+
+html body.md-theme { font-family: system-ui, sans-serif; }
+html body.md-theme .sidebar { box-shadow: none; }
+html body.md-theme :is(.brand-link img, .login-brand-logo) { filter: var(--journal-logo-filter); }
+
+html body.md-theme .sidebar :is(.menu-link, .menu-group-toggle) {
+    border-radius: 3px;
+    font-weight: 500;
+}
+
+html body.md-theme .sidebar :is(.menu-link.active, .menu-link:hover, .menu-group-toggle:hover),
+html body.md-theme .sidebar .menu-group.is-active > .menu-group-toggle {
+    color: var(--md-text);
+}
+
+html body.md-theme .menu-link.active { box-shadow: inset 2px 0 var(--md-text); }
+html body.md-theme .topbar { backdrop-filter: none; }
+
+html body.md-theme .card {
+    border: 0;
+    border-top: 1px solid var(--md-border);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+html body.md-theme .card.workspace-section { border-top: 1px solid var(--md-border); }
+html body.md-theme :is(.workspace-section .section-icon, .service-editor-icon) { display: none; }
+html body.md-theme .card-header h2,
+html body.md-theme .workspace-section .section-heading h3,
+html body.md-theme .topbar h1 { font-weight: 600; }
+
+html body.md-theme .btn {
+    border-radius: 4px;
+    font-weight: 550;
+    box-shadow: none;
+}
+
+html body.md-theme .btn-primary,
+html body.md-theme .btn-primary:hover,
+html body.md-theme .sidebar-toggle:hover { color: var(--md-bg); }
+
+html body.md-theme .data-table th {
+    background: var(--md-surface);
+    text-transform: none;
+    letter-spacing: normal;
+    font-weight: 500;
+}
+
+/* Keep the summary shortcuts and counts in a single wrapping strip. */
+html body.md-theme .view .summary-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+    padding-block: 4px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--md-border);
+}
+
+html body.md-theme .view .summary-card {
+    min-height: 36px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+}
+
+html body.md-theme .view .summary-card > div:last-child {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: baseline;
+    gap: 6px;
+}
+
+html body.md-theme .summary-card .summary-icon { display: none; }
+html body.md-theme .summary-card .summary-hint { grid-column: 1 / -1; margin: 0; }
+html body.md-theme :is(.alerts-inbox-panel, .incidents-page) .summary-hint { display: none; }
+html body.md-theme .view .summary-value {
+    margin: 0;
+    font: 13px var(--md-font-mono);
+    color: var(--md-muted);
+}
+html body.md-theme .clickable-summary-card:hover .summary-title { text-decoration: underline; }
+html body.md-theme .clickable-summary-card:focus-visible { outline: 2px solid var(--md-primary); }
+
+html body.md-theme :is(.alerts-page-tabs, .page-tabs, .alerts-page-tab, .page-tab) {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+html body.md-theme :is(.alerts-page-tab, .page-tab).is-active {
+    color: var(--md-text);
+    box-shadow: inset 0 -2px var(--md-text);
+}
+
+html body.md-theme :is(.stack-card, .details-card, .service-editor-section:not(.workspace-section),
+    .rotation-layer-card, .orchestration-rule-card, .metric-card, .oncall-health-summary-card) {
+    background: var(--md-surface);
+    border: 0;
+    border-top: 1px solid var(--md-border);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+html body.md-theme :is(.table-title, .calendar-team-link, .summary-title,
+    .app-modal-header h2, .modal-header h2) { font-weight: 600; }
+html body.md-theme :is(.page-tab-count, .table-filter-chip, .table-pagination, .table-meta-pill) {
+    border-radius: var(--md-radius-sm);
+}
+html body.md-theme .data-table tbody tr td { background-image: none; }
+html body.md-theme .data-table tbody tr:hover td { background-color: var(--md-surface-hover); }
+html body.md-theme .input:focus-visible,
+html body.md-theme .ts-wrapper.focus .ts-control {
+    outline: 2px solid var(--md-primary);
+    outline-offset: 1px;
+    box-shadow: none;
+}
+
+html body.md-theme .alerts-inbox-table .alerts-row { background: transparent; }
+html body.md-theme .alerts-inbox-table td { padding-block: var(--journal-alert-padding); }
+html body.md-theme .incidents-collection-row { padding-block: 8px; }
+html body.md-theme .alerts-inbox-table .status-dot { display: none; }
+html body.md-theme :is(.alerts-inbox-table, .incidents-workspace, .incidents-table) :is(.ui-pill, .incident-status-pill) {
+    padding: 0;
+    min-height: 0;
+    background: transparent;
+    color: var(--md-text-soft);
+    font-weight: 500;
+}
+html body.md-theme :is(.alerts-inbox-table, .incidents-workspace, .incidents-table) .ui-pill-critical {
+    color: var(--md-danger);
+    font-weight: 700;
+}
+html body.md-theme .alert-row-details summary {
+    color: var(--md-text);
+    font-weight: 600;
+    cursor: pointer;
+}
+html body.md-theme .alert-row-details summary:hover { text-decoration: underline; }
+html body.md-theme .alert-row-message {
+    margin-block: 8px;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--md-border);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+html body.login-shell .login-card {
+    background: var(--md-surface);
+    border: 0;
+    border-top: 1px solid var(--md-border);
+    border-radius: 0;
+    box-shadow: none;
+}
+html body.login-shell :is(.login-form-wrap h1, .login-sso-title, .login-sso-icon, .login-sso-protocol) {
+    color: var(--md-text);
+}
+html body.login-shell :is(.login-sso-subtitle, .login-divider) { color: var(--md-muted); }
+html body.login-shell :is(.login-badge, .login-sso-icon, .login-sso-protocol) { background: transparent; }
+html body.login-shell .login-sso-button {
+    color: var(--md-text);
+    background: var(--md-surface);
+    border: 1px solid var(--md-border);
+    border-radius: var(--md-radius-sm);
+    box-shadow: none;
+}
+html body.login-shell .login-sso-button:hover { background: var(--md-surface-hover); }
+
+body.api-docs,
+.api-docs .swagger-ui :is(.scheme-container, section.models, .opblock-section-header, .dialog-ux .modal-ux) {
+    background: var(--md-surface);
+    color: var(--md-text);
+    box-shadow: none;
+}
+.api-docs .swagger-ui :is(.info, .opblock-tag, .opblock-summary, .opblock-section-header,
+    .parameter__name, .parameter__type, .model-title, .model, .responses-inner, label, .btn),
+.api-docs .swagger-ui :is(.info, .opblock-tag, .opblock-summary, .opblock-section-header, .responses-inner)
+    :is(h1, h2, h3, h4, p, a, small, th, td, .opblock-summary-path, .opblock-summary-description) {
+    color: var(--md-text);
+}
+.api-docs .swagger-ui :is(input, select, textarea, .model-box, .model-container) {
+    color: var(--md-text);
+    background: var(--md-surface-soft);
+    border-color: var(--md-border);
+}
+
+.offline-shell main { border-width: 1px 0 0; border-radius: 0; }

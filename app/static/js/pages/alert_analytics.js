@@ -360,7 +360,7 @@ function openAlertAnalyticsInboxSearch(searchValue) {
     }
 
     setSelectValue("#alerts-involvement-filter", "");
-    $("#shelved-only-filter").prop("checked", false);
+    $("#shelved-only-filter, #incident-draft-filter").prop("checked", false);
     $("#alerts-search").val(value);
 
     if (typeof resetAlertsPagination === "function") {

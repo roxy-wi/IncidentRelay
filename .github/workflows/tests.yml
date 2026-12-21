@@ -107,6 +107,8 @@ jobs:
             tests/ux/test_silences_browser.py \
             tests/ux/test_team_create_permissions.py \
             tests/ux/test_route_service_rules_browser.py \
+            tests/ux/test_escalation_role_browser.py \
+            tests/ux/test_searchable_selects_browser.py \
             tests/ux/test_alert_explain_orchestration_browser.py \
             --junitxml=pytest-browser-results.xml
 
@@ -233,6 +235,25 @@ jobs:
       - name: Check PostgreSQL schema
         run: |
           python app/check_schema.py
+
+      - name: Verify create-admin uses PostgreSQL after a MAX worker restart
+        working-directory: docker
+        env:
+          COMPOSE_FILE: docker-compose.yml:docker-compose.postgres.yml:docker-compose.dev.yml
+          COMPOSE_PROFILES: max
+          COMPOSE_PROJECT_NAME: max-postgres-test
+        run: |
+          trap 'docker compose down --volumes' EXIT
+          docker compose build incidentrelay
+          docker compose up -d --wait --wait-timeout 180 incidentrelay incidentrelay-max
+          docker compose restart incidentrelay-max
+          # Wait until the entrypoint has written the shared config and started MAX.
+          docker compose exec -T incidentrelay-max timeout 60 sh -c \
+            'until grep -zFxq app.max_worker /proc/1/cmdline; do sleep 1; done'
+          docker compose exec -T incidentrelay python manage.py create-admin \
+            --username max_restart_admin --password "$(openssl rand -hex 24)"
+          docker compose exec -T postgres psql -U incidentrelay -d incidentrelay -At \
+            -c "SELECT count(*) FROM \"user\" WHERE username = 'max_restart_admin' AND is_admin" | grep -Fx 1
 
       - name: Run tests on PostgreSQL
         run: |

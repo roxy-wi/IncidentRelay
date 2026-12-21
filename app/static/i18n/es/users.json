@@ -1,4 +1,8 @@
 {
+  "users.max.check": "Actualizar estado del vínculo",
+  "users.max.help": "Para un usuario guardado, genere un comando y pídale que lo envíe en privado al bot de MAX en 10 minutos. Después compruebe el ID guardado.",
+  "users.max.linked": "ID de usuario MAX guardado: {id}",
+  "users.max.not_linked": "No se ha guardado un ID de usuario MAX.",
   "users.summary.users": "Usuarios",
   "users.summary.users_hint": "Usuarios registrados",
   "users.summary.active": "Activos",

@@ -168,7 +168,12 @@ def list_sources():
 def options():
     groups = list(managed_groups(request.current_user))
     teams = Team.select().where(Team.group.in_([group.id for group in groups]), Team.deleted == False)
+    directories = Source.select(Source.id, Source.name, Source.group, Source.config).where(
+        Source.group.in_([group.id for group in groups]), Source.deleted == False,
+    ).order_by(Source.name, Source.id)
     return jsonify(groups=[{"id": group.id, "name": group.name} for group in groups],
+                   directories=[{"id": item.id, "name": item.name, "group_id": item.group_id}
+                                for item in directories if not is_cmdb(item.config)],
                    teams=[{"id": team.id, "name": team.name, "group_id": team.group_id, "active": team.active} for team in teams],
                    retained_sources=[{"id": source.id, "name": source.name, "group_id": source.group_id,
                                       "base_url": source.config["base_url"]}
@@ -290,6 +295,8 @@ def save_source(source_id=None):
                 source.preview_token = None
                 previous_result = source.preview_result or {}
                 source.preview_result = None
+                if not import_changed and previous_result.get("team_catalog"):
+                    source.preview_result = {"team_catalog": previous_result["team_catalog"], "changes": []}
                 if isinstance(payload.config, CmdbConfig):
                     source.preview_result = previous_result
                     if import_changed:
@@ -324,6 +331,11 @@ def save_source(source_id=None):
 
 def validate_cmdb_teams(config, group_id, *, previous=None):
     """Reject invalid new mappings without preventing an unhealthy source's pause."""
+    if config.directory_source_id and (not previous or config.directory_source_id != previous.directory_source_id):
+        directory = Source.get_or_none(Source.id == config.directory_source_id, Source.group == group_id,
+                                       Source.deleted == False)
+        if not directory or is_cmdb(directory.config):
+            raise SyncError("Select a directory source in the destination group")
     old = previous.team_matches if previous else {}
     ids = {local_id for key, local_id in config.team_matches.items() if old.get(key) != local_id}
     valid_ids = {team.id for team in Team.select(Team.id).where(

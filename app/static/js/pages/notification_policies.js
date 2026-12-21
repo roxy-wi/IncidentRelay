@@ -40,6 +40,7 @@ const NOTIFICATION_POLICY_SOURCE_OPTIONS = [
     "rmon",
     "sentry",
     "uptime_kuma",
+    "yandex_monium",
     "webhook",
     "zabbix",
 ].map(function (value) {

@@ -56,8 +56,8 @@ def test_admin_and_profile_share_max_contact(client, admin_headers):
     assert edited.json["max_user_id"] == contact
     assert client.put(url, headers=admin_headers, json={**payload, "max_user_id": "-123"}).status_code == 400
     changed = client.put("/api/profile", headers=headers, json={"max_user_id": "42"})
-    assert changed.status_code == 200
-    assert client.get(url, headers=admin_headers).json["max_user_id"] == "42"
+    assert changed.status_code == 400
+    assert client.get(url, headers=admin_headers).json["max_user_id"] == contact
     cleared = client.put(url, headers=admin_headers, json={**payload, "max_user_id": None})
     assert cleared.status_code == 200
     assert client.get("/api/profile", headers=headers).json["max_user_id"] is None

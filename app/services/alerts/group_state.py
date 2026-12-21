@@ -12,6 +12,7 @@ from app.modules.db.models import (
     AlertGroupMerge,
     AlertGroupShelve,
 )
+from app.services.escalation_policies import record_role_resolution
 from app.services.metrics import record_alert_group_action
 from app.services.alerts import episodes
 from app.services.audit import record_audit
@@ -27,6 +28,7 @@ def create_alert_group(**kwargs):
         group_key = kwargs.get("group_key") or ""
         kwargs["group_key_hash"] = alerts_repo.hash_group_key(group_key)
         group = AlertGroup.create(**kwargs)
+        record_role_resolution(group)
         episodes.open_episode(group, started_at=group.first_seen_at)
         # Single hook point for group creation, whatever path created the
         # group: integration intake, manual creation, scheduler-side intakes.

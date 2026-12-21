@@ -13,6 +13,10 @@ from app.notifiers.browser_push import service as browser_push
 from app.notifiers.email.notifier import EmailNotifier
 from app.notifiers.voice.notifier import VoiceCallNotifier
 from app.services.notifications import personal
+from app.services.alerts.assignment import (
+    get_alert_for_assignee_notification,
+    notification_recipient_ids,
+)
 from app.services.alerts.priority import alert_priority_slug
 from app.services.severity import normalize_severity, normalize_severity_list
 from app.modules.db import alerts_repo
@@ -270,16 +274,15 @@ def list_matching_rules(group, event_type="notification"):
 
     group = _ensure_alert_group(group)
 
-    user_id = getattr(group, "assignee_id", None)
-
-    if not user_id:
+    user_ids = notification_recipient_ids(group)
+    if not user_ids:
         return []
 
     rules = (
         UserNotificationRule
         .select()
         .where(
-            (UserNotificationRule.user == user_id)
+            UserNotificationRule.user.in_(user_ids)
             & (UserNotificationRule.enabled == True)
             & (UserNotificationRule.deleted == False)
         )
@@ -316,20 +319,27 @@ def rule_matches_group(rule, group, event_type):
     return True
 
 
+def _personal_targets(group):
+    """Provide each recipient's own rules and contact details to existing adapters."""
+    if group.escalation_recipient_ids is None:
+        if _active_notification_user(group.assignee_id):
+            yield group
+        return
+    for user_id in notification_recipient_ids(group):
+        target = get_alert_for_assignee_notification(group.id, group.team_id, user_id)
+        if target is not None:
+            yield target
+
+
 def has_deliverable_user_notification(group, event_type="notification"):
-    """Return True if alert group assignee can receive user-level notification."""
-
-    group = _ensure_alert_group(group)
-
-    user_id = getattr(group, "assignee_id", None)
-
-    if not user_id or _active_notification_user(user_id) is None:
-        return False
-
-    if not has_custom_user_rules(user_id):
-        return browser_push.can_send_alert_push(group)
-
-    return bool(list_matching_rules(group, event_type=event_type))
+    """Return whether any current recipient has a matching channel."""
+    for target in _personal_targets(_ensure_alert_group(group)):
+        if has_custom_user_rules(target.assignee_id):
+            if list_matching_rules(target, event_type=event_type):
+                return True
+        elif browser_push.can_send_alert_push(target):
+            return True
+    return False
 
 
 def enqueue_user_notifications(
@@ -353,16 +363,14 @@ def enqueue_user_notifications(
     ):
         return 0
 
-    assignee = getattr(group, "assignee", None)
-    assignee_id = getattr(group, "assignee_id", None)
+    return sum(
+        _enqueue_for_recipient(target, event_type, deferred_voice_deliveries)
+        for target in _personal_targets(group)
+    )
 
-    if not assignee_id:
-        return 0
 
-    assignee = _active_notification_user(assignee_id)
-    if assignee is None:
-        return 0
-
+def _enqueue_for_recipient(group, event_type, deferred_voice_deliveries):
+    assignee = group.assignee
     now = utc_now()
 
     # Default profile browser push when the user has no custom rules.
@@ -746,7 +754,7 @@ def send_delivery(delivery, *, already_claimed=False):
 
         # Reassign/unassign must not page the old recipient for a resolved
         # group, regardless of when the delayed rule becomes due.
-        if group.assignee_id != delivery.user_id:
+        if delivery.user_id not in notification_recipient_ids(group):
             mark_delivery_skipped(delivery, "assignee_changed")
             return 0
 
@@ -783,12 +791,15 @@ def _send_delivery_unlocked(delivery):
         mark_delivery_skipped(delivery, "alert_group_not_found")
         return 0
 
-    if (
-        delivery.method == NOTIFICATION_METHOD_VOICE_CALL
-        and group.assignee_id != delivery.user_id
-    ):
+    if delivery.user_id not in notification_recipient_ids(group):
         mark_delivery_skipped(delivery, "assignee_changed")
         return 0
+
+    if group.escalation_recipient_ids is not None:
+        group = get_alert_for_assignee_notification(group.id, group.team_id, delivery.user_id)
+        if group is None:
+            mark_delivery_skipped(delivery, "assignee_changed")
+            return 0
 
     if delivery.event_type == "resolved" and _stale_resolved_delivery(delivery, group):
         mark_delivery_skipped(delivery, "alert_group_reopened")

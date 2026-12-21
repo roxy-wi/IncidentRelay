@@ -1,4 +1,3 @@
-<link rel="stylesheet" href="/static/css/calendar_week.css">
 
 <div class="first-div-page-layout page-stack">
   <div class="summary-grid">
@@ -82,24 +81,30 @@
           >
         </div>
         <select
+            id="calendar-role-filter"
+            class="input filter-select is-hidden"
+            aria-label="{{ _('rotations.duty.label') }}"
+        ></select>
+        <select
             id="calendar-rotation-filter"
             class="input filter-select"
             style="display: none;"
             aria-label="{{ _('calendar.filters.rotation') }}"
         ></select>
-        <input
-          id="calendar-start"
-          class="input page-toolbar-filter"
-          type="date"
-          aria-label="{{ _('calendar.filters.start_date') }}"
-        >
-
-        <input
-          id="calendar-end"
-          class="input page-toolbar-filter"
-          type="date"
-          aria-label="{{ _('calendar.filters.end_date') }}"
-        >
+        <div class="calendar-date-range">
+          <input
+            id="calendar-start"
+            class="input page-toolbar-filter"
+            type="date"
+            aria-label="{{ _('calendar.filters.start_date') }}"
+          >
+          <input
+            id="calendar-end"
+            class="input page-toolbar-filter"
+            type="date"
+            aria-label="{{ _('calendar.filters.end_date') }}"
+          >
+        </div>
       </div>
 
       <div class="calendar-shell">

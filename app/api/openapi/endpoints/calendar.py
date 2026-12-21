@@ -72,6 +72,16 @@ CALENDAR_EVENT_SCHEMA = {
             "description": "Rotation id that produced this event.",
             "example": 3,
         },
+        "on_call_role": {
+            "type": "string",
+            "description": "On-call role identifier within the rotation's team.",
+            "example": "secondary",
+        },
+        "on_call_role_name": {
+            "type": "string",
+            "description": "Display name of the rotation's on-call role.",
+            "example": "Secondary",
+        },
         "user_id": {
             "type": "integer",
             "nullable": True,
@@ -229,7 +239,7 @@ ICS_CALENDAR_CONTENT = {
                 "X-WR-CALNAME:Cloud OPS on-call\\r\\n"
                 "BEGIN:VEVENT\\r\\n"
                 "UID:incidentrelay-team-1-rotation-3-20260613T090000\\r\\n"
-                "SUMMARY:On-call: Alice\\r\\n"
+                "SUMMARY:On-call: Alice · Primary\\r\\n"
                 "DTSTART:20260613T090000Z\\r\\n"
                 "DTEND:20260614T090000Z\\r\\n"
                 "END:VEVENT\\r\\n"

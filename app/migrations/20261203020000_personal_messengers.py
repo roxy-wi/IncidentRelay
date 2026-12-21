@@ -3,6 +3,7 @@
 from app.db import init_database
 from app.migrations.introspection import column_exists
 from app.modules.db.models import (
+    Migration,
     OnCallShiftEmailNotification,
     SystemSettings,
     User,
@@ -13,6 +14,13 @@ from app.modules.db.models import (
 
 def upgrade():
     db = init_database()
+    # On a direct upgrade from the MAX fork this ID was admin/bot-assigned.
+    # Capture that provenance before the main release made it self-editable.
+    if (not column_exists(db, "user", "max_user_verified")
+            and Migration.select().where(Migration.name == "20261123010000_max_chatops").exists()
+            and not Migration.select().where(Migration.name == "20261203020000_personal_messengers").exists()):
+        db.execute_sql('ALTER TABLE "user" ADD COLUMN max_user_verified BOOLEAN')
+        db.execute_sql('UPDATE "user" SET max_user_verified = TRUE WHERE max_user_id IS NOT NULL')
     columns = (
         (UserNotificationDelivery, "attempts", "INTEGER NOT NULL DEFAULT 0"),
         (

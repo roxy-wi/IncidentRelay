@@ -1,4 +1,3 @@
-<link rel="stylesheet" href="/static/css/rotations.css">
 <div class="first-div-page-layout page-stack">
   <div class="summary-grid">
     <div class="summary-card summary-primary">
@@ -168,6 +167,26 @@
 
               <label for="rotation-team">{{ _('rotations.details.team') }}</label>
               <select id="rotation-team" class="input"></select>
+              <label for="rotation-role">{{ _('rotations.duty.label') }}</label>
+              <select id="rotation-role" class="input"></select>
+              <details id="rotation-edit-role" class="is-hidden">
+                <summary>{{ _('rotations.duty.manage') }}</summary>
+                <label for="rotation-edit-role-name">{{ _('rotations.duty.name') }}</label>
+                <input id="rotation-edit-role-name" class="input" type="text" maxlength="120">
+                <small id="rotation-edit-role-slug"></small>
+                <div>
+                  <button id="rename-rotation-role" type="button" class="btn">{{ _('rotations.duty.rename') }}</button>
+                  <button id="delete-rotation-role" type="button" class="btn btn-danger">{{ _('rotations.actions.delete') }}</button>
+                </div>
+              </details>
+              <details id="rotation-custom-role">
+                <summary>{{ _('rotations.duty.add') }}</summary>
+                <label for="rotation-role-name">{{ _('rotations.duty.name') }}</label>
+                <input id="rotation-role-name" class="input" type="text" maxlength="120">
+                <label for="rotation-role-slug">{{ _('rotations.duty.slug') }}</label>
+                <input id="rotation-role-slug" class="input" type="text" maxlength="64" placeholder="database_support">
+                <button id="create-rotation-role" type="button" class="btn">{{ _('rotations.duty.add') }}</button>
+              </details>
 
               <label for="rotation-name">{{ _('rotations.form.name') }}</label>
               <input

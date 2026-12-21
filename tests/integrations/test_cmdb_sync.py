@@ -3,6 +3,7 @@
 import copy
 import json
 from datetime import timedelta
+from importlib import import_module
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -13,15 +14,17 @@ from pydantic import ValidationError
 from app.modules.common import utc_now
 from app.modules.crypto import encrypt_json
 from app.modules.db.models import (
-    BusinessService, BusinessServiceComponent, DirectorySyncBinding as Binding,
-    DirectorySyncSource as Source, Service, ServiceDependency, Team,
+    AuditLog, BusinessService, BusinessServiceComponent, CmdbCoordinatorTeam, DirectorySyncBinding as Binding,
+    DirectorySyncSource as Source, Incident, OnCallRole, Service, ServiceDependency, Team,
 )
 from app.services.sync.cmdb.config import CmdbConfig, jira_assets_preset
 from app.services.service_catalog import mutations as service_mutations
+from app.services.incidents.coordinator import resolve_coordinator, set_coordinator
+from app.services.incidents.core import create_incident
 from app.services.sync.cmdb.fetch import fetch_snapshot
 from app.services.sync.directory import client as http, service
 from app.services.sync.directory.client import ApiClient
-from app.services.sync.directory.config import SyncError
+from app.services.sync.directory.config import SyncError, org_service_preset
 from app.services.sync.directory.management import remove_source
 from app.modules.db.transactions import write_transaction
 from tests.factories import create_group, create_service, create_team
@@ -95,6 +98,262 @@ def apply(source):
     assert not preview["issues"], preview
     assert preview["preview_token"]
     return service.run(source.id, mode="apply", preview_token=preview["preview_token"])
+
+
+@pytest.fixture
+def coordinator_field(cmdb_source, pages):
+    cmdb_source.config = {**cmdb_source.config, "coordinator_team_attribute": "МКИ"}
+    cmdb_source.save()
+    systems = pages["services"]
+    systems["objectTypeAttributes"].append({"id": 18, "name": "МКИ", "type": 1})
+    field = {"objectTypeAttributeId": 18, "objectAttributeValues": [ref(13, "Incident management")]}
+    systems["objectEntries"][0]["attributes"].append(field)
+    return field
+
+
+def test_scheduled_catalog_audit_survives_retry_and_ignores_warnings_only(
+    cmdb_source, upstream, pages, coordinator_field, monkeypatch,
+):
+    cmdb_source.enabled = True
+    cmdb_source.save()
+    events = AuditLog.select().where(
+        AuditLog.action == "directory_sync.apply", AuditLog.object_id == cmdb_source.id,
+    )
+    preview = service.run(cmdb_source.id, mode="preview")
+    assert preview["warnings"] and not events.exists()
+    service.run(cmdb_source.id, mode="apply", preview_token=preview["preview_token"])
+    assert events.count() == 1
+
+    def run_due():
+        Source.update(next_run_at=utc_now()).where(Source.id == cmdb_source.id).execute()
+        return service.process_due_sources()
+
+    assert run_due() == 1
+    last_result = Source.get_by_id(cmdb_source.id).last_result
+    assert last_result["changes"] == 0 and last_result["warnings"]
+    assert events.count() == 1
+
+    pages["services"]["objectEntries"][0]["label"] = "Renamed service"
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("Audit unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.services.sync.audit.record_audit", fail_audit)
+        assert run_due() == 0
+    assert Source.get_by_id(cmdb_source.id).last_error
+    assert Service.get().name == "Compute" and events.count() == 1
+
+    assert run_due() == 1
+    assert Service.get().name == "Renamed service" and events.count() == 2
+    entry = events.order_by(AuditLog.id.desc()).get()
+    assert entry.user_id is None and entry.data["trigger"] == "scheduled"
+    assert entry.data["transport"] == "system" and entry.data["changes"] == 1
+    assert entry.data["breakdown"] == [{"kind": "service", "action": "update", "count": 1}]
+
+
+@pytest.fixture
+def team_directory(cmdb_source):
+    directory = Source.create(name="Org", group=cmdb_source.group_id, created_by=cmdb_source.created_by_id,
+                              config=org_service_preset(), approved_revision=1, last_success_at=utc_now(),
+                              last_result={"cmdb_team_ids": {"ops": "11", "product": "12", "im": "13"}})
+    matches = cmdb_source.config["team_matches"]
+    for key, local_id in [("ops", matches["11"]), ("product", matches["12"]), ("im", matches["12"])]:
+        Binding.create(source=directory.id, kind="team", external_id=key, local_id=local_id, owned=False)
+    return directory
+
+
+def test_match_owners_and_coordinator_by_id_and_keep_manual_override(cmdb_source, upstream, coordinator_field,
+                                                                    team_directory):
+    ops, product = (cmdb_source.config["team_matches"][key] for key in ("11", "12"))
+    cmdb_source.config.update(directory_source_id=team_directory.id, team_matches={}, create_missing_teams=True)
+    cmdb_source.save()
+    preview = service.run(cmdb_source.id, mode="preview")
+    assert preview["directory_matches"] == {"11": ops, "12": product, "13": product}
+    service.run(cmdb_source.id, mode="apply", preview_token=preview["preview_token"])
+    assert Service.get().team_id == ops and BusinessService.get().owner_team_id == product
+    assert CmdbCoordinatorTeam.get().team_id == product and Team.select().count() == 2
+    assert Source.get_by_id(cmdb_source.id).config["team_matches"] == {}
+    assert apply(cmdb_source)["changes"] == []
+    cmdb_source.config["team_matches"] = {"13": ops}
+    cmdb_source.save(only=[Source.config])
+    apply(cmdb_source)
+    assert CmdbCoordinatorTeam.get().team_id == ops
+
+
+def test_directory_match_changed_since_preview_rolls_back(cmdb_source, upstream, team_directory):
+    cmdb_source.config.update(directory_source_id=team_directory.id, team_matches={})
+    cmdb_source.save()
+    preview = service.run(cmdb_source.id, mode="preview")
+    team_directory.last_result = {"cmdb_team_ids": {"ops": "12", "product": "11"}}
+    team_directory.save()
+    with pytest.raises(SyncError, match="changed since preview"):
+        service.run(cmdb_source.id, mode="apply", preview_token=preview["preview_token"])
+    assert not Service.select().exists() and not BusinessService.select().exists()
+
+
+@pytest.mark.parametrize("reason", ["ambiguous", "removed", "unapproved", "foreign", "deleted"])
+def test_unresolved_directory_coordinator_is_optional(cmdb_source, upstream, coordinator_field, team_directory, reason):
+    cmdb_source.config["directory_source_id"] = team_directory.id
+    cmdb_source.save()
+    if reason == "ambiguous":
+        team_directory.last_result["cmdb_team_ids"]["ops"] = "13"
+        cmdb_source.config["create_missing_teams"] = True
+        cmdb_source.save()
+    elif reason == "removed":
+        Binding.update(present=False).where(Binding.source == team_directory.id, Binding.external_id == "im").execute()
+    elif reason == "unapproved":
+        team_directory.revision += 1
+    elif reason == "foreign":
+        team_directory.group = create_group()
+    else:
+        team_directory.deleted = True
+    team_directory.save()
+    result = apply(cmdb_source)
+    assert result["warnings"] and Service.select().exists() and not CmdbCoordinatorTeam.select().exists()
+
+
+def test_directory_selection_and_ambiguous_owner(cmdb_source, upstream, team_directory, client, admin_headers):
+    options = client.get(URL + "/options", headers=admin_headers).get_json()
+    assert options["directories"] == [{"id": team_directory.id, "name": "Org", "group_id": cmdb_source.group_id}]
+    foreign = Source.create(name="Other", group=create_group(), created_by=cmdb_source.created_by_id,
+                            config=org_service_preset())
+    for invalid_id in (cmdb_source.id, foreign.id):
+        response = client.put(f"{URL}/{cmdb_source.id}", headers=admin_headers, json={
+            "name": cmdb_source.name, "group_id": cmdb_source.group_id, "revision": 1,
+            "config": {**cmdb_source.config, "directory_source_id": invalid_id},
+        })
+        assert response.status_code == 409
+    team_directory.last_result["cmdb_team_ids"]["im"] = "11"
+    team_directory.save()
+    cmdb_source.config.update(directory_source_id=team_directory.id, team_matches={}, create_missing_teams=True)
+    cmdb_source.save()
+    preview = service.run(cmdb_source.id, mode="preview")
+    assert preview["issues"] and preview["preview_token"] is None
+    assert preview["directory_matches"] == {"12": Team.get(Team.name == "Existing product").id}
+
+
+def test_import_coordinator_preview_apply_and_precedence(cmdb_source, upstream, coordinator_field):
+    cmdb_source.config["create_missing_teams"] = True
+    cmdb_source.save()
+    inspection = service.run(cmdb_source.id, mode="inspect")
+    assert any(team["id"] == "13" for team in inspection["team_catalog"])
+    preview = service.run(cmdb_source.id, mode="preview")
+    change = next(row for row in preview["changes"] if row["kind"] == "coordinator_team")
+    assert change["fields"] == {"cmdb_team_id": "13"}
+    assert not CmdbCoordinatorTeam.select().exists()
+    service.run(cmdb_source.id, mode="apply", preview_token=preview["preview_token"])
+    catalog_service = Service.get()
+    owner = catalog_service.team
+    imported = CmdbCoordinatorTeam.get().team
+    assert owner.id == cmdb_source.config["team_matches"]["11"] and owner.id != imported.id
+    assert apply(cmdb_source)["changes"] == []
+
+    def declare():
+        return create_incident(team_id=owner.id, service_id=catalog_service.id, title="CMDB test", notify=False)
+
+    first = declare()
+    assert (first.coordinator["source"], first.coordinator["team_id"], first.coordinator["role"]) == (
+        "cmdb", imported.id, "incident_commander",
+    )
+    secondary = OnCallRole.get(team=owner, slug="secondary")
+    set_coordinator(cmdb_source.group, secondary.id)
+    coordinator = declare().coordinator
+    assert (coordinator["team_id"], coordinator["role"]) == (imported.id, "secondary")
+    custom = OnCallRole.create(team=owner, slug="custom", name="Custom")
+    set_coordinator(cmdb_source.group, custom.id)
+    assert declare().coordinator["source"] == "group"
+    manual = OnCallRole.get(team=owner, slug="primary")
+    set_coordinator(catalog_service, manual.id)
+    assert apply(cmdb_source)["changes"] == []
+    assert declare().coordinator["source"] == "service"
+    assert resolve_coordinator(owner.group_id, catalog_service, secondary.id)["source"] == "orchestration"
+    coordinator_field["objectAttributeValues"] = []
+    applied = apply(cmdb_source)
+    assert any(row["kind"] == "coordinator_team" and row["action"] == "remove" for row in applied["changes"])
+    assert not CmdbCoordinatorTeam.select().exists()
+    assert declare().coordinator["role_id"] == manual.id
+    assert Incident.get_by_id(first.id).coordinator == first.coordinator
+
+
+@pytest.mark.parametrize("reason", [
+    "empty", "missing_field", "unmapped", "archived", "multiple", "invalid_reference",
+    "invalid_values", "inactive", "other_group", "ambiguous_name",
+])
+def test_unavailable_coordinator_does_not_block_catalog(cmdb_source, upstream, pages, coordinator_field, reason):
+    if reason == "empty":
+        coordinator_field["objectAttributeValues"] = []
+    elif reason == "missing_field":
+        pages["services"]["objectTypeAttributes"].pop()
+    elif reason == "archived":
+        coordinator_field["objectAttributeValues"][0]["referencedObject"]["archived"] = True
+    elif reason == "multiple":
+        coordinator_field["objectAttributeValues"].append(ref(14, "Second coordinator"))
+    elif reason == "invalid_reference":
+        coordinator_field["objectAttributeValues"] = [{"value": "not a reference"}]
+    elif reason == "invalid_values":
+        coordinator_field["objectAttributeValues"] = None
+    elif reason in {"inactive", "other_group"}:
+        team = create_team(create_group() if reason == "other_group" else cmdb_source.group)
+        if reason == "inactive":
+            team.active = False
+            team.save()
+        cmdb_source.config["team_matches"]["13"] = team.id
+        cmdb_source.save()
+    elif reason == "ambiguous_name":
+        cmdb_source.config["create_missing_teams"] = True
+        del cmdb_source.config["team_matches"]["11"]
+        cmdb_source.save()
+        coordinator_field["objectAttributeValues"] = [ref(13, "Operations")]
+    applied = apply(cmdb_source)
+    if reason not in {"empty", "archived"}:
+        assert applied["warnings"]
+    assert not CmdbCoordinatorTeam.select().exists()
+    assert Service.get().name == "Compute"
+    assert BusinessService.get().name == "Cloud"
+    assert BusinessServiceComponent.select().count() == 1
+    pages["services"]["objectEntries"][0]["label"] = "Updated after import"
+    service.run(cmdb_source.id)
+    assert Service.get().name == "Updated after import"
+
+
+def test_changed_coordinator_mapping_invalidates_preview(cmdb_source, upstream, coordinator_field):
+    group = cmdb_source.group
+    coordinator = create_team(group)
+    cmdb_source.config["team_matches"]["13"] = coordinator.id
+    cmdb_source.save()
+    preview = service.run(cmdb_source.id, mode="preview")
+    coordinator.active = False
+    coordinator.save()
+    with pytest.raises(SyncError, match="changed since preview"):
+        service.run(cmdb_source.id, mode="apply", preview_token=preview["preview_token"])
+    assert not Service.select().exists()
+    assert apply(cmdb_source)["warnings"]
+
+
+def test_coordinator_mapping_lifecycle(cmdb_source, upstream, coordinator_field):
+    migration = import_module("app.migrations.20261208020000_cmdb_coordinator_team")
+    migration.downgrade()
+    migration.upgrade()
+    migration.upgrade()
+    cmdb_source.config["coordinator_team_attribute"] = "18"
+    cmdb_source.config["team_matches"]["13"] = create_team(cmdb_source.group).id
+    cmdb_source.save()
+    apply(cmdb_source)
+    with pytest.raises(RuntimeError, match="discard"):
+        migration.downgrade()
+
+    cmdb_source.config["coordinator_team_attribute"] = None
+    cmdb_source.save()
+    apply(cmdb_source)
+    assert not CmdbCoordinatorTeam.select().exists()
+    cmdb_source.config["coordinator_team_attribute"] = "18"
+    cmdb_source.save()
+    apply(cmdb_source)
+    technical = Service.get()
+    destination = create_team(create_group())
+    service_mutations.update_service(technical.id, {"team": destination.id})
+    assert not CmdbCoordinatorTeam.select().exists()
 
 
 @pytest.mark.parametrize("api_path", [

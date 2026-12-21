@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo
 
 from app.modules.db import rotations_repo
+from app.modules.db.models import OnCallRole, Rotation
 from app.services.calendar_service import build_rotation_calendar, parse_date_or_datetime
 from app.services.oncall import get_current_oncall_user, get_next_rotation_user
 from tests.factories import (
@@ -95,6 +96,35 @@ def test_build_rotation_calendar_returns_slots(db):
     assert events[0]["type"] == "layer"
     assert events[0]["layer_name"] == "Default layer"
     assert events[0]["team_slug"] == "sre"
+
+
+def test_calendar_api_preserves_rotation_role_across_overrides(client, admin_headers):
+    start = datetime(2026, 5, 18, 9)
+    group = create_group()
+    team = create_team(group)
+    user = create_user("scheduled", group)
+    substitute = create_user("substitute", group)
+    duty = OnCallRole.create(team=team, slug="db", name="Database support")
+    OnCallRole.create(team=create_team(group), slug="db", name="Other team's role")
+    primary = create_rotation(team, users=[user], start_at=start)
+    rotation = create_rotation(team, users=[user], start_at=start)
+    rotation.on_call_role = duty.slug
+    rotation.save(only=[Rotation.on_call_role])
+    create_rotation_override(
+        rotation, substitute, starts_at=start + timedelta(hours=1), ends_at=start + timedelta(hours=2),
+    )
+
+    response = client.get(
+        "/api/calendar",
+        query_string={"team_id": team.id, "start": start.isoformat(), "end": (start + timedelta(hours=3)).isoformat()},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    events = response.get_json()
+    assert {event["on_call_role"] for event in events if event["rotation_id"] == primary.id} == {"primary"}
+    shifts = [event for event in events if event["rotation_id"] == rotation.id]
+    assert [event["type"] for event in shifts] == ["layer", "override", "layer"]
+    assert {(event["on_call_role"], event["on_call_role_name"]) for event in shifts} == {("db", duty.name)}
 
 
 def parse_calendar_event_datetime(value):

@@ -6,6 +6,7 @@ from app.modules.user_colors import user_color
 from app.api.schemas.incidents import (
     IncidentAssignmentSchema,
     IncidentParticipantCreateSchema,
+    IncidentParticipantsBatchSchema,
     IncidentResponderCreateSchema,
     IncidentResponderUpdateSchema,
     IncidentStakeholderCreateSchema,
@@ -16,12 +17,16 @@ from app.api.schemas.incidents import (
     IncidentLinkUpdateSchema,
     IncidentMergePreviewSchema,
     IncidentMergeConfirmSchema,
+    IncidentSplitPreviewSchema,
+    IncidentSplitConfirmSchema,
     IncidentTransitionSchema,
     IncidentUnlinkQuerySchema,
     IncidentUpdateSchema,
 )
 from app.modules.db import incident_core_repo, incidents_repo
 from app.services.audit import current_api_token_id
+from app.services.authorization import current_authorization, token_allows_operation
+from app.services.orchestration.permissions import VIEW_EXECUTIONS, has_orchestration_permission
 from app.services.incidents.core import _audit
 from app.db import database_proxy as db
 from app.modules.common import as_utc_aware, utc_now
@@ -69,6 +74,8 @@ from app.services.incidents.responders import (
     team_help_options,
 )
 from app.services.incidents.merge import merge_incidents
+from app.services.incidents.split import split_incident
+from app.services.incidents.participants import assignment_options, assign_participants
 
 incidents_bp = Blueprint("incidents_api", __name__)
 
@@ -147,6 +154,36 @@ def preview_incident_merge(incident_id):
 @incidents_bp.post("/<int:incident_id>/merge")
 def confirm_incident_merge(incident_id):
     return _merge_incident(incident_id, preview=False)
+
+
+def _split_incident(incident_id, *, preview):
+    _, error = _get_incident_or_error(incident_id, respond=True)
+    if error:
+        return error
+    payload, error = validate_body(IncidentSplitPreviewSchema if preview else IncidentSplitConfirmSchema)
+    if error:
+        return error
+    try:
+        result = split_incident(
+            incident_id, user=_request_user(), api_token_id=current_api_token_id(), **payload.model_dump(),
+        )
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
+    except LookupError:
+        return make_error_response("not_found", "Incident not found", 404)
+    except IncidentValidationError as exc:
+        return _service_error(exc)
+    return jsonify(result), 200 if preview else 201
+
+
+@incidents_bp.post("/<int:incident_id>/split/preview")
+def preview_incident_split(incident_id):
+    return _split_incident(incident_id, preview=True)
+
+
+@incidents_bp.post("/<int:incident_id>/split")
+def confirm_incident_split(incident_id):
+    return _split_incident(incident_id, preview=False)
 
 
 @incidents_bp.route("", methods=["GET"])
@@ -247,7 +284,7 @@ def get_incident(incident_id):
         serialize_incident_link(link, current_user=_request_user())
         for link in _visible_alert_group_links(incident)
     ]
-    payload["events"] = [serialize_incident_event(event) for event in incident_core_repo.list_events(incident.id)]
+    payload["events"] = _incident_events(incident)
     return jsonify(payload)
 
 
@@ -492,12 +529,37 @@ def unlink_incident_alert_group(incident_id, group_id):
     return jsonify({"unlinked": True, "link": serialize_incident_link(link, current_user=_request_user())})
 
 
+def _can_read_execution(incident):
+    """Incident readers may see the actor, but trace references require their own scope."""
+    token = current_authorization().token
+    return bool(incident.team_id and (
+        token is None or token_allows_operation(token, ["orchestrations:read"])
+    ) and has_orchestration_permission(_request_user(), incident.team.group_id, VIEW_EXECUTIONS))
+
+
+_EXECUTION_FIELDS = (
+    "orchestration_id", "version_id", "execution_id", "rule_path", "on_call_team_id", "on_call_role_id",
+)
+
+
+def _incident_events(incident):
+    events = [serialize_incident_event(event) for event in incident_core_repo.list_events(incident.id)]
+    automated = [
+        event for event in events
+        if isinstance(event["data"], dict) and event["data"].get("source") == "orchestration"
+    ]
+    if automated and not _can_read_execution(incident):
+        for event in automated:
+            event["data"] = {key: value for key, value in event["data"].items() if key not in _EXECUTION_FIELDS}
+    return events
+
+
 @incidents_bp.route("/<int:incident_id>/events", methods=["GET"])
 def list_incident_events(incident_id):
     incident, error = _get_incident_or_error(incident_id)
     if error:
         return error
-    return jsonify([serialize_incident_event(event) for event in incident_core_repo.list_events(incident.id)])
+    return jsonify(_incident_events(incident))
 
 
 # Collaboration data belongs to the operational Incident, never to AlertGroup.
@@ -750,51 +812,37 @@ def list_incident_participants(incident_id):
     return jsonify([_participant_json(row) for row in rows])
 
 
-@incidents_bp.route("/<int:incident_id>/participants", methods=["POST"])
-def add_incident_participant(incident_id):
+@incidents_bp.get("/<int:incident_id>/assignment-options")
+def incident_assignment_options(incident_id):
     incident, error = _get_incident_or_error(incident_id, respond=True)
     if error:
         return error
-    actor_id = _request_user_id()
-    if actor_id is None:
-        return make_error_response("forbidden", "Authenticated user required", 403)
-    payload, error = validate_body(IncidentParticipantCreateSchema)
+    return jsonify(assignment_options(incident, _request_user()))
+
+
+@incidents_bp.post("/<int:incident_id>/participants", defaults={"batch": False})
+@incidents_bp.post("/<int:incident_id>/participants/batch", defaults={"batch": True})
+def add_incident_participant(incident_id, batch):
+    _, error = _get_incident_or_error(incident_id, respond=True)
     if error:
         return error
-    user = User.get_or_none(User.id == payload.user_id, User.active == True, User.deleted == False)  # noqa: E712
-    if user is None:
-        return make_error_response("not_found", "User not found", 404)
-    # Assignment requires membership in the Incident's owning group, not
-    # membership in the actor's team. An Incident can span multiple teams.
-    if incident.team_id:
-        from app.modules.db.models import UserGroup
-        in_group = UserGroup.select().where(
-            UserGroup.user == user.id,
-            UserGroup.group == incident.team.group_id,
-            UserGroup.active == True,  # noqa: E712
-        ).exists()
-        if not in_group:
-            return make_error_response("validation_error", "User is outside Incident group", 400)
-    with mutable_incident(incident.id):
-        if incidents_repo.has_participant_conflict(incident.id, user.id, payload.role):
-            return make_error_response("conflict", "Participant role already assigned", 409)
-        try:
-            with db.atomic():
-                row = IncidentResponder.create(
-                    incident=incident, target_user=user, target_type="user",
-                    role=payload.role, status="accepted", requested_by=actor_id,
-                    accepted_by=actor_id, responded_at=utc_now(),
-                )
-        except IntegrityError:
-            if incidents_repo.has_participant_conflict(incident.id, user.id, payload.role):
-                return make_error_response("conflict", "Participant role already assigned", 409)
-            raise
-        incident_core_repo.create_event(incident.id, "participant_added", user_id=actor_id,
-                                        data={"participant_id": row.id, "user_id": user.id, "role": payload.role})
-        _audit("incident.participant_add", incident, user_id=actor_id,
-               api_token_id=current_api_token_id(), source="api",
-               data={"participant_id": row.id, "user_id": user.id, "role": payload.role})
-    return jsonify(_participant_json(row)), 201
+    if _request_user_id() is None:
+        return make_error_response("forbidden", "Authenticated user required", 403)
+    payload, error = validate_body(IncidentParticipantsBatchSchema if batch else IncidentParticipantCreateSchema)
+    if error:
+        return error
+    try:
+        rows = assign_participants(
+            incident_id, payload.user_ids if batch else [payload.user_id], payload.role,
+            actor=_request_user(), api_token_id=current_api_token_id(),
+        )
+    except LookupError as exc:
+        return make_error_response("not_found", str(exc), 404)
+    except PermissionError as exc:
+        return make_error_response("forbidden", str(exc), 403)
+    except IncidentValidationError as exc:
+        return _service_error(exc)
+    return jsonify([_participant_json(row) for row in rows] if batch else _participant_json(rows[0])), 201
 
 
 @incidents_bp.route("/<int:incident_id>/participants/<int:participant_id>", methods=["DELETE"])
@@ -1011,7 +1059,7 @@ def update_incident_responder_view(incident_id, responder_id):
 
 # Activity is a read model, not a migration or a duplication of technical comments.
 # Unlinked and unauthorized AlertGroups must never contribute technical data.
-def _activity_event_data(event, visible_groups):
+def _activity_event_data(event, visible_groups, *, can_read_execution=False):
     """Expose presentation fields, checking referenced objects independently."""
     raw = getattr(event, "data", None)
     raw = raw if isinstance(raw, dict) else {}
@@ -1021,7 +1069,9 @@ def _activity_event_data(event, visible_groups):
             "participant_id", "stakeholder_id", "comment_id")
     data = {key: raw[key] for key in keys
             if key in raw and isinstance(raw[key], (str, int, bool, type(None)))}
-    if event.event_type in {"incident_merged_into", "incident_merged_from"}:
+    if can_read_execution and data.get("source") == "orchestration" and isinstance(event, IncidentEvent):
+        data.update({key: raw[key] for key in _EXECUTION_FIELDS if isinstance(raw.get(key), (int, str))})
+    if event.event_type in {"incident_merged_into", "incident_merged_from", "incident_split_to", "incident_split_from"}:
         for key in ("source_incident_id", "target_incident_id"):
             if type(raw.get(key)) is int:
                 data[key] = raw[key]
@@ -1054,10 +1104,11 @@ def _incident_activity_rows(incident, *, limit=200):
     """Merge bounded, attributed streams without copying technical comments."""
     visible_groups = {link.alert_group_id for link in _visible_alert_group_links(incident)}
     entries = []
+    can_read_execution = _can_read_execution(incident)
 
     def append_record(record, source_type, source_id, record_type, actor_id):
         if record_type == "event":
-            data, restricted = _activity_event_data(record, visible_groups)
+            data, restricted = _activity_event_data(record, visible_groups, can_read_execution=can_read_execution)
             event_type = record.event_type
             message = None if restricted else record.message
         else:
@@ -1111,13 +1162,21 @@ def _incident_activity_rows(incident, *, limit=200):
     entries.sort(key=lambda item: (item["_sort_at"], item["source_type"],
                                    item["record_type"], item["record_id"]), reverse=True)
     entries = entries[:limit]
-    actor_ids = {item["actor_id"] for item in entries if item["actor_id"]}
-    actors = {user.id: {"id": user.id, "username": user.username,
-                       "display_name": user.display_name, "color": user_color(user)}
-              for user in User.select().where(User.id.in_(actor_ids))} if actor_ids else {}
+    user_ids = {item["actor_id"] for item in entries if item["actor_id"]}
+    participant_events = [
+        item for item in entries if item["source_type"] == "Incident"
+        and item["event_type"] in {"participant_added", "participant_removed"}
+        and type(item["data"].get("user_id")) is int
+    ]
+    user_ids.update(item["data"]["user_id"] for item in participant_events)
+    users = {user.id: {"id": user.id, "username": user.username,
+                      "display_name": user.display_name, "color": user_color(user)}
+             for user in User.select().where(User.id.in_(user_ids))} if user_ids else {}
+    for item in participant_events:
+        item["data"]["participant"] = users.get(item["data"]["user_id"])
     for entry in entries:
         del entry["_sort_at"]
-        entry["actor"] = actors.get(entry["actor_id"])
+        entry["actor"] = users.get(entry["actor_id"])
     return entries
 
 

@@ -1,4 +1,15 @@
 {
+  "alert_details.draft.filter": "事件草稿",
+  "alert_details.draft.title": "事件草稿",
+  "alert_details.draft.hint": "仅在确认后才会正式宣布事件。",
+  "alert_details.draft.confirm": "宣布事件",
+  "alert_details.draft.dismiss": "驳回",
+  "alert_details.draft.dismiss_prompt": "驳回此草稿？本轮告警再次触发时不会创建新草稿。",
+  "alert_details.draft.conflict": "草稿已过期或已有匹配的未关闭事件。请刷新详情或修改标题。",
+  "alert_details.draft.default_priority": "默认",
+  "alert_details.draft.created": "已创建事件草稿",
+  "alert_details.draft.confirmed": "已确认草稿并宣布事件",
+  "alert_details.draft.dismissed": "已驳回事件草稿",
   "alert_details.review.version_changed": "其他用户已更改此分类。请重新加载当前评估后再保存。",
   "alert_details.review.target_is_duplicate": "所选告警组已标记为重复。请选择原始告警组或事件。",
   "alert_details.review.self_target": "请选择其他告警组。告警组不能标记为自身的重复项。",
@@ -410,5 +421,6 @@
   "alert_details.explain.reopen_disabled": "已禁用",
   "alert_details.explain.reopen_not_eligible": "此事件不符合重新打开条件",
   "alert_details.explain.reopen_not_found": "时间窗口内没有匹配的已恢复告警组",
-  "alert_details.recovery.technical_resolved_pending": "告警已在技术上恢复；恢复通知将在 {time} 前保持待发送状态"
+  "alert_details.recovery.technical_resolved_pending": "告警已在技术上恢复；恢复通知将在 {time} 前保持待发送状态",
+  "alert_details.comments.max_unknown_author": "MAX — 未公开作者；显示的账户为系统作者"
 }

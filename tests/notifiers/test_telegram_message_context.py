@@ -72,8 +72,8 @@ def test_acknowledged_marker_is_not_the_resolved_marker():
         "acknowledged",
     )
 
-    assert "👀" in message
-    assert "✅" not in message
+    assert message.startswith("🟠 <b>ACKNOWLEDGED")
+    assert "🟢" not in message
 
 
 def test_mattermost_fields_include_the_same_labels_and_dashboard():

@@ -115,12 +115,59 @@ function orchestrationExecutionTraceCandidate(context, selected) {
     };
 }
 
+function orchestrationVersionLabel(row) {
+    if (row.version_number != null) return "v" + row.version_number;
+    return row.version_id ? "ID " + row.version_id : "—";
+}
+
 function orchestrationExecutionTracePresentation(row, trace) {
     const execution = trace && trace.result && typeof trace.result === "object" ? trace.result : null;
     const context = (execution && execution.context) || {};
     const state = context.result || {};
     const selected = orchestrationExecutionTraceSelected(context);
     const disposition = state.disposition || row.disposition || "process";
+    const plannedOutcome = trace.applied && ["pause", "drop"].includes(disposition) ? disposition : "planned";
+    selected.hook = trace.hook;
+    selected.hooks = asArray(trace.hooks);
+    if (!selected.hooks.length && state.hooks) {
+        orchestrationSimulationFlattenRules(execution.rules).forEach(({rule}) => {
+            asArray(rule.actions).forEach(action => {
+                if (action?.success && action.after?.trigger) {
+                    selected.hooks.push({...action.after, outcome: plannedOutcome});
+                }
+            });
+        });
+    }
+    if (trace.incident_automation) {
+        selected.incident_automation = trace.incident_automation.outcome;
+        selected.incident_id = trace.incident_automation.incident_id;
+    } else if (state.incident_actions?.length) {
+        selected.incident_automation = plannedOutcome;
+    }
+    selected.participant_automation = {...trace.participant_automation};
+    if (state.participant_actions) {
+        // A service execution may inherit roles from a global rule. Show only its own actions.
+        orchestrationSimulationFlattenRules(execution.rules).forEach(({rule}) => {
+            asArray(rule.actions).forEach(action => {
+                const role = action?.after?.role;
+                if (action?.type === "assign_incident_participant" && action.success && role && !action.after.trigger) {
+                    selected.participant_automation[role] ||= {outcome: plannedOutcome};
+                }
+            });
+        });
+    }
+    if (trace.classification_automation) {
+        selected.classification_automation = trace.classification_automation;
+    } else if (state.alert_group_classification && orchestrationSimulationFlattenRules(execution.rules).some(
+        ({rule}) => asArray(rule.actions).some(action =>
+            action?.type === "set_alert_group_classification" && action.success && !action.after?.trigger)
+    )) {
+        // A service execution can inherit a classification from an earlier global rule.
+        selected.classification_automation = {
+            classification: state.alert_group_classification,
+            outcome: plannedOutcome
+        };
+    }
     const errors = [];
     if (trace.error) { errors.push(typeof trace.error === "string" ? trace.error : orchestrationJson(trace.error)); }
     if (trace.rejected_reason) { errors.push(typeof trace.rejected_reason === "string" ? trace.rejected_reason : orchestrationJson(trace.rejected_reason)); }
@@ -136,6 +183,7 @@ function orchestrationExecutionTracePresentation(row, trace) {
             pause_seconds: state.pause_seconds,
         },
         version_id: row.version_id,
+        version_number: row.version_number,
         duration_ms: row.duration_ms == null ? undefined : row.duration_ms,
         selected_normalizer: row.integration_name || row.source,
         input_output_diff: trace.initial_context && typeof trace.initial_context === "object" &&
@@ -211,7 +259,13 @@ function openOrchestrationExecutionTrace(row, tab, opener) {
     notes.forEach(note => list.append($("<li>").text(note)));
     $("#orchestration-execution-notes").toggleClass("is-hidden", !notes.length);
     const id = row.execution_id ?? row.id;
-    $("#orchestration-execution-modal-subtitle").text(id == null ? "" : "#" + id);
+    const metadata = [];
+    if (id != null) metadata.push("#" + id);
+    metadata.push(i18n.t("orchestrations.table.version") + " " + orchestrationVersionLabel(row));
+    if (row.created_at) {
+        metadata.push(i18n.t("orchestrations.executions.processed_at") + " " + formatDateTime(row.created_at));
+    }
+    $("#orchestration-execution-modal-subtitle").text(metadata.join(" · "));
     $("#orchestration-execution-trace").text(orchestrationJson(trace));
     renderOrchestrationExecutionTraceDetails(row, trace);
     switchOrchestrationExecutionTraceTab(tab);

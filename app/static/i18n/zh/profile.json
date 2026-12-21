@@ -1,4 +1,5 @@
 {
+  "profile.fields.follow_group_style": "使用当前群组的主题",
   "profile.shift_notifications.start_via": "值班开始通知：",
   "profile.shift_notifications.reminder": "值班前提醒",
   "profile.rules.off": "关闭",
@@ -17,7 +18,8 @@
   "profile.interface.subtitle": "语言、外观和本地时间设置。",
   "profile.fields.language": "语言",
   "profile.fields.language_help": "保存个人资料后，界面语言将随之切换。",
-  "profile.fields.theme": "主题",
+  "profile.fields.interface_style": "界面风格",
+  "profile.fields.theme": "颜色模式",
   "profile.fields.theme_help": "选择跟随系统可使用操作系统或浏览器的主题。",
   "profile.theme.system": "跟随系统",
   "profile.theme.light": "浅色",
@@ -233,5 +235,10 @@
   "profile.oncall.no_next_backup": "所选前瞻窗口内没有后续升级后备班次。",
   "profile.push.device_placeholder": "我的笔记本、工作手机...",
   "profile.fields.color": "用户颜色",
-  "profile.fields.color_help": "用于 IncidentRelay 中的头像和值班班次。"
+  "profile.fields.color_help": "用于 IncidentRelay 中的头像和值班班次。",
+  "profile.max.verified": "账号已验证",
+  "profile.max.unverified": "仅接收通知。请绑定账号以启用 ChatOps。",
+  "profile.max.link": "关联 MAX",
+  "profile.max.unlink": "解除关联 MAX",
+  "profile.max.help": "生成代码后，请在 10 分钟内私信 MAX 机器人发送该命令。关联后刷新此页面。"
 }

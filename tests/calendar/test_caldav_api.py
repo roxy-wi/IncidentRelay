@@ -3,7 +3,7 @@ from datetime import timedelta
 from xml.etree import ElementTree
 
 from app.modules.db import tokens_repo
-from app.modules.db.models import ApiToken
+from app.modules.db.models import ApiToken, OnCallRole, Rotation
 from app.services.integrations.auth import hash_token
 from app.services.caldav.ics import event_href, event_uid
 from app.services.caldav.service import list_team_caldav_events
@@ -482,6 +482,26 @@ def test_caldav_get_calendar_object_returns_ics(client, db):
     assert "BEGIN:VEVENT" in body
     assert f"UID:{uid}" in body
     assert "SUMMARY:On-call:" in body
+
+
+def test_caldav_role_change_refreshes_same_event(client, db):
+    _, team, user = create_team_with_rotation()
+    headers, _ = caldav_headers(user)
+    event = first_team_event(team)
+    url = event_href(team.id, event)
+    before = client.get(url, headers=headers)
+    assert before.status_code == 200
+    role = OnCallRole.create(team=team, slug="ops", name="Support, Tier 2; БД и резервные копии")
+    Rotation.update(on_call_role=role.slug).where(Rotation.id == event["rotation_id"]).execute()
+    after = client.get(url, headers=headers)
+    assert after.status_code == 200
+    assert after.headers["ETag"] != before.headers["ETag"]
+    raw = after.get_data(as_text=True)
+    assert all(len(line.encode("utf-8")) <= 75 for line in raw.split("\r\n"))
+    body = unfold_ics(raw)
+    assert f"UID:{event_uid(event)}" in body
+    assert r" · Support\, Tier 2\; БД и резервные копии" in body
+    assert r"On-call role: Support\, Tier 2\; БД и резервные копии" in body
 
 
 def test_caldav_head_calendar_object_returns_headers_without_body(client, db):

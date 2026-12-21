@@ -21,6 +21,8 @@ from app.modules.db.orchestrations_repo import (
     set_runtime_state,
 )
 from app.services.alerts.lifecycle import upsert_alert
+from app.services.serializers.alerts import serialize_alert_explain_trace
+from app.services.serializers.common import serialize_utc_datetime
 from app.services.orchestration.simulator import (
     OrchestrationSimulationError,
     list_executions,
@@ -158,6 +160,58 @@ def test_simulate_draft_compares_with_active_without_persisting_state(db):
     assert OrchestrationExecution.select().count() == 0
     assert PendingOrchestratedEvent.select().count() == 0
     assert AutomationExecution.select().count() == 0
+
+
+def test_explain_and_simulation_across_publications(db):
+    group = create_group()
+    route = create_route(create_team(group))
+    orchestration, first, user = _published_orchestration(group, title="Original rule")
+    event = _event(route)
+    original = upsert_alert(copy.deepcopy(event))
+
+    draft = get_or_create_draft(orchestration.id, actor_id=user.id)
+    replace_draft_rules(draft.id, _rule("Replacement rule"))
+    second = publish_draft(orchestration.id, actor_id=user.id)
+    updated = upsert_alert(copy.deepcopy(event))
+
+    get_or_create_draft(orchestration.id, actor_id=user.id)
+    third = publish_draft(orchestration.id, actor_id=user.id)
+    assert third.definition_hash == second.definition_hash
+    resolved_event = {**event, "status": "resolved"}
+    resolved = upsert_alert(copy.deepcopy(resolved_event))
+    simulated = simulate_event(orchestration.id, resolved_event)
+    assert simulated["version_id"] == third.id
+    assert [rule["name"] for rule in simulated["execution"]["rules"]] == ["Replacement rule"]
+
+    for alert, version, name in (
+        (original, first, "Original rule"),
+        (updated, second, "Replacement rule"),
+        (resolved, third, "Replacement rule"),
+    ):
+        step = AlertExplainStep.get(
+            (AlertExplainStep.trace == alert.trace.row)
+            & (AlertExplainStep.code == "orchestration_runtime_evaluated")
+        )
+        run, = step.data["orchestration"]["executions"]
+        assert run["version_id"] == version.id
+        execution = OrchestrationExecution.get_by_id(run["execution_id"])
+        assert run["version_number"] == version.version_number
+        assert run["created_at"] == serialize_utc_datetime(execution.created_at)
+        assert [rule["name"] for rule in run["trace"]["result"]["rules"]] == [name]
+
+        # Older stored snapshots only had database IDs, even after a new publication.
+        del run["version_number"], run["created_at"]
+        historical = serialize_alert_explain_trace(alert.trace.row, [step])
+        restored, = historical["steps"][0]["data"]["orchestration"]["executions"]
+        assert restored["version_number"] == version.version_number
+        assert restored["created_at"] == serialize_utc_datetime(execution.created_at)
+        assert "version_number" not in run
+
+        execution.delete_instance()
+        historical = serialize_alert_explain_trace(alert.trace.row, [step])
+        retained, = historical["steps"][0]["data"]["orchestration"]["executions"]
+        assert retained["version_number"] == version.version_number
+        assert "created_at" not in retained
 
 
 def test_raw_alertmanager_payload_reports_selected_normalizer(db):
@@ -308,13 +362,14 @@ def test_list_executions_redacts_trace_secrets(db):
         trace_json={"initial_context": {"raw": {"api_token": "secret"}}},
     )
 
-    rows = list_executions(
+    result = list_executions(
         orchestration.id,
         include_trace=True,
     )
 
-    assert rows[0]["id"] == execution.id
-    assert rows[0]["trace"]["initial_context"]["raw"]["api_token"] == "***REDACTED***"
+    row = result["items"][0]
+    assert row["id"] == execution.id
+    assert row["trace"]["initial_context"]["raw"]["api_token"] == "***REDACTED***"
 
 
 def test_simulation_never_enqueues_webhook_actions(db):

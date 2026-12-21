@@ -113,7 +113,7 @@ def create_manual_alert_group(payload, *, user_id=None):
     rotation = get_effective_route_rotation(None, service)
     policy = get_effective_escalation_policy(None, service)
 
-    policy_rule, rotation, assignee, next_escalation_at = (
+    policy_rule, rotation, assignee, next_escalation_at, recipients = (
         apply_initial_escalation_policy_assignment(policy, rotation)
     )
 
@@ -127,6 +127,7 @@ def create_manual_alert_group(payload, *, user_id=None):
             escalation_rule=policy_rule.id if policy_rule else None,
             next_escalation_at=next_escalation_at,
             assignee=assignee.id if assignee else None,
+            escalation_recipient_ids=recipients,
             source="manual",
             group_key=group_key,
             title=title,

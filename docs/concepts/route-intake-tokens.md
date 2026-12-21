@@ -5,9 +5,9 @@ description: Per-route alert intake tokens and security model.
 
 # Route Intake Tokens
 
-Incoming integrations authenticate with route intake tokens.
+A route intake token limits incoming alerts to a single route. Event Orchestration cannot use that token to switch routes or teams.
 
-A token belongs to a route, not to a channel.
+To send alerts to several teams from one Alertmanager receiver, see [One receiver for multiple teams](../integrations/alertmanager.md#one-receiver-for-multiple-teams).
 
 ```text
 Monitoring system -> Integration endpoint -> Route token -> Route -> Service -> Channels

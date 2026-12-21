@@ -7,15 +7,13 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.db import init_database
 from app.modules.db.migrations import MigrationError, create_migration, list_migrations, migrate, rollback
+from app.services.readiness import wait_for_migrations
 
 
 def main():
     """
     Run the RMON-like database migration CLI.
     """
-
-    db = init_database()
-    db.connect(reuse_if_open=True)
 
     parser = argparse.ArgumentParser(description="On-call database migration tool")
     subparsers = parser.add_subparsers(dest="command", help="Command to run")
@@ -30,9 +28,19 @@ def main():
     rollback_parser.add_argument("--count", type=int, default=1, help="Number of migrations to rollback")
 
     subparsers.add_parser("list", help="List migration status")
+    subparsers.add_parser("wait", help="Wait for another process to apply pending migrations")
 
     args = parser.parse_args()
 
+    if args.command == "wait":
+        try:
+            wait_for_migrations()
+        except TimeoutError as exc:
+            sys.exit(str(exc))
+        return
+
+    db = init_database()
+    db.connect(reuse_if_open=True)
     try:
         if args.command == "create":
             print(f"Created migration file: {create_migration(args.name)}")

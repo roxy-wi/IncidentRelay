@@ -68,7 +68,7 @@ def test_rendered_helm_pods_and_init_obey_non_root_defaults(with_custom_ca):
         assert "runAsGroup: 10001" in deployment
         assert "fsGroup: 10001" in deployment
         assert "fsGroupChangePolicy: OnRootMismatch" in deployment
-        expected_containers = 2 if with_custom_ca else 1
+        expected_containers = 3 if with_custom_ca else 2
         assert deployment.count("allowPrivilegeEscalation: false") == expected_containers
         assert deployment.count("type: RuntimeDefault") == expected_containers
         assert deployment.count("- ALL") == expected_containers

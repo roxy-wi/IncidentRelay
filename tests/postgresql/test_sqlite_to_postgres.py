@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from peewee import PostgresqlDatabase, SqliteDatabase
 
-from app.modules.db.models import AlertGroup, AlertGroupEpisode, Group
+from app.modules.db.models import AlertGroup, AlertGroupEpisode, Group, IncidentDraft, Team
 from app.settings import Config
 
 
@@ -44,11 +44,15 @@ def run_python(*args, backend, database):
     )
 
 
-def test_transfer_preserves_data_and_rolls_back_on_invalid_reference(tmp_path, destination):
-    source = tmp_path / "ir source.db"
-    setup = run_python("manage.py", "migrate", backend="sqlite", database=source)
+@pytest.fixture
+def source(tmp_path):
+    path = tmp_path / "ir source.db"
+    setup = run_python("manage.py", "migrate", backend="sqlite", database=path)
     assert setup.returncode == 0, setup.stderr
+    return path
 
+
+def test_transfer_preserves_data_and_rolls_back_on_invalid_reference(source, destination):
     title = "Сбой\tAPI\r\n" + r"\N"
     sqlite = SqliteDatabase(source)
     models = [AlertGroup, AlertGroupEpisode, Group]
@@ -92,10 +96,33 @@ def test_transfer_preserves_data_and_rolls_back_on_invalid_reference(tmp_path, d
     assert destination.execute_sql("SELECT count(*) FROM alert_group").fetchone() == (1,)
 
 
-def test_connection_options_select_postgres_with_sqlite_config(tmp_path, destination, monkeypatch):
-    source = tmp_path / "source.db"
-    setup = run_python("manage.py", "migrate", backend="sqlite", database=source)
-    assert setup.returncode == 0, setup.stderr
+def test_transfer_preserves_incident_draft_uuid_and_advances_team_sequence(source, destination):
+    sqlite = SqliteDatabase(source)
+    models = [Group, Team, AlertGroup, AlertGroupEpisode, IncidentDraft]
+    with sqlite, sqlite.bind_ctx(models, bind_refs=False, bind_backrefs=False):
+        owner = Group.create(slug="operations", name="Operations")
+        team = Team.create(id=27, group=owner, slug="database", name="Database")
+        group = AlertGroup.create(source="test", group_key_hash="hash", group_key="key",
+                                  title="Replication delay", severity="critical", team=team)
+        episode = AlertGroupEpisode.create(alert_group=group, ordinal=1)
+        draft = IncidentDraft.create(
+            alert_group=group, episode_id=episode.id, owner_group=owner, team=team,
+            title=group.title, priority_slug="p1", origin={"source": "orchestration"},
+        )
+
+    result = run_python("tools/migrate_sqlite_to_postgres.py", str(source),
+                        backend="postgresql", database=destination.database)
+
+    assert result.returncode == 0, result.stderr
+    assert destination.execute_sql(
+        "SELECT id::text, alert_group_id, episode_id, team_id, state FROM incident_draft"
+    ).fetchall() == [(str(draft.id), group.id, episode.id, team.id, "pending")]
+    assert destination.execute_sql(
+        "SELECT nextval(pg_get_serial_sequence('team', 'id'))"
+    ).fetchone() == (28,)
+
+
+def test_connection_options_select_postgres_with_sqlite_config(tmp_path, source, destination, monkeypatch):
     with closing(sqlite3.connect(source)) as connection, connection:
         migration_count = connection.execute("SELECT count(*) FROM migration").fetchone()
 
@@ -120,6 +147,41 @@ def test_connection_options_select_postgres_with_sqlite_config(tmp_path, destina
     repeated = run_python("tools/migrate_sqlite_to_postgres.py", str(source), "--pg-database", destination.database,
                           backend="postgresql", database="unused_database")
     assert repeated.returncode != 0 and "not empty" in repeated.stderr
+
+
+def test_transfer_preserves_pg_stat_statements_views(source, destination):
+    destination.execute_sql("CREATE EXTENSION pg_stat_statements WITH SCHEMA public")
+    view_ids = """
+        SELECT 'public.pg_stat_statements'::regclass::oid,
+               'public.pg_stat_statements_info'::regclass::oid
+    """
+    original_ids = destination.execute_sql(view_ids).fetchone()
+
+    result = run_python("tools/migrate_sqlite_to_postgres.py", str(source),
+                        backend="postgresql", database=destination.database)
+
+    assert result.returncode == 0, result.stderr
+    assert destination.execute_sql(view_ids).fetchone() == original_ids
+    with closing(sqlite3.connect(source)) as connection:
+        expected = connection.execute("SELECT count(*) FROM migration").fetchone()
+    assert destination.execute_sql("SELECT count(*) FROM migration").fetchone() == expected
+
+
+@pytest.mark.parametrize("existing_object", [
+    "CREATE TABLE monitor.pg_stat_statements AS SELECT 42 AS value",
+    "CREATE VIEW monitor.pg_stat_statements AS SELECT 42 AS value",
+])
+def test_transfer_rejects_non_extension_relations(source, destination, existing_object):
+    destination.execute_sql("CREATE EXTENSION pg_stat_statements WITH SCHEMA public")
+    destination.execute_sql("CREATE SCHEMA monitor")
+    destination.execute_sql(existing_object)
+
+    result = run_python("tools/migrate_sqlite_to_postgres.py", str(source),
+                        backend="postgresql", database=destination.database)
+
+    assert result.returncode != 0 and "not empty" in result.stderr
+    assert destination.execute_sql("SELECT value FROM monitor.pg_stat_statements").fetchone() == (42,)
+    assert destination.execute_sql("SELECT to_regclass('public.migration')").fetchone() == (None,)
 
 
 @pytest.mark.parametrize(("flags", "message"), [

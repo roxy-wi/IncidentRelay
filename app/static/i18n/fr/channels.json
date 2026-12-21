@@ -12,7 +12,7 @@
   "channels.templates.help_fields": "Utilisez le titre et la priorité du groupe d’alertes dans l’objet.",
   "channels.templates.help_metadata": "Les libellés et annotations proviennent de la dernière alerte du groupe.",
   "channels.templates.help_default": "Prévoyez une valeur par défaut si un champ peut être vide ou absent.",
-  "channels.templates.help_links": "Ajoutez le lien du runbook à partir des annotations de l’alerte.",
+  "channels.templates.help_links": "Écrivez un lien sous la forme [libellé](url), par exemple l’URL du runbook des annotations. Les liens ne fonctionnent que dans le corps.",
   "channels.templates.help_json": "Une expression qui occupe toute la valeur conserve son type JSON, par exemple un nombre ou un objet.",
   "channels.templates.kind": "Format",
   "channels.templates.message": "Message",
@@ -194,5 +194,9 @@
   "channels.email.test_help": "Le test est toujours envoyé à l’e-mail de votre profil, pas à l’adresse de secours ou fixe.",
   "channels.email.template_custom": "Modèle HTML personnalisé",
   "channels.email.template_default": "Modèle HTML par défaut",
-  "channels.validation.recipient_email_required": "Saisissez une adresse e-mail pour le secours ou le destinataire fixe."
+  "channels.validation.recipient_email_required": "Saisissez une adresse e-mail pour le secours ou le destinataire fixe.",
+  "channels.max.comments": "Synchroniser les commentaires du canal",
+  "channels.max.comments_help": "Les nouveaux commentaires sont synchronisés entre l’alerte dans IncidentRelay et la publication correspondante dans le canal MAX. Activez les commentaires dans le canal. Si vous utilisez un webhook, abonnez-vous à l’événement comment_created.",
+  "channels.max.mode": "Mode de connexion MAX",
+  "channels.max.webhook_secret": "Secret webhook (32–256 caractères, mode webhook uniquement)"
 }

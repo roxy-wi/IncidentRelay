@@ -20,6 +20,11 @@ Supported target types:
 |---|---|
 | `rotation` | Assign the alert to the current on-call user from the selected rotation |
 | `user` | Assign the alert to a specific team user |
+| `on_call_role` | Notify everyone on duty for the selected role in the policy team |
+
+Choose **On-call role** in the rule editor, then select a built-in or custom team role. Each time the step starts, IncidentRelay checks active schedules and overrides. A person covering multiple schedules runs through their personal notification rules once. Shared channels receive one message per event.
+
+A sole recipient becomes the assignee. With multiple recipients, you can assign an owner manually. The recipient list stays fixed until the next step or a manual assignment. If nobody is on duty, the alert history records the coverage gap. Escalation continues after the configured delay.
 
 Example:
 

@@ -72,6 +72,20 @@ class ChannelBaseSchema(ApiModel):
                     raise ValueError(f"max channel requires {key}")
             if not re.fullmatch(r"-?[1-9]\d{0,18}", config["chat_id"]):
                 raise ValueError("max chat_id must be a non-zero numeric ID")
+            mode = config.get("connection_mode", "polling")
+            if mode not in {"polling", "webhook"}:
+                raise ValueError("max connection_mode must be polling or webhook")
+            config["connection_mode"] = mode
+            for key in ("actions_enabled", "polling_enabled", "comments_enabled"):
+                if key in config and not isinstance(config[key], bool):
+                    raise ValueError(f"max {key} must be a boolean")
+            if mode == "webhook":
+                secret = str(config.get("webhook_secret") or "").strip()
+                if secret != CHANNEL_SECRET_PLACEHOLDER and not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", secret):
+                    raise ValueError("max webhook_secret requires 32-256 letters, digits, '_' or '-'")
+                config["webhook_secret"] = secret
+            else:
+                config.pop("webhook_secret", None)
 
         if self.channel_type == SLACK_CHANNEL:
             configured_mode = str(config.get("mode") or "").strip()

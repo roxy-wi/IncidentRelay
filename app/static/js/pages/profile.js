@@ -208,11 +208,17 @@ function loadProfile() {
         $("#profile-timezone").val(profile.timezone || "");
         $("#profile-language").val(profile.locale || i18n.locale || "en");
         $("#profile-theme").val(profile.theme || "system");
+        const styles = $("#profile-interface-style");
+        styles.val(profile.interface_style_override || "");
+        if (styles.val() === null) styles.val("");
         $("#profile-color").val(UserAppearance.color(profile));
         $("#profile-telegram").val(profile.telegram_user_id || "");
+        $("#profile-max").val(profile.max_user_id || "");
+        $("#profile-max-status").text(profile.max_user_id ? i18n.t(
+            profile.max_user_verified ? "profile.max.verified" : "profile.max.unverified"
+        ) : "");
         $("#profile-slack").val(profile.slack_user_id || "");
         $("#profile-mattermost").val(profile.mattermost_user_id || "");
-        $("#profile-max").val(profile.max_user_id || "");
         $(".profile-shift-messenger").each(function () { this.checked = (profile.shift_messengers || []).includes(this.value); });
         $("#profile-shift-reminder").val(String(profile.shift_reminder_minutes || 0));
         $("#profile-notify-shift-start-email").prop(
@@ -259,11 +265,11 @@ function saveProfile() {
                 : ($("#profile-timezone").val() || null),
             locale: $("#profile-language").val() || previousLocale,
             theme: $("#profile-theme").val() || "system",
+            interface_style: $("#profile-interface-style").val() || null,
             color: $("#profile-color").val(),
             telegram_user_id: $("#profile-telegram").val() || null,
             slack_user_id: $("#profile-slack").val() || null,
-            mattermost_user_id: $("#profile-mattermost").val() || null,
-            max_user_id: $("#profile-max").val().trim() || null
+            mattermost_user_id: $("#profile-mattermost").val() || null
         },
         function (profile) {
             currentProfileData = profile;
@@ -282,7 +288,8 @@ function saveProfile() {
                 return;
             }
 
-            if ((profile.theme || "system") !== previousTheme) {
+            if ((profile.theme || "system") !== previousTheme ||
+                profile.interface_style !== document.documentElement.dataset.interfaceStyle) {
                 window.location.reload();
                 return;
             }
@@ -523,6 +530,10 @@ function saveActiveGroup() {
         },
         function (user) {
             currentUser = user;
+            if (user.interface_style !== document.documentElement.dataset.interfaceStyle) {
+                window.location.reload();
+                return;
+            }
             updateAuthUi();
             renderProfileHeader(user);
             fillTeamSelect("#global-team-filter", true, function () {
@@ -568,6 +579,17 @@ $(document).on("keydown", function (event) {
 });
 
 $(document).on("click", "#create-profile-token", createProfileToken);
+$(document).on("click", "#profile-max-link", function () {
+    apiPost("/api/profile/max-link", {}, function (data) {
+        $("#profile-max-command").text(data.command);
+    });
+});
+$(document).on("click", "#profile-max-unlink", function () {
+    apiDelete("/api/profile/max-link", function () {
+        $("#profile-max").val("");
+        $("#profile-max-command, #profile-max-status").text("");
+    });
+});
 $(document).on("click", "#copy-profile-token", copyProfileToken);
 $(document).on("click", "#change-profile-password", changeProfilePassword);
 $(document).on("click", "#save-profile", saveProfile);

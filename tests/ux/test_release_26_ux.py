@@ -13,7 +13,7 @@ from werkzeug.serving import make_server
 
 from app.login import create_access_token
 from app.modules.common import utc_now
-from app.modules.db.models import BusinessService
+from app.modules.db.models import BusinessService, OnCallRole, Rotation
 from tests.factories import (
     add_user_to_team,
     create_group,
@@ -61,10 +61,18 @@ def test_oncall_pagination_browser(app, db):
             group=group, owner_team=team, name=f"Product {index:02d}",
             slug=f"product-{index}", public=False,
         )
+        # Keep 27 schedules while exercising two different roles in the same team.
+        if index == 25:
+            continue
         create_rotation(
             team, name=f"Schedule {index:02d}", users=[admin],
             start_at=utc_now() - timedelta(days=7),
         )
+        if index == 26:
+            role = OnCallRole.create(team=team, slug="db_support", name="Database support")
+            support = create_rotation(team, name="Schedule 25", users=[admin], start_at=utc_now() - timedelta(days=7))
+            support.on_call_role = role.slug
+            support.save(only=[Rotation.on_call_role])
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

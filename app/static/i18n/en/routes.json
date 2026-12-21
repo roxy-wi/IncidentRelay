@@ -213,6 +213,8 @@
   "routes.intake.nagios_example_comment": "Nagios Core/XI notification payload example",
   "routes.intake.nagios_subtitle": "Use this endpoint from a Nagios notification command for host and service notifications.",
   "routes.intake.nagios_help": "PROBLEM opens or updates an alert, RECOVERY resolves it, and ACKNOWLEDGEMENT acknowledges the matching IncidentRelay group. The documentation includes a stdlib Python sender that safely encodes Nagios macros.",
+  "routes.form.yandex_monium_help": "The Cloud Function computes the deduplication key from alertId and the sub-alert labels. Leave grouping empty to keep sub-alerts in separate groups.",
+  "routes.intake.yandex_monium_subtitle": "In the Cloud Function, set INCIDENTRELAY_WEBHOOK_URL to this URL and INCIDENTRELAY_ROUTE_TOKEN to the route token.",
   "routes.form.uptime_kuma_help": "Uptime Kuma sends its standard Webhook JSON payload to this route. Add the route intake token as an Authorization: Bearer header. DOWN opens an alert and UP or maintenance resolves it.",
   "routes.intake.datadog_example_comment": "Datadog Webhooks custom payload example",
   "routes.intake.datadog_subtitle": "Use this endpoint in the Datadog Webhooks integration and add the route token as an Authorization: Bearer custom header.",

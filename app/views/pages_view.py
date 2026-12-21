@@ -21,7 +21,7 @@ from app.login import normalize_auth_redirect_target
 from app.middleware import load_jwt_user
 from app.modules.service_sli import DEFAULT_IMPACT_PRIORITY_SCOPE, IMPACT_SLI_TYPES, PRIORITY_VALUES
 from app.services.rbac import can_read_audit_logs
-from app.ui_preferences import get_current_theme
+from app.ui_preferences import interface_context
 
 
 ADVANCED_SETTINGS = {
@@ -29,6 +29,7 @@ ADVANCED_SETTINGS = {
 }
 
 pages_bp = Blueprint("pages", __name__)
+pages_bp.app_context_processor(interface_context)
 
 
 @pages_bp.route("/manifest.webmanifest")
@@ -183,7 +184,6 @@ def app_page(alert_id=None, incident_id=None, change_uid=None):
         initial_page=request.path,
         initial_alert_id=alert_id,
         alert_classifications=get_args(AlertClassification),
-        current_theme=get_current_theme(),
         service_sli_rules={
             "priorities": PRIORITY_VALUES,
             "impact_types": IMPACT_SLI_TYPES,
