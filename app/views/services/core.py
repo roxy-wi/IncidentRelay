@@ -10,7 +10,9 @@ from app.modules.db import (
     escalation_policies_repo,
 )
 from app.modules.db.common import unique_field_conflict, integrity_conflict
-from app.services.incidents.coordinator import InvalidCoordinator, configured_role_id, configured_roles
+from app.services.incidents.coordinator import (
+    INVALID_COORDINATOR_MESSAGE, InvalidCoordinator, configured_role_id, configured_roles,
+)
 from app.services.audit import write_audit
 from app.services.incidents.priority_policies import service as priority_policy_service
 from app.services.notifications.policies import service as notification_policy_service
@@ -282,8 +284,8 @@ def create_service():
                     "change_correlation_exclusions": service.change_correlation_exclusions,
                 },
             )
-    except InvalidCoordinator as exc:
-        return make_error_response("validation_error", str(exc), 400)
+    except InvalidCoordinator:
+        return make_error_response("validation_error", INVALID_COORDINATOR_MESSAGE, 400)
     except IntegrityError as exc:
         error_text = str(exc).lower()
         if "slug" in error_text:
@@ -361,8 +363,8 @@ def update_service(service_id):
                     "change_correlation_exclusions": service.change_correlation_exclusions,
                 },
             )
-    except InvalidCoordinator as exc:
-        return make_error_response("validation_error", str(exc), 400)
+    except InvalidCoordinator:
+        return make_error_response("validation_error", INVALID_COORDINATOR_MESSAGE, 400)
     except IntegrityError as exc:
         error_text = str(exc).lower()
         if "slug" in error_text:

@@ -6,7 +6,7 @@ import pytest
 
 from app.login import create_access_token
 from app.modules.db.models import Incident, OnCallRole
-from app.services.incidents.coordinator import configured_role_id, set_coordinator
+from app.services.incidents.coordinator import InvalidCoordinator, configured_role_id, set_coordinator
 from tests.factories import create_group, create_service, create_team, create_user
 
 
@@ -79,6 +79,35 @@ def test_catalog_is_scoped_and_invalid_writes_are_atomic(client, admin_headers):
 
     moved = client.put(service_url, headers=admin_headers, json={**service_data, "team_id": foreign.id})
     assert moved.status_code == 200 and moved.json["coordinator_role_id"] is None
+
+
+@pytest.mark.parametrize("operation", ["update_group", "create_service", "update_service"])
+def test_coordinator_error_hides_internal_details(client, admin_headers, monkeypatch, operation):
+    group = create_group()
+    team = create_team(group)
+    role = OnCallRole.get(team=team, slug="primary")
+
+    def reject_coordinator(owner, role_id):
+        raise InvalidCoordinator("Internal coordinator diagnostic")
+
+    if operation == "update_group":
+        monkeypatch.setattr("app.services.group_management.set_coordinator", reject_coordinator)
+        url = f"/api/groups/{group.id}"
+        data = {"name": group.name, "slug": group.slug}
+    else:
+        monkeypatch.setattr("app.services.service_catalog.mutations.set_coordinator", reject_coordinator)
+        url = "/api/services"
+        data = {"name": "Payments", "slug": "payments", "team_id": team.id}
+        if operation == "update_service":
+            url += f"/{create_service(team).id}"
+
+    submit = client.post if operation == "create_service" else client.put
+    response = submit(url, headers=admin_headers, json={**data, "coordinator_role_id": role.id})
+    assert response.status_code == 400
+    assert response.json == {
+        "error": "validation_error",
+        "message": "Select an on-call role from an active team in this group",
+    }
 
 
 def test_coordinator_migration_round_trip(db):

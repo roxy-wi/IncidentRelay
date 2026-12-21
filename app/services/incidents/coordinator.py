@@ -8,6 +8,8 @@ from app.services.authorization import (
     AccessDenied, authorize_group, authorize_team, current_authorization, refresh_authority,
 )
 
+INVALID_COORDINATOR_MESSAGE = "Select an on-call role from an active team in this group"
+
 
 class InvalidCoordinator(ValueError):
     """The duty is unavailable in the destination group."""
@@ -74,7 +76,7 @@ def set_coordinator(owner, role_id):
         return
     group_id = owner.id if isinstance(owner, Group) else owner.team.group_id
     if not read_reference(_selectable_roles(group_id).where(OnCallRole.id == role_id)):
-        raise InvalidCoordinator("Select an on-call role from an active team in this group")
+        raise InvalidCoordinator(INVALID_COORDINATOR_MESSAGE)
     (CoordinatorSetting.insert({field: owner.id, CoordinatorSetting.role: role_id})
      .on_conflict(conflict_target=[field], update={CoordinatorSetting.role: role_id}).execute())
 

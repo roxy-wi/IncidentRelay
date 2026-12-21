@@ -14,7 +14,9 @@ from app.api.schemas.users import GroupUserCreateSchema
 from app.db import database_proxy as db
 from app.login import hash_password
 from app.modules.db import groups_repo, users_repo
-from app.services.incidents.coordinator import InvalidCoordinator, configured_roles, role_options
+from app.services.incidents.coordinator import (
+    INVALID_COORDINATOR_MESSAGE, InvalidCoordinator, configured_roles, role_options,
+)
 from app.services.audit import write_audit
 from app.services.rbac import (
     is_admin_user,
@@ -27,7 +29,7 @@ from app.services.rbac import (
 )
 from app.services.serializers.users import serialize_group_member, serialize_user, serialize_user_group
 from app.services.serializers.teams import serialize_group
-from app.services.validation import validate_body
+from app.services.validation import make_error_response, validate_body
 from app.services import group_management
 
 
@@ -112,8 +114,8 @@ def update_group(group_id):
         with db.atomic():
             group = group_management.update_group(group_id, data)
             write_audit("group.update", object_type="group", object_id=group.id, group_id=group.id, data=data)
-    except InvalidCoordinator as exc:
-        return jsonify({"error": "validation_error", "message": str(exc)}), 400
+    except InvalidCoordinator:
+        return make_error_response("validation_error", INVALID_COORDINATOR_MESSAGE, 400)
     return jsonify(serialize_group(group, request.current_user))
 
 
