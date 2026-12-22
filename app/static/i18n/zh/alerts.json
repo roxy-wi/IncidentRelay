@@ -1,4 +1,13 @@
 {
+  "alerts.p1.open": "未解决的 P1 · {count}",
+  "alerts.p1.all": "所有可访问的团队",
+  "alerts.p1.linked": "关联的 P1 · {count}",
+  "alerts.p1.auto": "自动 30 秒",
+  "alerts.p1.manual": "手动",
+  "alerts.p1.disabled": "P1 已停用",
+  "alerts.p1.preview": "预览",
+  "alerts.p1.increase": "未解决的 P1 · {old} → {count}",
+  "alerts.p1.viewed": "将变更标为已查看",
   "alerts.checked": "上次检查 {time}",
   "alerts.refresh_failed": "无法更新",
   "alerts.inbox.title": "告警收件箱",

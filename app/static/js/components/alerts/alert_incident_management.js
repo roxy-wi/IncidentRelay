@@ -48,11 +48,7 @@ window.AlertIncidentManagement = (function () {
         section.data("incident-id", incidentId);
         section.data("on-change", options && options.onChange ? options.onChange : null);
 
-        renderLoading(section);
-
-        loadIncident(incidentId, function (incident) {
-            renderIncident(section, incident);
-        });
+        renderIncident(section, alert);
     }
 
     function getIncidentId(alert) {
@@ -228,6 +224,7 @@ window.AlertIncidentManagement = (function () {
         }
 
         loadIncident(incidentId, function (incident) {
+            if (section.data("incident-id") !== incidentId) return;
             renderIncident(section, incident);
             runChangeCallback(section);
         });
@@ -376,21 +373,26 @@ window.AlertIncidentManagement = (function () {
             .append($("<div>").addClass("incident-stakeholders-list"));
     }
 
-    function renderLoading(section) {
-        section.find(".incident-priority-current").text(i18n.t("alert_details.loading"));
-        section.find(".incident-priority-control").empty().append(renderEmpty(i18n.t("alert_details.loading.priority")));
-        section.find(".incident-responders-list").empty().append(renderEmpty(i18n.t("alert_details.loading.responders")));
-        section.find(".incident-stakeholders-list").empty().append(renderEmpty(i18n.t("alert_details.loading.stakeholders")));
+    function syncPriority(alert, modal) {
+        const section = modal.find(".incident-management-section");
+        const previous = section.data("incident");
+        if (!previous || previous.id !== alert.id) return;
+        if (alertPrioritySlug(previous) === alertPrioritySlug(alert)
+            && canWriteIncident(previous) === canWriteIncident(alert)) return;
+        section.data("incident", alert);
+        renderPriority(section, alert);
     }
 
     function renderPriority(section, incident) {
-        const priority = normalizePriority(incident.priority);
+        const priority = normalizePriority(incident);
         const canWrite = canWriteIncident(incident);
         const container = section.find(".incident-priority-control");
 
+        section.find(".incident-priority-current").text(i18n.t("alert_details.loading"));
         container.empty().append(renderEmpty(i18n.t("alert_details.loading.priority")));
 
         loadPriorities(function (priorities) {
+            if (section.data("incident") !== incident) return;
             const configuredPriority = priorities.find(function (item) {
                 return item.slug === priority.slug;
             });
@@ -429,20 +431,19 @@ window.AlertIncidentManagement = (function () {
                 );
             }
 
-            controls.append(mode);
+            if (typeof priority.setManually === "boolean") controls.append(mode);
             container.append(controls);
         });
     }
 
-    function normalizePriority(priority) {
-        const slug = priority && (priority.slug || priority.priority_slug)
-            ? priority.slug || priority.priority_slug
-            : "p3";
+    function normalizePriority(incident) {
+        const priority = incident.priority_details || incident.priority;
+        const slug = alertPrioritySlug(incident);
 
         return {
             slug: slug,
             name: priority && priority.name ? priority.name : slug.toUpperCase(),
-            setManually: Boolean(priority && priority.set_manually),
+            setManually: incident.priority_set_manually ?? priority?.set_manually,
             setById: priority ? priority.set_by_id : null,
             setAt: priority ? priority.set_at : null,
         };
@@ -1474,5 +1475,6 @@ window.AlertIncidentManagement = (function () {
 
     return {
         render: render,
+        syncPriority: syncPriority,
     };
 })();

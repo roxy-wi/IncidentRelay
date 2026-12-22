@@ -14,6 +14,7 @@ let alertsCache = [];
 let alertsAutoRefreshTimer = null;
 let alertsHasLoaded = false;
 let alertsLoadGeneration = 0;
+let alertsLastCheck = null;
 let alertsLastAppliedQueryString = null;
 let alertsCurrentPage = 1;
 let alertsPageSize = 25;
@@ -603,13 +604,14 @@ function alertPrioritySlug(alert) {
         return normalizeAlertValue(alert.priority.slug);
     }
 
-    return normalizeAlertValue(alert.priority_slug || "p3");
+    const slug = typeof alert.priority === "string" ? alert.priority : null;
+    return normalizeAlertValue(alert.priority_slug || slug || "p3");
 }
 
 
 function alertPriorityLabel(alert) {
     const slug = alertPrioritySlug(alert);
-    const priority = alert && alert.priority ? alert.priority : null;
+    const priority = alert && (alert.priority_details || alert.priority);
 
     if (priority && priority.name) {
         return slug.toUpperCase() + " " + priority.name;
@@ -623,7 +625,7 @@ function alertPriorityLabel(alert) {
         p5: "alerts.priority.p5",
     };
 
-    return labels[slug] ? i18n.t(labels[slug]) : i18n.t("alerts.priority.p3");
+    return labels[slug] ? i18n.t(labels[slug]) : slug.toUpperCase();
 }
 
 
@@ -883,12 +885,20 @@ function renderAlertBusinessImpactBadges(alert) {
 
 function showInboxFreshness(available) {
     const label = $("#alerts-freshness");
-    if (available) {
-        const time = new Date().toLocaleTimeString(i18n.locale, {hour: "2-digit", minute: "2-digit"});
-        label.removeAttr("data-unavailable").text(i18n.t("alerts.checked", {time}));
-    } else {
-        label.attr("data-unavailable", "").text(i18n.t("alerts.refresh_failed"));
-    }
+    const time = alertsLastCheck ? i18n.t("alerts.checked", {time: alertsLastCheck.time}) : "";
+    label.text([time, available ? "" : i18n.t("alerts.refresh_failed")].filter(Boolean).join(" · "));
+    label.attr("data-unavailable", available ? null : "");
+}
+
+function clearInboxSnapshot() {
+    alertsLastCheck = null;
+    alertsCache = [];
+    selectedAlertGroupIds.clear();
+    $("#alerts-table, #alerts-pagination").empty();
+    $("#alerts-inbox-counter [data-alerts-counter]:not([data-alerts-counter=total-wrapper]), " +
+        "#alerts-alerts-summary [data-summary-value]").text("—");
+    $("#alerts-freshness").empty().removeAttr("data-unavailable");
+    renderAlertsBulkActions();
 }
 
 function loadAlerts() {
@@ -896,12 +906,14 @@ function loadAlerts() {
     applyAlertsQueryParams();
     initAlertsTableSorting();
 
-    $("#alerts-freshness").empty().removeAttr("data-unavailable");
     const generation = ++alertsLoadGeneration;
     const scope = AlertFilterState.scope();
+    const team = selectedTeamId();
+    const selection = [scope, team, getAlertsQueryStringForApply()].join("|");
+    if (alertsLastCheck && alertsLastCheck.selection !== selection) clearInboxSnapshot();
     function isCurrent() {
         return generation === alertsLoadGeneration && AlertFilterState.isActive("alerts")
-            && scope === AlertFilterState.scope();
+            && scope === AlertFilterState.scope() && team === selectedTeamId();
     }
     let delayedIndicator = null;
 
@@ -937,25 +949,52 @@ function loadAlerts() {
         }
     }
 
+    function inboxFailed(xhr) {
+        finishAlertsLoading();
+        if (xhr.status === 401 || xhr.status === 403 || !alertsLastCheck) {
+            clearInboxSnapshot();
+        } else {
+            // Same authorized query: keep the readable rows but require a new
+            // selection from a successful response before sending bulk writes.
+            selectedAlertGroupIds.clear();
+            renderAlertsBulkActions();
+            $("#alerts-select-page, #alerts-table input[data-alert-group-id]")
+                .prop("checked", false).prop("disabled", true);
+        }
+        showInboxFreshness(false);
+        showApiError(xhr);
+    }
+
     loadAlertServiceFilter(function (error) {
         if (!isCurrent()) {
             return;
         }
 
         if (error) {
-            finishAlertsLoading();
-            showInboxFreshness(false);
-            $("#alerts-table").empty();
-            showApiError(error);
+            if (error.status === 401 || error.status === 403) OpenP1.reset();
+            else OpenP1.refresh();
+            inboxFailed(error);
             return;
         }
 
-        apiGet(buildAlertsApiUrl(), function (response) {
+        const url = buildAlertsApiUrl();
+        const signal = OpenP1.refresh(url);
+        apiGet(url, function (response) {
             if (!isCurrent()) {
                 return;
             }
 
+            if (!response || !Array.isArray(response.items) || !response.pagination
+                || !Number.isSafeInteger(response.summary?.total) || response.summary.total < 0
+                || response.summary.total !== response.pagination.total_items) {
+                const error = {status: 502, responseJSON: {message: i18n.t("alerts.refresh_failed")}};
+                signal?.error(error);
+                inboxFailed(error);
+                return;
+            }
+            signal?.success(response);
             alertsCache = alertsResponseItems(response);
+            syncOpenAlertPriority(alertsCache);
             alertsPagination = alertsResponsePagination(response);
             alertsSummary = alertsResponseSummary(response);
 
@@ -964,19 +1003,21 @@ function loadAlerts() {
             alertsHasLoaded = true;
 
             finishAlertsLoading();
-            showInboxFreshness(true);
             renderAlertsPage();
             writeAlertsQueryParams();
+            alertsLastCheck = {
+                selection: [scope, team, getAlertsQueryStringForApply()].join("|"),
+                time: new Date().toLocaleTimeString(i18n.locale, {hour: "2-digit", minute: "2-digit"})
+            };
+            showInboxFreshness(true);
             updateSortableTableHeaders("#alerts-table-view", alertsSortState);
         }, function (xhr) {
             if (!isCurrent()) {
                 return;
             }
 
-            finishAlertsLoading();
-            showInboxFreshness(false);
-            $("#alerts-table").empty();
-            showApiError(xhr);
+            signal?.error(xhr);
+            inboxFailed(xhr);
         });
     });
 }
@@ -2135,6 +2176,21 @@ function renderAlertBusinessImpact(alert, modal) {
     target.append(grid);
 }
 
+function syncOpenAlertPriority(rows) {
+    if (!currentDetailsAlertId) return;
+    const alert = rows.find(row => row.id === Number(currentDetailsAlertId));
+    if (!alert) return;
+    const modal = alertDetailsModal();
+    modal.find("#alert-details-subtitle").text(buildAlertDetailsSubtitle(alert));
+    modal.find("#alert-details-priority").replaceWith(alertDetailsPriority(alert));
+    window.AlertIncidentManagement?.syncPriority(alert, modal);
+}
+
+function alertDetailsPriority(alert) {
+    return detailItem(i18n.t("alert_details.form.priority"), alertPriorityLabel(alert))
+        .attr("id", "alert-details-priority");
+}
+
 function buildAlertDetailsSubtitle(alert) {
     return [
         alert.source || null,
@@ -2838,7 +2894,7 @@ function renderAlertDetailsSummary(alert, modal) {
     summary.append(detailItem(i18n.t("alert_details.target.team"), alert.team_name || alert.team_slug));
     summary.append(detailItem(i18n.t("alert_details.detail.route"), alert.route_name));
     summary.append(detailItem(i18n.t("alert_details.detail.service"), alertServiceDetailsLabel(alert)));
-    summary.append(detailItem(i18n.t("alert_details.form.priority"), alertPriorityLabel(alert)));
+    summary.append(alertDetailsPriority(alert));
     summary.append(detailItem(i18n.t("alert_details.detail.service_status"), alert.service_status));
     summary.append(detailItem(i18n.t("alert_details.detail.service_criticality"), alert.service_criticality));
 
@@ -3451,6 +3507,7 @@ $(document)
     });
 $(document).on("change", "#alerts-auto-refresh", function () {
     setAlertsAutoRefresh($(this).is(":checked"));
+    OpenP1.updateMode();
 });
 $(document).on("click", "[data-alert-details-tab]", function () {
     setAlertDetailsTab($(this).data("alert-details-tab"));
@@ -3469,7 +3526,7 @@ $(document).on("click", "#alert-details-modal", function (event) {
 document.addEventListener("keydown", function (event) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (!$(".app-modal.is-open, .modal.is-open").last().is("#alert-details-modal")) return;
-    if ($(event.target).closest(".dropdown-active, .select2-container--open").length) return;
+    if ($(event.target).closest(".dropdown-active, .select2-container--open, .open-p1-preview[open]").length) return;
     event.preventDefault();
     event.stopPropagation();
     closeAlertDetailsModal();
@@ -3678,18 +3735,7 @@ function loadAlertServiceFilter(callback) {
         }
     );
 }
-window.addEventListener("popstate", function () {
-    if (getAlertIdFromPath(window.location.pathname)) {
-        syncAlertDetailsFromUrl();
-        return;
-    }
-
-    if (alertDetailsModal().hasClass("is-open")) {
-        closeAlertDetailsModal({ updateUrl: false });
-    }
-
-    loadAlerts();
-});
+// The router handles Back, including alert detail sync and a single inbox refresh.
 initTableMultiSelects(document);
 loadManualIncidentPermissions();
 

@@ -59,6 +59,7 @@ function clearStoredToken() {
 }
 
 function logout() {
+  window.OpenP1?.reset();
   /*
    * Remove local JWT and clear auth cookie on backend.
    */

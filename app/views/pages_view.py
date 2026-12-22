@@ -19,6 +19,7 @@ from app.api.schemas.system_settings import settings_properties
 from app.i18n import get_current_locale, translate
 from app.login import normalize_auth_redirect_target
 from app.middleware import load_jwt_user
+from app.modules.db import incidents_repo
 from app.modules.service_sli import DEFAULT_IMPACT_PRIORITY_SCOPE, IMPACT_SLI_TYPES, PRIORITY_VALUES
 from app.services.rbac import can_read_audit_logs
 from app.ui_preferences import interface_context
@@ -182,6 +183,7 @@ def app_page(alert_id=None, incident_id=None, change_uid=None):
         "index.html",
         advanced_settings=ADVANCED_SETTINGS if user.is_admin else {},
         initial_page=request.path,
+        open_p1_enabled=incidents_repo.is_priority_enabled("p1"),
         initial_alert_id=alert_id,
         alert_classifications=get_args(AlertClassification),
         service_sli_rules={

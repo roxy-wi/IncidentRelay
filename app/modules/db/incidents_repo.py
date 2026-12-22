@@ -93,6 +93,13 @@ def list_priorities(*, include_disabled=False):
     return list(query)
 
 
+def is_priority_enabled(slug: str) -> bool:
+    """Check the current catalog without seeding priorities on a page read."""
+    return IncidentPriority.select().where(
+        IncidentPriority.slug == slug, IncidentPriority.enabled == True,  # noqa: E712
+    ).exists()
+
+
 def get_priority_by_slug(slug):
     ensure_default_priorities()
     return IncidentPriority.get_or_none(

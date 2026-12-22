@@ -1,4 +1,13 @@
 {
+  "alerts.p1.open": "Open P1 · {count}",
+  "alerts.p1.all": "All accessible teams",
+  "alerts.p1.linked": "Linked P1 · {count}",
+  "alerts.p1.auto": "Auto 30 s",
+  "alerts.p1.manual": "Manual",
+  "alerts.p1.disabled": "P1 disabled",
+  "alerts.p1.preview": "Preview",
+  "alerts.p1.increase": "Open P1 · {old} → {count}",
+  "alerts.p1.viewed": "Mark changes viewed",
   "alerts.checked": "Checked at {time}",
   "alerts.refresh_failed": "Update unavailable",
   "alerts.inbox.title": "Alert inbox",

@@ -1,4 +1,13 @@
 {
+  "alerts.p1.open": "Offene P1 · {count}",
+  "alerts.p1.all": "Alle zugänglichen Teams",
+  "alerts.p1.linked": "Verknüpfte P1 · {count}",
+  "alerts.p1.auto": "Auto 30 s",
+  "alerts.p1.manual": "Manuell",
+  "alerts.p1.disabled": "P1 deaktiviert",
+  "alerts.p1.preview": "Vorschau",
+  "alerts.p1.increase": "Offene P1 · {old} → {count}",
+  "alerts.p1.viewed": "Änderungen als gesehen markieren",
   "alerts.checked": "Geprüft um {time}",
   "alerts.refresh_failed": "Aktualisierung nicht verfügbar",
   "alerts.inbox.title": "Warneingang",

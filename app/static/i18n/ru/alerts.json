@@ -1,4 +1,13 @@
 {
+  "alerts.p1.open": "Открытые P1 · {count}",
+  "alerts.p1.all": "Все доступные команды",
+  "alerts.p1.linked": "Связанные P1 · {count}",
+  "alerts.p1.auto": "Авто 30 с",
+  "alerts.p1.manual": "Вручную",
+  "alerts.p1.disabled": "P1 отключён",
+  "alerts.p1.preview": "Обзор",
+  "alerts.p1.increase": "Открытые P1 · {old} → {count}",
+  "alerts.p1.viewed": "Отметить изменения просмотренными",
   "alerts.checked": "Проверено в {time}",
   "alerts.refresh_failed": "Обновление недоступно",
   "alerts.inbox.title": "Входящие алерты",

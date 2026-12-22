@@ -142,6 +142,7 @@ function navigate(path, pushState) {
     if (pushState) {
         history.pushState({path: normalizedPath.fullPath}, "", normalizedPath.fullPath);
     }
+    OpenP1.syncScope();
 
     if (
         normalizedPath.routePath === "/alerts"
@@ -339,6 +340,7 @@ $(document).ready(function () {
             "/api/profile/active-group",
             {group_id: groupId ? Number(groupId) : null},
             function (user) {
+                OpenP1.reset();
                 currentUser = user;
                 updateAuthUi();
 

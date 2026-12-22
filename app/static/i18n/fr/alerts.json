@@ -1,4 +1,13 @@
 {
+  "alerts.p1.open": "P1 ouverts · {count}",
+  "alerts.p1.all": "Toutes les équipes accessibles",
+  "alerts.p1.linked": "P1 liés · {count}",
+  "alerts.p1.auto": "Auto 30 s",
+  "alerts.p1.manual": "Manuel",
+  "alerts.p1.disabled": "P1 désactivé",
+  "alerts.p1.preview": "Aperçu",
+  "alerts.p1.increase": "P1 ouverts · {old} → {count}",
+  "alerts.p1.viewed": "Marquer les modifications comme vues",
   "alerts.checked": "Vérifié à {time}",
   "alerts.refresh_failed": "Actualisation indisponible",
   "alerts.inbox.title": "Boîte de réception des alertes",

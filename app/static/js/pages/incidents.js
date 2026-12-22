@@ -100,6 +100,7 @@ function incidentListParams() {
 }
 
 function loadIncidents() {
+    if (incidentIdFromLocation()) OpenP1.refresh();
     restoreIncidentListFilters();
     const generation = ++incidentsLoadGeneration;
     const params = incidentListParams();
@@ -661,6 +662,7 @@ function loadIncidentDetailCollections(incident) {
                 return;
             }
             currentIncidentLinks = Array.isArray(links) ? links : [];
+            OpenP1.updateLinked(Array.isArray(links) ? links : null);
             renderIncidentLinks(currentIncidentLinks, canRespond);
             // Link metadata may arrive after events. Re-render so the source
             // navigation is only shown for a currently visible linked group.
@@ -670,6 +672,7 @@ function loadIncidentDetailCollections(incident) {
             if (!incidentIsCurrent(incident)) {
                 return;
             }
+            OpenP1.updateLinked(null);
             $("#incident-linked-alert-groups")
                 .empty()
                 .append($("<div>").addClass("overview-empty").text(getApiErrorMessage(xhr)));

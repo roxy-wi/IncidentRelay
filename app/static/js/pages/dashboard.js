@@ -383,6 +383,7 @@ function renderDashboardActivityTrend(alerts) {
 }
 
 function loadDashboard() {
+    OpenP1.refresh();
     initTableMultiSelects("#dashboard-alert-filters");
     const filters = AlertFilterState.resolve("dashboard");
     setSelectValue("#dashboard-involvement-filter", filters.get("involvement") || "");

@@ -93,7 +93,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/services.css', v='a8a41bb6652c') }}">
     <link rel="stylesheet" href="/static/css/user_appearance.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/overview.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/alerts.css', v='8314fed93253') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/alerts.css', v='7940c249059b') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/alert_analytics.css') }}">
     <link rel="stylesheet" href="/static/css/rotations.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/calendar_week.css', v='ad7a80fe8a3d') }}">
@@ -392,6 +392,7 @@
         </header>
 
         <section class="page">
+            {% include "pages/include/open_p1.html" %}
             <div id="view-dashboard" class="view{% if initial_page == '/' %} view-visible{% endif %}">{% include "pages/dashboard.html" %}</div>
             <div id="view-alerts" class="view{% if initial_alert_page %} view-visible{% endif %}">{% include "pages/alerts.html" %}</div>
             <div id="view-incidents" class="view{% if initial_incident_page %} view-visible{% endif %}">{% include "pages/incidents.html" %}</div>
@@ -476,7 +477,7 @@
 <script src="/static/js/core/user_appearance.js"></script>
 <script src="/static/js/core/dialogs.js"></script>
 <script src="{{ url_for('static', filename='js/core/api.js', v='de49c7e96212') }}"></script>
-<script src="/static/js/core/auth.js"></script>
+<script src="/static/js/core/auth.js?v=462c38e52294"></script>
 <script src="/static/js/core/dates.js"></script>
 <script src="/static/js/core/oncall_status.js"></script>
 <script src="/static/js/core/topbar_oncall.js"></script>
@@ -485,12 +486,13 @@
 <script src="{{ url_for('static', filename='js/core/table_pagination.js', v='21dac2f26bed') }}"></script>
 <script src="{{ url_for('static', filename='js/core/table_filters.js') }}"></script>
 <script src="{{ url_for('static', filename='js/core/alert_filter_state.js', v='11b747514e57') }}"></script>
+<script src="{{ url_for('static', filename='js/components/alerts/open_p1.js', v='47ef7be84323') }}"></script>
 <script src="{{ url_for('static', filename='js/core/page_url_state.js') }}"></script>
 <script src="/static/js/core/selects.js?v=501d9891587b"></script>
 <script src="/static/js/core/sortable_table.js"></script>
 <script src="/static/js/core/pwa.js"></script>
 <script src="/static/js/core/browser_push.js"></script>
-<script src="/static/js/core/router.js?v=cf7c7b073383"></script>
+<script src="/static/js/core/router.js?v=34fa30b55f02"></script>
 <script src="/static/js/core/forms.js"></script>
 <script src="{{ url_for('static', filename='js/core/timezones.js') }}"></script>
 <script src="/static/js/sidebar.js?v=0416c9d053c4"></script>
@@ -500,18 +502,18 @@
 <script src="/static/js/components/oncall_status_panel.js?v=910ec2ea843b"></script>
 <script src="{{ url_for('static', filename='js/components/action_menu.js') }}"></script>
 <script src="{{ url_for('static', filename='js/components/alerts/alerts_comment.js', v='35bac9595153') }}"></script>
-<script src="{{ url_for('static', filename='js/components/alerts/alert_incident_management.js') }}"></script>
+<script src="{{ url_for('static', filename='js/components/alerts/alert_incident_management.js', v='d9ad1f8b6b55') }}"></script>
 <script src="{{ url_for('static', filename='js/components/alerts/incident_drafts.js', v='d4513e725001') }}"></script>
 <script src="{{ url_for('static', filename='js/components/alerts/classification.js', v='d519da44030a') }}"></script>
 <script src="{{ url_for('static', filename='js/components/maintenance_badges.js') }}"></script>
 <script src="{{ url_for('static', filename='js/components/notification_center.js', v='186cba2d5c3b') }}"></script>
 <script src="{{ url_for('static', filename='js/components/dependency_graph.js', v='a77e7f15227a') }}"></script>
 <script src="{{ url_for('static', filename='js/common/slug.js') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/alerts.js', v='9d0bc0e24907') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/alerts.js', v='ae5b90c0d237') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/alert_analytics.js', v='c6cb9c9a07f0') }}"></script>
 <script src="{{ url_for('static', filename='js/components/incidents/merge.js', v='072dca1b854b') }}"></script>
 <script src="{{ url_for('static', filename='js/components/incidents/split.js', v='4644c7f9fae4') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/incidents.js', v='ddb6b681cbc9') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/incidents.js', v='6463112df5d7') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/changes.js', v='a45ecf42677f') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/changes_review.js', v='4e0f502e498f') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/related_changes.js', v='b6abb1391c12') }}"></script>
