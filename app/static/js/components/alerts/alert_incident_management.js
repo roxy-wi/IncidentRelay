@@ -89,6 +89,12 @@ window.AlertIncidentManagement = (function () {
             )
             .append($("<div>").addClass("operational-incident-link-body"));
 
+        const primary = detailsModal.find("#alert-primary-details");
+        if (primary.length) {
+            section.insertAfter(primary);
+            return section;
+        }
+
         if (beforeSection && beforeSection.length) {
             section.insertBefore(beforeSection);
             return section;
@@ -109,7 +115,11 @@ window.AlertIncidentManagement = (function () {
         const section = ensureOperationalIncidentSection(detailsModal, beforeSection);
         const body = section.find(".operational-incident-link-body");
 
-        section.data("alert-group-id", alertGroupId || null);
+        const request = (section.data("link-request") || 0) + 1;
+        section.data("link-request", request);
+        const isCurrent = () => section[0].isConnected && section.data("link-request") === request
+            && currentDetailsAlertId === alertGroupId;
+        const create = detailsModal.find("#modal-alert-create-incident").hide();
         section.addClass("is-hidden");
         body.empty();
 
@@ -120,11 +130,12 @@ window.AlertIncidentManagement = (function () {
         apiGet(
             "/api/alert-groups/" + encodeURIComponent(alertGroupId) + "/incident",
             function (link) {
-                if (Number(section.data("alert-group-id")) !== alertGroupId) {
+                if (!isCurrent()) {
                     return;
                 }
 
                 if (!link || !link.incident) {
+                    create.toggle(canRespondObject(alert) && !alert.incident_draft);
                     return;
                 }
 
@@ -133,7 +144,8 @@ window.AlertIncidentManagement = (function () {
                 const priority = String(incident.priority || "p3").toUpperCase();
                 const relation = String(link.relation_type || "related");
 
-                detailsModal.find("#modal-alert-create-incident").hide();
+                const owner = incident.assignee;
+                const ownerName = owner?.display_name || owner?.username || i18n.t("incidents.labels.unassigned");
                 section.removeClass("is-hidden");
                 body.empty().append(
                     $("<button>")
@@ -159,6 +171,11 @@ window.AlertIncidentManagement = (function () {
                                             + " · " + i18n.t("incidents.links." + relation, {}, relation)
                                         )
                                 )
+                                .append(
+                                    $("<div>").addClass("alert-incident-owner")
+                                        .append($("<span>").text(i18n.t("alerts.drawer.owner")))
+                                        .append(UserAppearance.label(owner, ownerName))
+                                )
                         )
                         .append(
                             $("<span>")
@@ -174,7 +191,7 @@ window.AlertIncidentManagement = (function () {
                 );
             },
             function (xhr) {
-                if (Number(section.data("alert-group-id")) !== alertGroupId) {
+                if (!isCurrent()) {
                     return;
                 }
 
@@ -266,7 +283,6 @@ window.AlertIncidentManagement = (function () {
 
         section = $("<section>")
             .addClass("details-section incident-management-section")
-            .append(renderSectionHeader())
             .append(renderSectionGrid());
 
         const commentsSection = detailsModal.find(".alert-comments-section");
@@ -285,20 +301,6 @@ window.AlertIncidentManagement = (function () {
         return section;
     }
 
-    function renderSectionHeader() {
-        return $("<div>")
-            .addClass("details-section-header")
-            .append(
-                $("<div>")
-                    .append($("<h3>").text(i18n.t("alert_details.incident_management.title")))
-                    .append(
-                        $("<p>")
-                            .addClass("details-section-subtitle")
-                            .text(i18n.t("alert_details.incident_management.help"))
-                    )
-            );
-    }
-
     function renderSectionGrid() {
         return $("<div>")
             .addClass("details-grid incident-management-grid")
@@ -313,7 +315,7 @@ window.AlertIncidentManagement = (function () {
                     .addClass("details-card-header")
                     .append(
                         $("<div>")
-                            .append($("<h4>").text(i18n.t("alert_details.form.priority")))
+                            .append($("<h3>").text(i18n.t("alerts.drawer.priority")))
                             .append(
                                 $("<p>")
                                     .addClass("details-muted incident-priority-current")

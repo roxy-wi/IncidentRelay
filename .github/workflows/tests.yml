@@ -72,6 +72,9 @@ jobs:
         run: |
           python -m app.check_templates
 
+      - name: Check translation catalogs and usage
+        run: python tools/check_i18n.py
+
       - name: Detect exact duplicate tests
         run: python tools/check_duplicate_tests.py
 

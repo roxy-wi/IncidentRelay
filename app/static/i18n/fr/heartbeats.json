@@ -13,7 +13,6 @@
   "heartbeats.list.checks": "contrôles",
   "heartbeats.actions.new": "Nouveau signal de vie",
   "heartbeats.actions.check_overdue": "Vérifier les retards",
-  "heartbeats.actions.reload": "Recharger",
   "heartbeats.actions.details": "Détails",
   "heartbeats.actions.edit": "Modifier",
   "heartbeats.actions.pause": "Mettre en pause",

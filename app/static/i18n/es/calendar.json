@@ -13,7 +13,6 @@
   "calendar.actions.previous": "Anterior",
   "calendar.actions.next": "Siguiente",
   "calendar.actions.export": "Exportar",
-  "calendar.actions.reload": "Recargar",
   "calendar.search.placeholder": "Usuario, equipo, rotación o rol",
   "calendar.details.title": "Detalles del turno",
   "calendar.details.select_assignment": "Selecciona una asignación",

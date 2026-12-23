@@ -14,7 +14,6 @@
   "audit.list.subtitle": "Revisa los cambios realizados mediante la aplicación y la API.",
   "audit.list.global_scope": "Los administradores globales pueden revisar todos los registros de auditoría, incluidas las entradas globales sin grupo.",
   "audit.list.editor_scope": "Los editores de grupo solo pueden revisar registros de los grupos donde tienen el rol de editor.",
-  "audit.actions.reload": "Recargar",
   "audit.actions.clear_filters": "Limpiar filtros",
   "audit.actions.view": "Ver",
   "audit.actions.close": "Cerrar",

@@ -9,7 +9,6 @@
   "groups.summary.inactive_hint": "Grupos deshabilitados",
   "groups.list.title": "Grupos",
   "groups.list.subtitle": "Límites de acceso para equipos, usuarios y rutas.",
-  "groups.actions.reload": "Recargar",
   "groups.actions.new": "Nuevo grupo",
   "groups.actions.edit": "Editar",
   "groups.actions.details": "Detalles",
@@ -21,7 +20,6 @@
   "groups.actions.clear": "Limpiar",
   "groups.actions.save_membership": "Guardar membresía",
   "groups.actions.reset": "Restablecer",
-  "groups.actions.reload_members": "Recargar miembros",
   "groups.actions.close": "Cerrar",
   "groups.table.id": "ID",
   "groups.table.group": "Grupo",
@@ -90,8 +88,5 @@
   "groups.create_user.disabled_help": "Guarda o selecciona un grupo antes de crear usuarios.",
   "rbac.group.viewer": "Visor de grupo",
   "rbac.group.editor": "Editor de grupo",
-  "rbac.group.admin": "Administrador de grupo",
-  "rbac.team.viewer": "Visor de equipo",
-  "rbac.team.responder": "Respondedor de equipo",
-  "rbac.team.manager": "Responsable de equipo"
+  "rbac.group.admin": "Administrador de grupo"
 }

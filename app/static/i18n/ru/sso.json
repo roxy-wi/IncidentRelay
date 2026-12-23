@@ -11,7 +11,6 @@
   "sso.list.of": "из",
   "sso.list.providers": "провайдеров",
   "sso.actions.add_provider": "Добавить провайдера",
-  "sso.actions.reload": "Обновить",
   "sso.search.placeholder": "Поиск провайдера",
   "sso.filters.all_protocols": "Все протоколы",
   "sso.filters.all_statuses": "Все статусы",

@@ -1,3 +1,5 @@
+let alertCommentsRequest = 0;
+
 function loadAlertComments(groupId) {
     const list = $("#alert-comments-list");
 
@@ -11,7 +13,10 @@ function loadAlertComments(groupId) {
             .text(i18n.t("alert_details.loading.comments"))
     );
 
+    const request = ++alertCommentsRequest;
+    const isCurrent = () => request === alertCommentsRequest && Number(groupId) === currentDetailsAlertId;
     apiGet("/api/alert-groups/" + groupId + "/comments", function (comments) {
+        if (!isCurrent()) return;
         comments = asArray(comments);
         list.empty();
 
@@ -27,6 +32,8 @@ function loadAlertComments(groupId) {
         comments.forEach(function (comment) {
             list.append(renderAlertComment(comment));
         });
+    }, function (xhr) {
+        if (isCurrent()) list.empty().append($("<div>").attr("role", "alert").text(getApiErrorMessage(xhr)));
     });
 }
 
@@ -85,21 +92,35 @@ $(document)
             showAppError(i18n.t("alert_details.comments.group_missing"));
             return;
         }
+        if (!currentDetailsAlertCanRespond || Number(groupId) !== currentDetailsAlertId) return;
 
         if (!body.trim()) {
             showAppError(i18n.t("alert_details.comments.empty_error"), i18n.t("alert_details.validation_error"));
             return;
         }
 
+        const submit = form.find('button[type="submit"]');
+        if (submit.prop("disabled")) return;
+        const submission = {};
+        form.data("submission", submission);
+        const isCurrent = () => form.data("submission") === submission && Number(groupId) === currentDetailsAlertId;
+        submit.prop("disabled", true);
         apiPost(
             "/api/alert-groups/" + groupId + "/comments",
             {
                 body: body
             },
             function () {
-                textarea.val("");
+                if (!isCurrent()) return;
+                submit.prop("disabled", false);
+                if (textarea.val() === body) textarea.val("");
                 refreshAlertCommentsAndEvents(groupId);
                 loadAlerts();
+            },
+            function (xhr) {
+                if (!isCurrent()) return;
+                submit.prop("disabled", false);
+                showApiError(xhr);
             }
         );
     });
@@ -111,20 +132,20 @@ function prepareAlertComments(alert, modal) {
         return;
     }
 
+    if (Number(form.attr("data-group-id")) !== alert.id) {
+        form.find("#alert-comment-body").val("");
+        form.find('button[type="submit"]').prop("disabled", false);
+    }
     form.attr("data-group-id", alert.id);
-    form.find("#alert-comment-body").val("");
 
     refreshButton.attr("data-group-id", alert.id);
 
-    form.toggle(
-        currentDetailsAlertCanRespond
-        // && normalizeAlertValue(alert.status) !== "resolved"
-    );
+    form.toggle(currentDetailsAlertCanRespond);
 
     loadAlertComments(alert.id);
 }
 function refreshAlertCommentsAndEvents(groupId) {
-    if (!groupId) {
+    if (!groupId || Number(groupId) !== currentDetailsAlertId) {
         return;
     }
 

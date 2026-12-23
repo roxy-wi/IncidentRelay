@@ -14,7 +14,6 @@
   "users.list.title": "Benutzer",
   "users.list.subtitle": "Verwalten Sie lokale Benutzer, Benachrichtigungs-IDs und Administratorzugriff.",
   "users.search.placeholder": "Nutzer suchen...",
-  "users.actions.reload": "Neu laden",
   "users.actions.new": "Neuer Benutzer",
   "users.actions.edit": "Bearbeiten",
   "users.actions.enable": "Aktivieren",
@@ -91,11 +90,5 @@
   "users.confirm.disable": "deaktivieren",
   "users.confirm.remove_title": "Benutzer entfernen?",
   "users.confirm.remove_message": "Benutzer entfernen \"{user}\"?\n\nDadurch werden persönliche API Token widerrufen und der Benutzer aus Gruppen entfernt,\nTeams, Rotationen und Overrides.\n\nHistorische Warnungen bleiben erhalten.\n\nWeiter so?",
-  "users.confirm.remove": "Benutzer entfernen",
-  "rbac.group.viewer": "Gruppenleser",
-  "rbac.group.editor": "Gruppenbearbeiter",
-  "rbac.group.admin": "Gruppenadministrator",
-  "rbac.team.viewer": "Teamleser",
-  "rbac.team.responder": "Team-Einsatzkraft",
-  "rbac.team.manager": "Teammanager"
+  "users.confirm.remove": "Benutzer entfernen"
 }

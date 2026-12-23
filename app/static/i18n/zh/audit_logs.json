@@ -14,7 +14,6 @@
   "audit.list.subtitle": "查看通过应用和 API 执行的变更。",
   "audit.list.global_scope": "全局管理员可以查看所有审计记录，包括不属于任何用户组的全局记录。",
   "audit.list.editor_scope": "用户组编辑者只能查看自己具有编辑者角色的用户组记录。",
-  "audit.actions.reload": "重新加载",
   "audit.actions.clear_filters": "清除筛选条件",
   "audit.actions.view": "查看",
   "audit.actions.close": "关闭",

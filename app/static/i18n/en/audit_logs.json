@@ -14,7 +14,6 @@
   "audit.list.subtitle": "Review changes made through the application and API.",
   "audit.list.global_scope": "Global administrators can review all audit records, including global entries without a group.",
   "audit.list.editor_scope": "Group editors can review only records belonging to groups where they have the editor role.",
-  "audit.actions.reload": "Reload",
   "audit.actions.clear_filters": "Clear filters",
   "audit.actions.view": "View",
   "audit.actions.close": "Close",

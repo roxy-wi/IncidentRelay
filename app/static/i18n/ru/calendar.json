@@ -13,7 +13,6 @@
   "calendar.actions.previous": "Назад",
   "calendar.actions.next": "Вперёд",
   "calendar.actions.export": "Экспорт",
-  "calendar.actions.reload": "Обновить",
   "calendar.search.placeholder": "Дежурный, команда, ротация или роль",
   "calendar.details.title": "Детали смены",
   "calendar.details.select_assignment": "Выберите назначение",

@@ -13,7 +13,6 @@
   "heartbeats.list.checks": "checks",
   "heartbeats.actions.new": "New heartbeat",
   "heartbeats.actions.check_overdue": "Check overdue",
-  "heartbeats.actions.reload": "Reload",
   "heartbeats.actions.details": "Details",
   "heartbeats.actions.edit": "Edit",
   "heartbeats.actions.pause": "Pause",

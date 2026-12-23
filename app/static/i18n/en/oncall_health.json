@@ -12,8 +12,6 @@
   "oncall_health.indicator.open_team": "Open team on-call health details. {label}",
   "oncall_health.errors.summary_failed": "Health summary failed to load.",
   "oncall_health.errors.summary_missing_rotation": "Health summary was not returned for this rotation.",
-  "oncall_health.errors.summary_missing_team": "Team health summary was not returned.",
-  "oncall_health.errors.team_summary_failed": "Team health summary failed to load.",
   "oncall_health.errors.rotation_id_missing": "Rotation id was not found for this health indicator.",
   "oncall_health.errors.team_id_missing": "Team id was not found for this health indicator.",
   "oncall_health.errors.rotation_details_failed": "Failed to load health details.",

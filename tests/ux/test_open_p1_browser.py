@@ -33,6 +33,7 @@ def test_shell_reads_p1_catalog_without_creating_defaults(client, admin_user):
 @pytest.mark.skipif(os.environ.get("INCIDENTRELAY_BROWSER_TESTS") != "1", reason="Enable browser tests")
 def test_open_p1_browser(app, db):
     incidents_repo.ensure_default_priorities()
+    IncidentPriority.create(slug="p0", name="Emergency", level=0)
     group = create_group()
     reader = create_user(group=group, group_role="viewer")
     first = create_team(group, name="Payments")
@@ -45,6 +46,7 @@ def test_open_p1_browser(app, db):
     for status in OPEN:
         signal(second, status=status)
     alert = signal(first, priority="p3")
+    urgent = signal(first, priority="p0")
     incident = linked_incident(alert)
     with make_server("127.0.0.1", 0, app, threaded=True) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -56,6 +58,7 @@ def test_open_p1_browser(app, db):
                 "team": first.id,
                 "other": second.id,
                 "id": alert.id,
+                "urgent": urgent.id,
                 "incident": incident.id,
             }
             result = subprocess.run(

@@ -27,6 +27,9 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await page.evaluate(value => document.querySelector("#dashboard-service-filter").tomselect.setValue(value), String(value));
     }
     async function chooseInvolvement(value, id = "dashboard-involvement-filter") {
+        if (id === "alerts-involvement-filter" && await page.locator("#alerts-toggle-filters").getAttribute("aria-expanded") !== "true") {
+            await page.locator("#alerts-toggle-filters").click();
+        }
         const wrapper = page.locator(".ts-wrapper").filter({has: page.locator("#" + id + "-ts-control")});
         await wrapper.locator(".ts-control").click();
         await wrapper.locator('.ts-dropdown [data-value="' + value + '"]').click();
@@ -58,12 +61,64 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
     async function menu(pathname) {
         await page.locator('.menu-link[data-page][href="' + pathname + '"]').click();
     }
+    async function checkInboxControls() {
+        await page.goto(`/alerts?team=${f.team}&page_size=10`);
+        await alertsRows([...all, f.resolved]);
+        const status = value => page.locator(`[data-inbox-status="${value}"]`);
+        const count = value => status(value).locator("[data-summary-value]").textContent();
+        assert.equal(await count(""), "5");
+        assert.equal(await count("firing"), "4");
+        await status("resolved").click();
+        await alertsRows([f.resolved]);
+        assert.equal(await count("resolved"), "1");
+        assert.equal(await count("firing"), "", "excluded statuses must not show false zeroes");
+        assert.equal(await count(""), "");
+        assert.deepEqual(new URL(page.url()).searchParams.getAll("status"), ["resolved"]);
+
+        const toggle = page.locator("#alerts-toggle-filters");
+        await toggle.click();
+        await page.evaluate(() => document.querySelector("#status-filter").tomselect.setValue(["resolved", "firing"]));
+        await alertsRows([...all, f.resolved]);
+        assert.equal(await status("firing").getAttribute("aria-pressed"), "true");
+        assert.equal(await status("resolved").getAttribute("aria-pressed"), "true");
+        await page.locator("#alerts-sort").selectOption("id:asc");
+        await page.waitForFunction(id => document.querySelector("#alerts-table .alerts-id-link")?.textContent === "#" + id, f.assigned);
+        await page.locator("#alerts-sort").press("Escape");
+        assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+        assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
+
+        await status("firing").click();
+        await alertsRows(all);
+        await page.locator("#alerts-mine").click();
+        await alertsRows([f.assigned]);
+        assert.equal(await page.locator("#alerts-involvement-filter").inputValue(), "assigned");
+        await page.locator("#alerts-reset-filters").click();
+        await alertsRows([...all, f.resolved]);
+        const query = new URL(page.url()).searchParams;
+        assert.equal(query.has("involvement") || query.has("status"), false);
+        assert.equal(query.get("team"), String(f.team));
+        assert.equal(query.get("page_size"), "10");
+        assert.equal(query.get("sort"), "id");
+        assert.equal(query.get("order"), "asc");
+        assert.equal(await page.locator("#alerts-mine").getAttribute("aria-pressed"), "false");
+        await page.reload();
+        await alertsRows([...all, f.resolved]);
+        assert.equal(await page.locator("#alerts-sort").inputValue(), "id:asc");
+        await page.locator('#alerts-table-view th[data-sort="id"] button').click();
+        await page.waitForFunction(id => document.querySelector("#alerts-table .alerts-id-link")?.textContent === "#" + id, f.resolved);
+        assert.equal(await page.locator("#alerts-sort").inputValue(), "id:desc");
+        await page.locator("#alerts-search").fill("Responder");
+        await alertsRows([f.responder]);
+        assert.equal(new URL(page.url()).searchParams.get("search"), "Responder");
+    }
     try {
+        await checkInboxControls();
         await page.goto(`/alerts?team=${f.team}&classification=review_required`);
         await alertsRows([f.resolved]);
         await page.locator("#alerts-table .alert-title-cell").getByText("Needs review", {exact: true}).waitFor();
         await page.goto(`/alerts?team=${f.team}&status=firing&classification=none`);
         await alertsRows([f.responder, f.stakeholder, f.unrelated]);
+        await page.locator("#alerts-toggle-filters").click();
         const control = page.locator("#alerts-classification-filter + .ts-wrapper .ts-control");
         const bounds = await control.boundingBox();
         await control.click({position: {x: bounds.width - 15, y: bounds.height / 2}});

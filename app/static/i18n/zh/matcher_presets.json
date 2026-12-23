@@ -12,7 +12,6 @@
   "matcher_presets.list.of": "/",
   "matcher_presets.list.presets": "项预设",
   "matcher_presets.actions.new": "新建预设",
-  "matcher_presets.actions.reload": "重新加载",
   "matcher_presets.actions.edit": "编辑",
   "matcher_presets.actions.enable": "启用",
   "matcher_presets.actions.disable": "禁用",
@@ -38,8 +37,6 @@
   "matcher_presets.empty.loaded": "未加载任何匹配器预设",
   "matcher_presets.empty.found": "暂无匹配器预设",
   "matcher_presets.details.title": "预设详情",
-  "matcher_presets.details.select": "选择匹配器预设",
-  "matcher_presets.details.select_help": "单击匹配器预设名称可查看其配置。",
   "matcher_presets.details.name": "名称",
   "matcher_presets.details.team": "团队",
   "matcher_presets.details.description": "说明",
@@ -86,6 +83,5 @@
   "matcher_presets.errors.access_denied": "拒绝访问",
   "matcher_presets.confirm.title": "移除此匹配器预设？",
   "matcher_presets.confirm.message": "确定移除预设“{name}”吗？正在被有效规则使用的预设不能移除。",
-  "matcher_presets.confirm.remove": "移除预设",
-  "common.close": "关闭"
+  "matcher_presets.confirm.remove": "移除预设"
 }

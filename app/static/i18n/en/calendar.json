@@ -13,7 +13,6 @@
   "calendar.actions.previous": "Previous",
   "calendar.actions.next": "Next",
   "calendar.actions.export": "Export",
-  "calendar.actions.reload": "Reload",
   "calendar.search.placeholder": "Search by user, team, rotation or role",
   "calendar.details.title": "Shift details",
   "calendar.details.select_assignment": "Select an assignment",

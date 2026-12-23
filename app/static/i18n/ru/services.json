@@ -28,7 +28,6 @@
   "services.actions.new_link": "Новая ссылка",
   "services.actions.new_runbook": "Новая инструкция",
   "services.actions.new_dependency": "Новая зависимость",
-  "services.actions.reload": "Обновить",
   "services.actions.details": "Подробнее",
   "services.actions.edit": "Изменить",
   "services.actions.enable": "Включить",

@@ -179,11 +179,13 @@ def app_page(alert_id=None, incident_id=None, change_uid=None):
     if normalized_path == "/admin/audit-log" and not can_read_audit_logs(user):
         abort(403)
 
+    priorities = {priority.slug: priority.name for priority in incidents_repo.read_priority_catalog()}
     return render_template(
         "index.html",
         advanced_settings=ADVANCED_SETTINGS if user.is_admin else {},
         initial_page=request.path,
-        open_p1_enabled=incidents_repo.is_priority_enabled("p1"),
+        open_p1_enabled="p1" in priorities,
+        alert_priorities=priorities,
         initial_alert_id=alert_id,
         alert_classifications=get_args(AlertClassification),
         service_sli_rules={

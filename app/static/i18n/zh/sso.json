@@ -11,7 +11,6 @@
   "sso.list.of": "/",
   "sso.list.providers": "个身份提供商",
   "sso.actions.add_provider": "添加身份提供商",
-  "sso.actions.reload": "重新加载",
   "sso.search.placeholder": "搜索身份提供商",
   "sso.filters.all_protocols": "全部协议",
   "sso.filters.all_statuses": "全部状态",

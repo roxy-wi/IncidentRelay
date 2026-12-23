@@ -11,7 +11,6 @@
   "sso.list.of": "of",
   "sso.list.providers": "providers",
   "sso.actions.add_provider": "Add provider",
-  "sso.actions.reload": "Reload",
   "sso.search.placeholder": "Search provider",
   "sso.filters.all_protocols": "All protocols",
   "sso.filters.all_statuses": "All statuses",

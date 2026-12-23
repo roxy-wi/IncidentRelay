@@ -14,7 +14,6 @@
   "users.list.title": "Users",
   "users.list.subtitle": "Manage local users, notification IDs and administrator access.",
   "users.search.placeholder": "Search users...",
-  "users.actions.reload": "Reload",
   "users.actions.new": "New user",
   "users.actions.edit": "Edit",
   "users.actions.enable": "Enable",
@@ -91,11 +90,5 @@
   "users.confirm.disable": "disable",
   "users.confirm.remove_title": "Remove user?",
   "users.confirm.remove_message": "Remove user \"{user}\"?\n\nThis will revoke personal API tokens and remove the user from groups,\nteams, rotations and overrides.\n\nHistorical alerts will be preserved.\n\nContinue?",
-  "users.confirm.remove": "Remove user",
-  "rbac.group.viewer": "Group Viewer",
-  "rbac.group.editor": "Group Editor",
-  "rbac.group.admin": "Group Admin",
-  "rbac.team.viewer": "Team Viewer",
-  "rbac.team.responder": "Team Responder",
-  "rbac.team.manager": "Team Manager"
+  "users.confirm.remove": "Remove user"
 }

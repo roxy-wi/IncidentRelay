@@ -14,7 +14,6 @@
   "audit.list.subtitle": "Просматривайте изменения, выполненные через интерфейс и API.",
   "audit.list.global_scope": "Глобальные администраторы видят все записи аудита, включая глобальные записи без группы.",
   "audit.list.editor_scope": "Редакторы групп видят только записи групп, в которых у них назначена роль editor.",
-  "audit.actions.reload": "Обновить",
   "audit.actions.clear_filters": "Сбросить фильтры",
   "audit.actions.view": "Открыть",
   "audit.actions.close": "Закрыть",

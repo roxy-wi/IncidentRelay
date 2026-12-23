@@ -9,7 +9,6 @@
   "groups.summary.inactive_hint": "Отключённые группы",
   "groups.list.title": "Группы",
   "groups.list.subtitle": "Границы доступа для команд, пользователей и маршрутов.",
-  "groups.actions.reload": "Обновить",
   "groups.actions.new": "Новая группа",
   "groups.actions.edit": "Изменить",
   "groups.actions.details": "Подробнее",
@@ -21,7 +20,6 @@
   "groups.actions.clear": "Очистить",
   "groups.actions.save_membership": "Сохранить членство",
   "groups.actions.reset": "Сбросить",
-  "groups.actions.reload_members": "Обновить участников",
   "groups.actions.close": "Закрыть",
   "groups.table.id": "ID",
   "groups.table.group": "Группа",
@@ -90,8 +88,5 @@
   "groups.create_user.disabled_help": "Сохраните или выберите группу перед созданием пользователей.",
   "rbac.group.viewer": "Наблюдатель группы",
   "rbac.group.editor": "Редактор группы",
-  "rbac.group.admin": "Администратор группы",
-  "rbac.team.viewer": "Наблюдатель команды",
-  "rbac.team.responder": "Участник реагирования",
-  "rbac.team.manager": "Менеджер команды"
+  "rbac.group.admin": "Администратор группы"
 }

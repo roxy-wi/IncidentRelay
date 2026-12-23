@@ -111,6 +111,31 @@ const f = JSON.parse(process.env.OPEN_P1_FIXTURE);
         await refreshed(page.locator("#reload-alerts"));
         assert.equal(requests.length, 2);
         assert.equal(await strip.locator("summary").textContent(), "Preview");
+        for (const [width, height, minimum] of [[1440, 900, 9], [390, 844, 4], [320, 844, 3]]) {
+            await page.setViewportSize({width, height});
+            const layout = await page.evaluate(async () => {
+                await document.fonts.ready;
+                window.scrollTo(0, 0);
+                const nav = document.querySelector(".mobile-nav").getBoundingClientRect();
+                const bottom = nav.height ? nav.top : innerHeight;
+                const rows = [...document.querySelectorAll("#alerts-table .alerts-row")];
+                const wrapper = document.querySelector("#alerts-inbox-panel .table-wrapper");
+                return {
+                    overflow: document.documentElement.scrollWidth > innerWidth || wrapper.scrollWidth > wrapper.clientWidth,
+                    visible: rows.filter(row => row.getBoundingClientRect().bottom <= bottom).length
+                };
+            });
+            assert.equal(layout.overflow, false, "inbox must fit at " + width);
+            assert.ok(layout.visible >= minimum, "only " + layout.visible + " complete filtered rows at " + width);
+        }
+        await page.locator("#alerts-toggle-filters").click();
+        await page.locator("#alerts-sort").waitFor();
+        await page.locator("#alerts-toggle-filters").click();
+        await page.locator("#alerts-toggle-actions").click();
+        await page.locator("#alerts-actions").waitFor();
+        await page.keyboard.press("Escape");
+        await page.locator("#alerts-actions").waitFor({state: "hidden"});
+        await page.setViewportSize({width: 1440, height: 900});
         const selected = page.locator("#alerts-table input[data-alert-group-id]").first();
         await selected.check();
         await page.route("**/api/alert-groups?*", route => route.fulfill({status: 503, json: {}}));
@@ -128,6 +153,28 @@ const f = JSON.parse(process.env.OPEN_P1_FIXTURE);
         assert.match(await strip.locator(".open-p1-freshness").textContent(), /Auto 30 s/);
         await page.locator("#alerts-auto-refresh").uncheck();
         assert.equal(await strip.locator("summary").textContent(), "Preview");
+
+        const firstPage = await page.locator("#alerts-table .alerts-id-link").allTextContents();
+        await page.locator("#alerts-next-page").click();
+        await page.waitForFunction(() => document.querySelector('[data-alerts-counter="from"]').textContent === "26");
+        assert.equal(new URL(page.url()).searchParams.get("page"), "2");
+        const secondPage = await page.locator("#alerts-table .alerts-id-link").allTextContents();
+        assert.equal(secondPage.length, 25);
+        assert.ok(secondPage.every(id => !firstPage.includes(id)));
+        await page.locator('[data-inbox-status="silenced"]').click();
+        await page.waitForFunction(() => document.querySelector('[data-alerts-counter="from"]').textContent === "1");
+        assert.equal(new URL(page.url()).searchParams.get("page"), "1");
+        assert.deepEqual(new URL(page.url()).searchParams.getAll("status"), ["silenced"]);
+        assert.equal(await page.locator("#alerts-table .alerts-row-silenced").count(), 25);
+
+        // A custom priority in a shared URL must survive the initial filter setup.
+        await page.goto("/alerts?priority=p0&team=" + f.team);
+        await page.locator('#alerts-table a[data-alert-id="' + f.urgent + '"]').waitFor();
+        assert.equal(await page.locator("#alerts-table .alerts-row").count(), 1);
+        assert.equal(await page.locator("#alerts-table .ir-priority").textContent(), "P0");
+        assert.equal(new URL(page.url()).searchParams.get("priority"), "p0");
+        assert.match(await page.locator("#priority-filter option:checked").textContent(), /Emergency/);
+        await total(104);
 
         // Incomplete data on the first observation cannot establish an all-clear.
         await page.route("**/api/alert-groups?*", route =>

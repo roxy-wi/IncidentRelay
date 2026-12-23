@@ -163,13 +163,18 @@ async function checkNavigation(page) {
                 assert.equal(await header.evaluate(el => getComputedStyle(el).backgroundImage), "none");
             }
         }
-        const entry = page.locator('.alert-row-details[data-alert-key="group:' + fixture.groupId + '"]');
-        await entry.locator("summary").click();
-        await entry.locator(".alert-row-message").waitFor();
+        const toggle = page.locator('.alert-row-toggle[data-alert-key="group:' + fixture.groupId + '"]');
+        await toggle.locator(".inbox-title").waitFor();
+        const message = page.locator(".alerts-row").filter({has: toggle}).locator("+ .alert-row-details .alert-row-message");
+        await toggle.click();
+        await message.waitFor();
         const updated = page.waitForResponse(r => r.url().includes("/api/alert-groups?"));
         await page.locator("#reload-alerts").click();
         await updated;
-        await entry.locator(".alert-row-message").waitFor();
+        await message.waitFor();
+        assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+        await toggle.press("Enter");
+        await message.waitFor({state: "detached"});
         await page.emulateMedia({colorScheme:"dark"});
         await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(25, 25, 24)");
         assert.equal(await page.locator('meta[name="theme-color"]').getAttribute("content"), "#191918");
@@ -189,7 +194,7 @@ async function checkNavigation(page) {
         await page.goto("/alerts");
         assert.equal(await page.locator("#profile-interface-style option:checked").textContent(), "Custom ink");
         assert.match(await page.locator('link[rel="stylesheet"]').last().getAttribute("href"), /themes\/custom-ink\/theme\.css/);
-        await page.locator(".alert-row-details summary").first().waitFor();
+        await page.locator(".alert-row-toggle .inbox-title").first().waitFor();
         await context.setOffline(true);
         await page.goto("/services");
         await page.locator("#offline-heading").waitFor();

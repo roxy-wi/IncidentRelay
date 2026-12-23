@@ -12,7 +12,6 @@
   "maintenance.list.of": "/",
   "maintenance.list.windows": "个窗口",
   "maintenance.actions.new": "新建窗口",
-  "maintenance.actions.reload": "重新加载",
   "maintenance.actions.edit": "编辑",
   "maintenance.actions.extend": "延长 1 小时",
   "maintenance.actions.duplicate": "复制",

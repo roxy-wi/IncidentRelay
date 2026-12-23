@@ -1,8 +1,9 @@
 let currentDetailsAlertId = null;
+let alertDetailsRequest = 0;
 let currentDetailsAlertCanRespond = false;
 let currentDetailsAlertShelved = false;
 let currentShelveAlertId = null;
-let currentShelveAlertIds = [];
+let currentShelveBatch = null;
 let currentShelveAlertCanRespond = false;
 let currentShelveBulkMode = false;
 let currentShelveSuccessCallback = null;
@@ -99,7 +100,7 @@ function configureAlertShelveModal(isBulk, count) {
 
 function resetAlertShelveContext() {
     currentShelveAlertId = null;
-    currentShelveAlertIds = [];
+    currentShelveBatch = null;
     currentShelveAlertCanRespond = false;
     currentShelveBulkMode = false;
     currentShelveSuccessCallback = null;
@@ -118,7 +119,7 @@ function openAlertShelveModal(alertId, options) {
     }
 
     currentShelveAlertId = targetId;
-    currentShelveAlertIds = [targetId];
+    currentShelveBatch = null;
     currentShelveAlertCanRespond = true;
     currentShelveBulkMode = false;
     currentShelveSuccessCallback = (
@@ -267,7 +268,7 @@ function updateAlertsPageSelectAllState() {
     }).length;
 
     checkbox
-        .prop("disabled", ids.length < 1)
+        .prop("disabled", alertBulkBusy || ids.length < 1)
         .prop("checked", ids.length > 0 && selectedCount === ids.length)
         .prop("indeterminate", selectedCount > 0 && selectedCount < ids.length)
         .attr(
@@ -278,98 +279,38 @@ function updateAlertsPageSelectAllState() {
         );
 }
 
-function ensureAlertsBulkActionsBar() {
-    let bar = $("#alerts-bulk-actions");
+let alertBulkBusy = false;
+let alertSelectionVersion = 0;
 
-    if (bar.length) {
-        return bar;
-    }
-
-    bar = $("<div>")
-        .attr("id", "alerts-bulk-actions")
-        .addClass("alerts-bulk-actions")
-        .hide()
-        .append(
-            $("<span>")
-                .attr("id", "alerts-bulk-selected-count")
-                .addClass("alerts-bulk-selected-count")
-                .text(i18n.t("alerts.bulk.selected", {count: 0}))
-        )
-        .append(
-            $("<button>")
-                .attr("type", "button")
-                .attr("id", "alerts-ack-selected")
-                .addClass("btn btn-warning btn-small")
-                .text(i18n.t("alerts.bulk.ack"))
-        )
-        .append(
-            $("<button>")
-                .attr("type", "button")
-                .attr("id", "alerts-shelve-selected")
-                .addClass("btn btn-warning btn-small")
-                .text(i18n.t("alerts.bulk.shelve"))
-        )
-        .append(
-            $("<button>")
-                .attr("type", "button")
-                .attr("id", "alerts-unshelve-selected")
-                .addClass("btn btn-secondary btn-small")
-                .text(i18n.t("alerts.bulk.unshelve"))
-        )
-        .append(
-            $("<button>")
-                .attr("type", "button")
-                .attr("id", "alerts-resolve-selected")
-                .addClass("btn btn-resolve btn-small")
-                .text(i18n.t("alerts.bulk.resolve"))
-        )
-        .append(
-            $("<button>")
-                .attr("type", "button")
-                .attr("id", "alerts-merge-selected")
-                .addClass("btn btn-small")
-                .text(i18n.t("alerts.bulk.merge"))
-        )
-        .append(
-            $("<button>")
-                .attr("type", "button")
-                .attr("id", "alerts-clear-selection")
-                .addClass("btn btn-secondary btn-small")
-                .text(i18n.t("alerts.bulk.clear"))
-        );
-
-    $("#alerts-table-view").before(bar);
-
-    return bar;
+function canMergeSelectedGroups(groups) {
+    return groups.length >= 2 && groups.every(group => group.team_id === groups[0].team_id);
 }
 
 function renderAlertsBulkActions() {
-    const bar = ensureAlertsBulkActionsBar();
-    const count = selectedAlertGroupIds.size;
-    const ackCount = selectedAlertGroupsForBulkAction("ack").length;
-    const shelveCount = selectedAlertGroupsForBulkAction("shelve").length;
-    const unshelveCount = selectedAlertGroupsForBulkAction("unshelve").length;
-    const resolveCount = selectedAlertGroupsForBulkAction("resolve").length;
-
-    bar.toggle(count > 0);
-    bar.find("#alerts-bulk-selected-count").text(i18n.t("alerts.bulk.selected", {count: count}));
-    bar.find("#alerts-ack-selected")
-        .prop("disabled", ackCount < 1)
-        .text(ackCount > 0 ? i18n.t("alerts.bulk.ack_count", {count: ackCount}) : i18n.t("alerts.bulk.ack"));
-    bar.find("#alerts-shelve-selected")
-        .prop("disabled", shelveCount < 1)
-        .text(shelveCount > 0 ? i18n.t("alerts.bulk.shelve_count", {count: shelveCount}) : i18n.t("alerts.bulk.shelve"));
-    bar.find("#alerts-unshelve-selected")
-        .prop("disabled", unshelveCount < 1)
-        .text(unshelveCount > 0 ? i18n.t("alerts.bulk.unshelve_count", {count: unshelveCount}) : i18n.t("alerts.bulk.unshelve"));
-    bar.find("#alerts-resolve-selected")
-        .prop("disabled", resolveCount < 1)
-        .text(resolveCount > 0 ? i18n.t("alerts.bulk.resolve_count", {count: resolveCount}) : i18n.t("alerts.bulk.resolve"));
-    bar.find("#alerts-merge-selected").prop("disabled", count < 2);
+    const bar = $("#alerts-bulk-actions");
+    const groups = selectedAlertGroups();
+    const count = groups.length;
+    bar.prop("hidden", !count);
+    bar.find("#alerts-bulk-selected-count").text(i18n.t("alerts.bulk.selected", {count}));
+    bar.find("button").prop("disabled", alertBulkBusy);
+    for (const action of ["ack", "shelve", "unshelve", "resolve"]) {
+        const eligible = selectedAlertGroupsForBulkAction(action).length;
+        const key = action === "ack" ? "acknowledge" : action;
+        bar.find("#alerts-" + action + "-selected")
+            .prop("hidden", !eligible)
+            .text(i18n.t("alert_details.actions." + key) + " (" + eligible + ")");
+    }
+    const canMerge = canMergeSelectedGroups(groups);
+    bar.find("#alerts-merge-selected")
+        .prop("hidden", count < 2)
+        .prop("disabled", alertBulkBusy || !canMerge)
+        .attr("title", canMerge ? "" : i18n.t("alerts.bulk.same_team"));
+    $("#alerts-table .alerts-group-select").prop("disabled", alertBulkBusy);
     updateAlertsPageSelectAllState();
 }
 
 function clearAlertGroupSelection() {
+    $("#alerts-bulk-results").empty();
     selectedAlertGroupIds.clear();
     renderAlertsTable(alertsCache);
     renderAlertsBulkActions();
@@ -888,16 +829,20 @@ function showInboxFreshness(available) {
     const time = alertsLastCheck ? i18n.t("alerts.checked", {time: alertsLastCheck.time}) : "";
     label.text([time, available ? "" : i18n.t("alerts.refresh_failed")].filter(Boolean).join(" · "));
     label.attr("data-unavailable", available ? null : "");
+    $("#alerts-menu-freshness").text(available ? time : "");
 }
 
 function clearInboxSnapshot() {
+    ++alertSelectionVersion;
+    $("#alerts-bulk-results").empty();
     alertsLastCheck = null;
     alertsCache = [];
     selectedAlertGroupIds.clear();
     $("#alerts-table, #alerts-pagination").empty();
-    $("#alerts-inbox-counter [data-alerts-counter]:not([data-alerts-counter=total-wrapper]), " +
-        "#alerts-alerts-summary [data-summary-value]").text("—");
+    $("#alerts-inbox-counter [data-alerts-counter]").text("—");
+    renderInboxStatuses(null);
     $("#alerts-freshness").empty().removeAttr("data-unavailable");
+    $("#alerts-menu-freshness").empty();
     renderAlertsBulkActions();
 }
 
@@ -911,6 +856,10 @@ function loadAlerts() {
     const team = selectedTeamId();
     const selection = [scope, team, getAlertsQueryStringForApply()].join("|");
     if (alertsLastCheck && alertsLastCheck.selection !== selection) clearInboxSnapshot();
+    if (!alertsLastCheck) {
+        renderInboxStatuses(null);
+        renderActiveAlertFilters();
+    }
     function isCurrent() {
         return generation === alertsLoadGeneration && AlertFilterState.isActive("alerts")
             && scope === AlertFilterState.scope() && team === selectedTeamId();
@@ -919,7 +868,7 @@ function loadAlerts() {
 
     if (window.AppLoading) {
         if (!alertsHasLoaded) {
-            AppLoading.showTableSkeleton("#alerts-table", {columns: 10, rows: 7});
+            AppLoading.showTableSkeleton("#alerts-table", {columns: 8, rows: 7});
         } else {
             AppLoading.clear("#alerts-loading-indicator");
             delayedIndicator = AppLoading.delayed(function () {
@@ -956,6 +905,7 @@ function loadAlerts() {
         } else {
             // Same authorized query: keep the readable rows but require a new
             // selection from a successful response before sending bulk writes.
+            ++alertSelectionVersion;
             selectedAlertGroupIds.clear();
             renderAlertsBulkActions();
             $("#alerts-select-page, #alerts-table input[data-alert-group-id]")
@@ -993,7 +943,15 @@ function loadAlerts() {
                 return;
             }
             signal?.success(response);
+            // A group resolved while selected should not become an accidental merge target.
+            const openSelection = new Set(selectedAlertGroups()
+                .filter(row => row.status !== "resolved").map(row => Number(row.id)));
             alertsCache = alertsResponseItems(response);
+            for (const row of alertsCache) {
+                if (row.status === "resolved" && openSelection.has(Number(row.id))) {
+                    selectedAlertGroupIds.delete(Number(row.id));
+                }
+            }
             syncOpenAlertPriority(alertsCache);
             alertsPagination = alertsResponsePagination(response);
             alertsSummary = alertsResponseSummary(response);
@@ -1022,13 +980,24 @@ function loadAlerts() {
     });
 }
 
-function renderAlertsPage() {
-    renderAlertsSummaryGrid(
-        "#alerts-alerts-summary",
-        alertsSummary
-    );
+function renderInboxStatuses(summary) {
+    const statuses = getTableFilterValues("#status-filter");
+    $("#alerts-alerts-summary button").each(function () {
+        const status = this.dataset.inboxStatus;
+        const selected = status ? statuses.includes(status) : !statuses.length;
+        this.setAttribute("aria-pressed", String(selected));
+        // A filtered summary has no counts for excluded statuses, including All.
+        const count = !statuses.length || selected ? summary?.[status || "total"] : null;
+        $(this).find("[data-summary-value]").text(count ?? "");
+    });
+    $("#alerts-reminders [data-summary-value]").text(summary?.reminders ?? "");
+    $("#alerts-mine").attr("aria-pressed", String($("#alerts-involvement-filter").val() === "assigned"));
+}
 
-    renderActiveAlertFilters(alertsPagination);
+function renderAlertsPage() {
+    renderInboxStatuses(alertsSummary);
+
+    renderActiveAlertFilters();
     renderAlertsTable(alertsCache);
     renderAlertsPagination(alertsPagination);
 
@@ -1140,37 +1109,9 @@ function renderActiveAlertFilters() {
         chips.push({label: i18n.t("alerts.filters.status"), value: i18n.t("alert_details.draft.title")});
     }
 
-    if (typeof selectedTeamId === "function" && selectedTeamId()) {
-        chips.push({label: i18n.t("alerts.filters.team"), value: getSelectedTeamLabel()});
-    }
-
     renderTableFilterChips("#alerts-active-filters", chips);
-    $("#alerts-active-filters").toggle(chips.length > 0);
-}
-function getSelectedTeamLabel() {
-    const teamId = typeof selectedTeamId === "function"
-        ? selectedTeamId()
-        : null;
-
-    if (!teamId) {
-        return "-";
-    }
-
-    const teamSelect = $("#global-team-filter").filter(function () {
-        return $(this).length && $(this).find("option").length;
-    }).first();
-
-    if (teamSelect.length) {
-        const option = teamSelect.find("option").filter(function () {
-            return String($(this).val()) === String(teamId);
-        }).first();
-
-        if (option.length && option.text()) {
-            return option.text();
-        }
-    }
-
-    return String(teamId);
+    $(".inbox-chips").prop("hidden", !chips.length);
+    $("#alerts-filter-count").text(chips.length || "");
 }
 function focusInboxLink(alertId) {
     const link = alertId && document.querySelector(
@@ -1183,8 +1124,9 @@ function renderAlertsTable(alerts) {
     const tbody = $("#alerts-table");
     // A Back navigation may reload the list just after focus has returned.
     const focusedId = tbody.find(".alerts-id-link:focus").attr("data-alert-id");
+    const focusedToggle = tbody.find(".alert-row-toggle:focus").attr("data-alert-key");
     // Keep expanded alert details readable when auto-refresh rebuilds the list.
-    const expanded = new Set(tbody.find(".alert-row-details[open]").map(function () {
+    const expanded = new Set(tbody.find('.alert-row-toggle[aria-expanded="true"]').map(function () {
         return this.dataset.alertKey;
     }).get());
     tbody.empty();
@@ -1194,11 +1136,11 @@ function renderAlertsTable(alerts) {
     if (!alerts.length) {
         tbody.append(
             $("<tr>").append(
-                $("<td>").attr("colspan", "10").addClass("empty-table-cell").text(i18n.t("alerts.table.empty"))
+                $("<td>").attr("colspan", "8").addClass("empty-table-cell").text(i18n.t("alerts.table.empty"))
             )
         );
         updateAlertsPageSelectAllState();
-        if (focusedId) focusInboxLink(null);
+        if (focusedId || focusedToggle) focusInboxLink(null);
         return;
     }
 
@@ -1208,6 +1150,10 @@ function renderAlertsTable(alerts) {
         tbody.append(renderAlertPageRow(alert, expanded, expandable));
     });
     if (focusedId) focusInboxLink(focusedId);
+    if (focusedToggle) {
+        const toggle = tbody.find(".alert-row-toggle").toArray().find(el => el.dataset.alertKey === focusedToggle);
+        (toggle || document.getElementById("page-title")).focus({preventScroll: true});
+    }
 
     updateAlertsPageSelectAllState();
 }
@@ -1223,6 +1169,23 @@ function alertHandlingPill(alert) {
     return makeAlertBadge(statusLabel(alert.status), statusBadgeClass(alert.status))
         .addClass("ir-handling")
         .prepend($("<i>").addClass("fa-solid " + icon).attr("aria-hidden", "true"));
+}
+
+function renderInboxDetailsRow(alert) {
+    const extra = $("<div>").addClass("inbox-row-extra");
+    if (alert.message) extra.append($("<p>").addClass("alert-row-message").text(alert.message));
+    extra.append(
+        $("<div>").text(buildAlertSubtitle(alert)),
+        isAlertGroup(alert) ? $("<div>").text(alertGroupCountLabel(alert)) : null,
+        $("<div>").text(alert.team_name || alert.team_slug || "-"),
+        $("<div>").text(alert.route_name || i18n.t("alerts.table.no_route")),
+        $("<div>").text(i18n.t("alerts.table.service", {name: alertServiceLabel(alert)})),
+        $("<div>").text(i18n.t("alerts.table.created") + " · " + formatDateTimeMinutes(alertCreatedValue(alert))),
+        $("<div>").text(i18n.t("alerts.table.age", {value: alertDuration(alert)})),
+        $("<div>").text(i18n.t("alerts.table.last_seen") + " · " + formatDateTimeMinutes(alert.last_seen_at)),
+        renderEscalationCell(alert)
+    );
+    return $("<tr>").addClass("alert-row-details").append($("<td>").attr("colspan", 8).append(extra));
 }
 
 function renderAlertPageRow(alert, expanded, expandable) {
@@ -1241,6 +1204,7 @@ function renderAlertPageRow(alert, expanded, expandable) {
             $("<input>")
                 .attr("type", "checkbox")
                 .addClass("alerts-group-select")
+                .attr("aria-label", i18n.t("alerts.inbox.select", {id: alert.id}))
                 .attr("data-alert-group-id", alert.id)
                 .prop("checked", selectedAlertGroupIds.has(Number(alert.id)))
                 .on("click", function (event) {
@@ -1261,95 +1225,80 @@ function renderAlertPageRow(alert, expanded, expandable) {
         );
     }
 
-    idContent.append(
-        $("<a>")
-            .attr("href", buildAlertDetailsUrl(alert.id))
-            .attr("title", i18n.t("alerts.table.view_details"))
-            .addClass("alerts-id-link")
-            .attr("data-alert-id", alert.id)
-            .text("#" + alert.id)
-            .on("click", function (event) {
-                event.preventDefault();
-                openAlertDetailsPage(alert.id);
-            })
+    const priority = $("<td>").addClass("inbox-priority").append(
+        makeAlertBadge(alertPriorityShortLabel(alert), priorityBadgeClass(alert))
+            .addClass("ir-priority").attr("data-priority", alertPrioritySlug(alert))
+            .attr("title", alertPriorityLabel(alert))
     );
+    const link = $("<a>").attr("href", buildAlertDetailsUrl(alert.id)).on("click", function (event) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        openAlertDetailsPage(alert.id);
+    });
+    idContent.append(link.addClass("alerts-id-link").attr("data-alert-id", alert.id)
+        .attr("title", i18n.t("alerts.table.view_details")).text("#" + alert.id));
+    row.append(idCell.addClass("inbox-id").append(idContent), priority);
 
-    idCell.append(idContent);
-    row.append(idCell);
-
-    row.append(
-        window.AppMaintenanceBadges.statusCell(
-            [
-                alertHandlingPill(alert),
-                ...(alert.shelved ? [makeAlertBadge(i18n.t("alerts.status.shelved"), "badge-muted")] : []),
-            ],
-            alert
-        )
-    );
-
-    const titleCell = $("<td>").addClass("alert-title-cell");
-    const subtitle = $("<div>").addClass("table-subtitle").text(buildAlertSubtitle(alert));
-    const groupCount = $("<div>").addClass("table-subtitle")
-        .text(alertGroupCountLabel(alert)).toggle(isAlertGroup(alert));
+    const title = $("<td>").addClass("alert-title-cell");
+    const key = (isAlertGroup(alert) ? "group:" : "alert:") + alert.id;
+    const label = i18n.t("alerts.inbox.expand", {id: alert.id});
+    const toggle = $("<button>").addClass("alert-row-toggle").attr({
+        type: "button", "data-alert-key": key, "aria-label": label, title: label,
+        "aria-expanded": String(expanded.has(key))
+    }).append($("<i>").addClass("fa-solid fa-chevron-down").attr("aria-hidden", "true"))
+        .on("click", function () {
+            const open = this.getAttribute("aria-expanded") === "true";
+            this.setAttribute("aria-expanded", String(!open));
+            if (open) row.next(".alert-row-details").remove();
+            else row.after(renderInboxDetailsRow(alert));
+        });
+    const name = $("<span>").addClass("inbox-title").text(alert.title || "-");
     if (expandable) {
-        const key = (isAlertGroup(alert) ? "group:" : "alert:") + alert.id;
-        const details = $("<details>").addClass("alert-row-details").attr("data-alert-key", key)
-            .prop("open", expanded?.has(key) || false)
-            .append($("<summary>").text(alert.title || "-"));
-        if (alert.message) {
-            details.append($("<p>").addClass("alert-row-message").text(alert.message));
-        }
-        titleCell.append(details.append(subtitle, groupCount));
-        if (alert.service_id) {
-            titleCell.append($("<div>").addClass("table-subtitle").text(alertServiceLabel(alert)));
-        }
+        toggle.addClass("inbox-title-toggle").prepend(name).attr("aria-label", name.text() + " · " + label);
     } else {
-        titleCell.append($("<div>").addClass("table-title").text(alert.title || "-"));
+        title.append(name);
     }
-
-    row.append(
-        titleCell
-            .append(alert.classification
-                ? alertClassificationBadge(alert.classification, i18n.t("alert_details.review." + alert.classification))
-                : null)
-            .append(alert.review_required ? uiStatusBadge(i18n.t("alert_details.review.review_required"), "warning") : null)
-            .append(alert.has_incident_draft ? uiStatusBadge(i18n.t("alert_details.draft.title"), "warning") : null)
-            .append(expandable ? null : [subtitle, groupCount])
-            .append(renderAlertCorrelationBadges(alert))
-            .append(renderAlertBusinessImpactBadges(alert))
-            .append($("<div>").addClass("table-age").text(i18n.t("alerts.table.age", {value: alertDuration(alert)})))
+    title.append(
+        toggle,
+        alert.classification ? alertClassificationBadge(alert.classification,
+            i18n.t("alert_details.review." + alert.classification)) : null,
+        alert.review_required ? uiStatusBadge(i18n.t("alert_details.review.review_required"), "warning") : null,
+        alert.has_incident_draft ? uiStatusBadge(i18n.t("alert_details.draft.title"), "warning") : null,
+        renderAlertCorrelationBadges(alert),
+        renderAlertBusinessImpactBadges(alert)
     );
+    const status = window.AppMaintenanceBadges.statusCell(
+        [
+            alertHandlingPill(alert),
+            ...(alert.shelved ? [makeAlertBadge(i18n.t("alerts.status.shelved"), "badge-muted")] : []),
+        ],
+        alert
+    ).addClass("inbox-state");
+    const service = alertServiceLabel(alert);
+    const team = alert.team_name || alert.team_slug || "-";
+    const assignee = alert.assignee || i18n.t("incidents.labels.unassigned");
+    const activity = parseDisplayDate(alertActivityValue(alert));
+    const updated = activity && formatDate(activity) === formatDate(new Date())
+        ? formatBrowserDate(activity, "timeMinutes", {hourCycle: "h23"})
+        : formatShortDate(activity);
 
     row.append(
-        $("<td>").append(
+        title,
+        $("<td>").addClass("inbox-severity").append(
             makeAlertBadge(severityLabel(alert.severity), severityBadgeClass(alert.severity)).addClass("ir-severity")
+        ),
+        status,
+        $("<td>").addClass("inbox-service").append(
+            $("<div>").attr("title", service).text(service),
+            $("<div>").addClass("alerts-team").attr("title", team).text(team)
+        ),
+        $("<td>").addClass("inbox-assignee").attr("title", assignee)
+            .append(UserAppearance.label(alert.assignee_details, assignee)),
+        $("<td>").addClass("inbox-time ir-time").append(
+            $("<time>").attr("title", formatDateTimeMinutes(activity)).text(updated)
         )
     );
-    row.append(
-        $("<td>").append(
-            makeAlertBadge(alertPriorityShortLabel(alert), priorityBadgeClass(alert))
-                .addClass("ir-priority").attr("data-priority", alertPrioritySlug(alert))
-                .attr("title", alertPriorityLabel(alert))
-        )
-    );
-
-    row.append(
-        $("<td>")
-            .append($("<div>").addClass("alerts-team").text(alert.team_name || alert.team_slug || "-"))
-            .append($("<div>").addClass("table-subtitle").text(alert.route_name || i18n.t("alerts.table.no_route")))
-            .append(
-                $("<div>")
-                    .addClass("table-subtitle")
-                    .text(alert.service_id ? i18n.t("alerts.table.service", {name: alertServiceLabel(alert)}) : i18n.t("alerts.table.no_service"))
-            )
-    );
-
-    row.append($("<td>").append(UserAppearance.label(alert.assignee_details, alert.assignee || i18n.t("incidents.labels.unassigned"))));
-    row.append($("<td>").text(formatDateTimeMinutes(alertCreatedValue(alert))));
-    row.append($("<td>").addClass("ir-time").text(formatDateTimeMinutes(alert.last_seen_at)));
-    row.append($("<td>").append(renderEscalationCell(alert)));
-
-    return row;
+    return expanded.has(key) ? row.add(renderInboxDetailsRow(alert)) : row;
 }
 
 function buildAlertSubtitle(alert) {
@@ -1518,6 +1467,8 @@ function setAlertDetailsTab(tabName) {
         const isActive = button.data("alert-details-tab") === tabName;
 
         button
+            .attr("id", "alert-tab-" + button.data("alert-details-tab"))
+            .attr("tabindex", isActive ? "0" : "-1")
             .toggleClass("is-active", isActive)
             .toggleClass("active", isActive)
             .attr("aria-selected", isActive ? "true" : "false");
@@ -1528,6 +1479,8 @@ function setAlertDetailsTab(tabName) {
         const isActive = panel.data("alert-details-panel") === tabName;
 
         panel
+            .attr("aria-labelledby", "alert-tab-" + panel.data("alert-details-panel"))
+            .attr("tabindex", "0")
             .toggleClass("is-active", isActive)
             .toggleClass("active", isActive)
             .prop("hidden", !isActive);
@@ -1839,7 +1792,26 @@ function loadAlertExplainForCurrentDetails() {
     });
 }
 
+function resetAlertDrawerContent(modal) {
+    currentDetailsAlertCanRespond = false;
+    modal.find(".incident-management-section, .operational-incident-link-section").remove();
+    modal.find("#alert-comment-form, #alert-comments-refresh").removeAttr("data-group-id");
+    modal.find("#alert-comment-form").removeData("submission").hide();
+    modal.find("#alert-comment-body").val("");
+    modal.find(".app-modal-body").scrollTop(0);
+    modal.find([
+        "#alert-details-overview", "#alert-details-summary", "#alert-group-children",
+        "#alert-details-events", "#alert-details-notifications", "#alert-details-labels",
+        "#alert-details-payload", "#alert-comments-list"
+    ].join(", ")).empty();
+    modal.find("#alert-details-action-bar").addClass("is-hidden");
+    modal.find(".alert-details-action-buttons button").hide();
+    renderAlertReview(null, modal);
+    renderIncidentDraft(null, modal);
+}
+
 function showAlertDetails(alertId, childId) {
+    const request = ++alertDetailsRequest;
     RelatedChanges.clear("alert");
     const isDifferentAlert = currentDetailsAlertId !== alertId;
     currentDetailsAlertId = alertId;
@@ -1850,9 +1822,7 @@ function showAlertDetails(alertId, childId) {
         initialModal.length
         && (isDifferentAlert || !initialModal.hasClass("is-open"))
     ) {
-        currentDetailsAlertCanRespond = false;
-        renderAlertReview(null, initialModal);
-        renderIncidentDraft(null, initialModal);
+        resetAlertDrawerContent(initialModal);
         resetAlertDetailsTabs(alertId);
 
         initialModal.find("#alert-details-title").text(
@@ -1870,19 +1840,6 @@ function showAlertDetails(alertId, childId) {
                 $("<div>").addClass("help-text").text(i18n.t("alert_details.loading"))
             );
         }
-        initialModal.find([
-            "#alert-details-summary",
-            "#alert-group-children",
-            "#alert-details-events",
-            "#alert-details-notifications",
-            "#alert-details-labels",
-            "#alert-details-payload",
-            "#alert-comments-list"
-        ].join(", ")).empty();
-        initialModal.find(
-            "#modal-alert-ack, #modal-alert-shelve, #modal-alert-unshelve, #modal-alert-resolve, #modal-alert-create-incident"
-        ).hide();
-        initialModal.find("#alert-details-action-bar").addClass("is-hidden");
 
         openAlertDetailsModal();
     }
@@ -1891,7 +1848,7 @@ function showAlertDetails(alertId, childId) {
         "/api/alert-groups/" + alertId
         + "?events_page=1&events_page_size=" + ALERT_EVENTS_PAGE_SIZE,
         function (alert) {
-        if (currentDetailsAlertId !== alertId) {
+        if (request !== alertDetailsRequest || currentDetailsAlertId !== alertId) {
             return;
         }
 
@@ -1947,9 +1904,9 @@ function showAlertDetails(alertId, childId) {
             window.AlertIncidentManagement.render(alert, modal, {
                 onChange: loadAlerts,
             });
+        } else {
+            modal.find("#modal-alert-create-incident").toggle(currentDetailsAlertCanRespond && !alert.incident_draft);
         }
-
-        modal.find("#modal-alert-create-incident").toggle(currentDetailsAlertCanRespond && !alert.incident_draft);
 
         if (!currentDetailsAlertCanRespond || normalizeAlertValue(alert.status) === "resolved") {
             modal.find("#modal-alert-ack").hide();
@@ -1965,10 +1922,9 @@ function showAlertDetails(alertId, childId) {
             modal.find("#modal-alert-resolve").show();
         }
 
-        openAlertDetailsModal();
         if (childId) focusAlertChildOccurrence(childId);
     }, function (xhr) {
-        if (currentDetailsAlertId !== alertId) {
+        if (request !== alertDetailsRequest || currentDetailsAlertId !== alertId) {
             return;
         }
 
@@ -2193,12 +2149,11 @@ function alertDetailsPriority(alert) {
 
 function buildAlertDetailsSubtitle(alert) {
     return [
+        "#" + alert.id,
         alert.source || null,
-        alert.team_slug || null,
-        statusLabel(alert.status) || null,
-        severityLabel(alert.severity) || null,
+        alert.team_name || alert.team_slug || null,
         alertPriorityShortLabel(alert)
-    ].filter(Boolean).join(" / ");
+    ].filter(Boolean).join(" · ");
 }
 
 
@@ -2235,12 +2190,9 @@ function renderAlertPrimaryDetails(alert, modal) {
 
     const header = $("<div>").addClass("alert-primary-header");
 
-    const primaryBadges = $("<div>")
-    .addClass("alert-primary-badges")
-    .append(makeAlertBadge(statusLabel(alert.status), statusBadgeClass(alert.status)))
-    .append(alert.shelved ? makeAlertBadge(i18n.t("alerts.status.shelved"), "badge-muted") : $())
-    .append(makeAlertBadge(severityLabel(alert.severity), severityBadgeClass(alert.severity)))
-    .append($("<span>").addClass("pill badge-muted").text("#" + alert.id));
+    const primaryBadges = $("<div>").addClass("alert-primary-badges")
+        .append(alert.shelved ? makeAlertBadge(i18n.t("alerts.status.shelved"), "badge-muted") : $())
+        .append(makeAlertBadge(severityLabel(alert.severity), severityBadgeClass(alert.severity)));
 
     window.AppMaintenanceBadges.appendTo(primaryBadges, alert);
 
@@ -2253,12 +2205,6 @@ function renderAlertPrimaryDetails(alert, modal) {
     );
 
     target.append(header);
-
-    target.append(
-        $("<div>")
-            .addClass("alert-primary-title")
-            .text(alert.title || i18n.t("alert_details.entity.alert_number", {id: alert.id}))
-    );
 
     if (alert.recovery_notification_due_at && alert.status === "resolved") {
         target.append(
@@ -2379,20 +2325,12 @@ function buildAlertPrimaryTimeLine(alert) {
 function buildAlertPrimaryContext(alert) {
     const context = [
         {
-            label: i18n.t("alert_details.detail.assignee"),
-            value: alert.assignee || "-"
-        },
-        {
             label: i18n.t("alert_details.detail.route"),
             value: alert.route_name || "-"
         },
         {
             label: i18n.t("alert_details.detail.service"),
             value: alertServiceDetailsLabel(alert)
-        },
-        {
-            label: i18n.t("alert_details.detail.next_escalation"),
-            value: formatDateTimeMinutes(alert.next_escalation_at)
         }
     ];
 
@@ -2774,7 +2712,7 @@ function buildAlertCorrelationItem(item) {
 
     if (peer && peer.id) {
         groupLink.on("click", function () {
-            showAlertDetails(peer.id);
+            openAlertDetailsPage(peer.id);
         });
     } else {
         groupLink.prop("disabled", true);
@@ -2873,8 +2811,12 @@ function renderAlertCorrelation(alert, modal) {
 }
 
 function renderAlertDetailsActionBar(alert, modal) {
-    modal.find("#alert-details-context-status").text(statusLabel(alert.status) || "-");
-    modal.find("#alert-details-context-assignee").empty().append(UserAppearance.label(alert.assignee_details, alert.assignee || "-"));
+    modal.find("#alert-details-context-status").empty().append(alertHandlingPill(alert));
+    modal.find("#alert-details-context-assignee").empty().append(
+        UserAppearance.label(alert.assignee_details, alert.assignee || i18n.t("incidents.labels.unassigned"))
+    );
+    modal.find("#alert-details-context-acknowledged").parent().toggle(Boolean(alert.acknowledged_by));
+    modal.find("#alert-details-context-escalation").parent().toggle(Boolean(alert.next_escalation_at));
     modal.find("#alert-details-context-acknowledged").empty().append(UserAppearance.label(alert.acknowledged_by_details, alert.acknowledged_by || "-"));
     modal.find("#alert-details-context-escalation")
         .text(alert.next_escalation_at ? formatDateTimeMinutes(alert.next_escalation_at) : "-");
@@ -3106,6 +3048,7 @@ function loadAlertEventsPage(groupId, page, append) {
         + "/events?page=" + encodeURIComponent(page || 1)
         + "&page_size=" + ALERT_EVENTS_PAGE_SIZE,
         function (response) {
+            if (Number(groupId) !== currentDetailsAlertId) return;
             const items = Array.isArray(response)
                 ? response
                 : asArray(response && response.items);
@@ -3246,6 +3189,7 @@ function openAlertDetailsModal() {
 }
 
 function closeAlertDetailsModal(options) {
+    ++alertDetailsRequest;
     RelatedChanges.clear("alert");
     options = options || {};
 
@@ -3318,41 +3262,10 @@ function alertsResponseSummary(response) {
 }
 
 function renderAlertsInboxCounter(pagination) {
-    pagination = pagination || {};
-
-    const root = document.getElementById("alerts-inbox-counter");
-
-    if (!root) {
-        return;
-    }
-
-    const from = Number(pagination.from || 0);
-    const to = Number(pagination.to || 0);
-    const filteredTotal = Number(pagination.total_items || 0);
-    const summaryTotal = Number(alertsSummary.total || filteredTotal);
-
-    const setValue = function (name, value) {
-        const element = root.querySelector('[data-alerts-counter="' + name + '"]');
-
-        if (element) {
-            element.textContent = String(value);
-        }
-    };
-
-    setValue("from", from);
-    setValue("to", to);
-    setValue("filtered", filteredTotal);
-    setValue("total", summaryTotal);
-
-    const totalWrapper = root.querySelector(
-        '[data-alerts-counter="total-wrapper"]'
-    );
-
-    if (totalWrapper) {
-        totalWrapper.hidden = (
-            summaryTotal === filteredTotal
-        );
-    }
+    const counter = $("#alerts-inbox-counter");
+    counter.find('[data-alerts-counter="from"]').text(pagination?.from ?? 0);
+    counter.find('[data-alerts-counter="to"]').text(pagination?.to ?? 0);
+    counter.find('[data-alerts-counter="filtered"]').text(pagination?.total_items ?? 0);
 }
 
 function applyAlertsQueryParams() {
@@ -3398,6 +3311,7 @@ function applyAlertsQueryParams() {
 
     alertsSortState.column = params.get("sort") || "activity";
     alertsSortState.direction = params.get("order") === "asc" ? "asc" : "desc";
+    $("#alerts-sort").val(alertsSortState.column + ":" + alertsSortState.direction);
 
     alertsLastAppliedQueryString = queryString;
 }
@@ -3426,15 +3340,11 @@ $(document)
                 return;
             }
 
-            resetAlertsPagination();
-            writeAlertsQueryParams();
-            loadAlerts();
+            applyInboxFilters();
         }
     );
 $(document).on("input", "#alerts-search", function () {
-    resetAlertsPagination();
-    writeAlertsQueryParams();
-    loadAlerts();
+    applyInboxFilters();
 });
 $(document)
     .off("change.alertsPageSize", "#alerts-page-size")
@@ -3484,33 +3394,101 @@ $(document)
         writeAlertsQueryParams();
         loadAlerts();
     });
-$(document)
-    .off("click.sort-indicator", "[data-alerts-sort]")
-    .on("click.alertsSort", "[data-alerts-sort]", function () {
-        const column = $(this).data("alerts-sort");
+function applyInboxFilters() {
+    resetAlertsPagination();
+    writeAlertsQueryParams();
+    loadAlerts();
+}
 
-        if (!column) {
-            return;
-        }
+function setInboxPanel(button, expanded) {
+    button.setAttribute("aria-expanded", String(expanded));
+}
 
-        if (alertsSortState.column === column) {
-            alertsSortState.direction = alertsSortState.direction === "asc" ? "desc" : "asc";
-        } else {
-            alertsSortState.column = column;
-            alertsSortState.direction = "desc";
-        }
+$(document).on("click", "#alerts-toggle-filters, #alerts-toggle-actions", function () {
+    setInboxPanel(this, this.getAttribute("aria-expanded") !== "true");
+});
 
-        alertsCurrentPage = 1;
+$(document).on("keydown", ".inbox-toolbar, .alerts-tools", function (event) {
+    if (event.key !== "Escape" || event.isDefaultPrevented() || $(event.target).closest(".dropdown-active").length) return;
+    const button = this.querySelector('button[aria-expanded="true"]');
+    if (!button) return;
+    event.preventDefault();
+    setInboxPanel(button, false);
+    button.focus();
+});
 
-        writeAlertsQueryParams();
-        loadAlerts();
-    });
+$(document).on("click", function (event) {
+    if (!$(event.target).closest("#alerts-toggle-actions, #alerts-actions label").length) {
+        $("#alerts-toggle-actions").attr("aria-expanded", "false");
+    }
+});
+
+$(document).on("click", "#alerts-alerts-summary [data-inbox-status]", function () {
+    const status = this.dataset.inboxStatus;
+    setTableFilterValues("#status-filter", status ? [status] : []);
+    applyInboxFilters();
+});
+
+$(document).on("click", "#alerts-mine", function () {
+    const mine = $("#alerts-involvement-filter").val() === "assigned";
+    setSelectValue("#alerts-involvement-filter", mine ? "" : "assigned");
+    applyInboxFilters();
+});
+
+$(document).on("click", "#alerts-reset-filters", function () {
+    $("#alerts-filters select[multiple]").each(function () { setTableFilterValues(this, []); });
+    setSelectValue("#alerts-involvement-filter", "");
+    $("#alerts-search").val("").trigger("focus");
+    $("#shelved-only-filter, #incident-draft-filter").prop("checked", false);
+    applyInboxFilters();
+});
+
+$(document).on("change", "#alerts-sort", function () {
+    const [column, direction] = this.value.split(":");
+    alertsSortState.column = column;
+    alertsSortState.direction = direction;
+    applyInboxFilters();
+});
+
+$(document).on("click", "#alerts-reminders", function () {
+    $("#alerts-sort").val("reminders:desc").trigger("change");
+});
 $(document).on("change", "#alerts-auto-refresh", function () {
     setAlertsAutoRefresh($(this).is(":checked"));
     OpenP1.updateMode();
 });
 $(document).on("click", "[data-alert-details-tab]", function () {
     setAlertDetailsTab($(this).data("alert-details-tab"));
+});
+$(document).on("keydown", "[data-alert-details-tab]", function (event) {
+    const tabs = $("#alert-details-tabs [role=tab]:visible");
+    const index = tabs.index(this);
+    const offsets = {
+        ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        ArrowRight: (index + 1) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1
+    };
+    if (!Object.hasOwn(offsets, event.key)) return;
+    event.preventDefault();
+    const tab = tabs.get(offsets[event.key]);
+    tab.focus();
+    setAlertDetailsTab(tab.dataset.alertDetailsTab);
+});
+$(document).on("keydown", "#alert-details-modal", function (event) {
+    if (event.key !== "Tab" || event.isDefaultPrevented()) return;
+    if (!$(".app-modal.is-open, .modal.is-open").last().is(this)) return;
+    const controls = $(this).find("a[href], button, input, select, textarea, summary, [tabindex]")
+        .filter(":visible").filter(function () {
+            return this.tabIndex >= 0 && !this.disabled && !this.closest("[inert]");
+        });
+    const first = controls.get(0);
+    const last = controls.get(-1);
+    if ((event.shiftKey && this.ownerDocument.activeElement === first)
+        || (!event.shiftKey && this.ownerDocument.activeElement === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+    }
 });
 $(document).on("click", "#alert-explain-refresh", function () {
     loadAlertExplainForCurrentDetails();
@@ -3539,13 +3517,15 @@ $(document).on("click", "#modal-alert-create-incident", function () {
     if (window.AppLoading) {
         AppLoading.setButtonLoading(button, true);
     }
+    const alertId = currentDetailsAlertId;
     apiPost(
-        "/api/alert-groups/" + currentDetailsAlertId + "/create-incident",
+        "/api/alert-groups/" + alertId + "/create-incident",
         {},
         function (incident) {
             if (window.AppLoading) {
                 AppLoading.setButtonLoading(button, false);
             }
+            if (currentDetailsAlertId !== alertId) return;
             closeAlertDetailsModal({updateUrl: false});
             if (incident && incident.id) {
                 navigate("/incidents/" + incident.id, true);
@@ -3574,11 +3554,12 @@ $(document).on("click", "#modal-alert-ack", function () {
         AppLoading.setButtonLoading(button, true);
     }
 
-    apiPost("/api/alert-groups/" + currentDetailsAlertId + "/acknowledge", {}, function () {
+    const alertId = currentDetailsAlertId;
+    apiPost("/api/alert-groups/" + alertId + "/acknowledge", {}, function () {
         if (window.AppLoading) {
             AppLoading.setButtonLoading(button, false);
         }
-        showAlertDetails(currentDetailsAlertId);
+        if (currentDetailsAlertId === alertId) showAlertDetails(alertId);
         loadAlerts();
     }, function (xhr) {
         if (window.AppLoading) {
@@ -3607,30 +3588,22 @@ $(document).on("click", "#confirm-alert-shelve", function () {
 
     const button = $(this);
     const targetId = currentShelveAlertId;
-    const targetIds = currentShelveAlertIds.length
-        ? currentShelveAlertIds.slice()
-        : [targetId];
+    const batch = currentShelveBatch;
     const isBulk = currentShelveBulkMode;
     const onSuccess = currentShelveSuccessCallback;
     const durationSeconds = Number($("#alert-shelve-duration").val() || 3600);
     const reason = String($("#alert-shelve-reason").val() || "").trim();
     const payload = {duration_seconds: durationSeconds, reason: reason || null};
 
-    if (window.AppLoading) {
-        AppLoading.setButtonLoading(button, true);
+    if (isBulk) {
+        closeAppModal("#alert-shelve-modal");
+        resetAlertShelveContext();
+        runAlertGroupBulkAction("shelve", batch, payload);
+        return;
     }
 
-    if (isBulk) {
-        runAlertGroupBulkAction("shelve", targetIds, payload, function () {
-            if (window.AppLoading) {
-                AppLoading.setButtonLoading(button, false);
-            }
-            closeAppModal("#alert-shelve-modal");
-            resetAlertShelveContext();
-            selectedAlertGroupIds.clear();
-            loadAlerts();
-        });
-        return;
+    if (window.AppLoading) {
+        AppLoading.setButtonLoading(button, true);
     }
 
     apiPost(
@@ -3649,7 +3622,7 @@ $(document).on("click", "#confirm-alert-shelve", function () {
                 return;
             }
 
-            showAlertDetails(targetId);
+            if (currentDetailsAlertId === targetId) showAlertDetails(targetId);
             loadAlerts();
         },
         function (xhr) {
@@ -3670,11 +3643,12 @@ $(document).on("click", "#modal-alert-unshelve", function () {
         AppLoading.setButtonLoading(button, true);
     }
 
-    apiPost("/api/alert-groups/" + currentDetailsAlertId + "/unshelve", {}, function () {
+    const alertId = currentDetailsAlertId;
+    apiPost("/api/alert-groups/" + alertId + "/unshelve", {}, function () {
         if (window.AppLoading) {
             AppLoading.setButtonLoading(button, false);
         }
-        showAlertDetails(currentDetailsAlertId);
+        if (currentDetailsAlertId === alertId) showAlertDetails(alertId);
         loadAlerts();
     }, function (xhr) {
         if (window.AppLoading) {
@@ -3765,12 +3739,6 @@ $(document).on("click", "#alerts-clear-selection", function () {
     clearAlertGroupSelection();
 });
 
-$(document).on("click", "#alerts-merge-selected", function () {
-    mergeSelectedAlertGroups();
-});
-$(document).on("click", "#alerts-clear-selection", function () {
-    clearAlertGroupSelection();
-});
 
 $(document).on("click", "#alerts-ack-selected", function () {
     bulkUpdateSelectedAlertGroups("ack");
@@ -3792,39 +3760,94 @@ $(document).on("click", "#alerts-merge-selected", function () {
     mergeSelectedAlertGroups();
 });
 
-function runAlertGroupBulkAction(action, ids, payload, onDone) {
-    if (typeof payload === "function") {
-        onDone = payload;
-        payload = {};
-    }
+// Capture the IDs before confirmation. Refreshes can remove targets, never add them.
+function alertBatch(ids) {
+    return {
+        ids,
+        version: alertSelectionVersion,
+        scope: AlertFilterState.scope(),
+        team: selectedTeamId()
+    };
+}
 
-    const queue = ids.slice();
+function isCurrentAlertBatch(batch) {
+    return batch && batch.version === alertSelectionVersion && alertsLastCheck
+        && AlertFilterState.isActive("alerts") && batch.scope === AlertFilterState.scope()
+        && batch.team === selectedTeamId() && !$("#alerts-inbox-panel").hasClass("is-hidden");
+}
+
+function startAlertBatch(batch) {
+    if (alertBulkBusy) return false;
+    if (!isCurrentAlertBatch(batch)) {
+        showAppError(i18n.t("alerts.bulk.ineligible"));
+        return false;
+    }
+    alertBulkBusy = true;
+    $("#alerts-bulk-results").empty();
+    renderAlertsBulkActions();
+    return true;
+}
+
+function finishAlertBatch(batch, failures) {
+    alertBulkBusy = false;
+    if (!isCurrentAlertBatch(batch)) {
+        $("#alerts-bulk-results").empty();
+        if (!$("#alerts-freshness").is("[data-unavailable]")) renderAlertsBulkActions();
+        return;
+    }
+    const results = $("#alerts-bulk-results").empty();
+    if (failures.length) {
+        const list = $("<ul>");
+        failures.forEach(({id, message}) => list.append($("<li>").text("#" + id + " · " + message)));
+        results.append(
+            $("<strong>").text(i18n.t("alerts.bulk.failed", {count: failures.length, total: batch.ids.length})),
+            list,
+            $("<button>").attr("type", "button").addClass("btn btn-secondary btn-small")
+                .text(i18n.t("common.close")).on("click", () => results.empty())
+        );
+    }
+    $("#alerts-table .alerts-group-select").each(function () {
+        this.checked = selectedAlertGroupIds.has(Number(this.dataset.alertGroupId));
+    });
+    renderAlertsBulkActions();
+    loadAlerts();
+}
+
+function runAlertGroupBulkAction(action, batch, payload = {}) {
+    if (!startAlertBatch(batch)) return;
+    const queue = batch.ids.slice();
     const failures = [];
-    const requestPayload = payload || {};
+    const endpoint = action === "ack" ? "acknowledge" : action;
 
     function next() {
-        const id = queue.shift();
-
-        if (!id) {
-            if (failures.length) {
-                showApiError(failures[0].xhr);
-            }
-            if (typeof onDone === "function") {
-                onDone(failures);
-            }
+        if (!queue.length || !isCurrentAlertBatch(batch)) {
+            finishAlertBatch(batch, failures);
             return;
         }
-
-        const endpointAction = action === "ack" ? "acknowledge" : action;
-        apiPost(
-            "/api/alert-groups/" + id + "/" + endpointAction,
-            requestPayload,
-            next,
-            function (xhr) {
-                failures.push({id: id, xhr: xhr});
-                next();
+        $("#alerts-bulk-results").text(i18n.t("alerts.bulk.progress", {
+            count: batch.ids.length - queue.length, total: batch.ids.length
+        }));
+        const id = queue.shift();
+        const eligible = selectedAlertGroupsForBulkAction(action).some(group => Number(group.id) === id);
+        if (!eligible) {
+            failures.push({id, message: i18n.t("alerts.bulk.ineligible")});
+            next();
+            return;
+        }
+        apiPost("/api/alert-groups/" + id + "/" + endpoint, payload, function () {
+            if (isCurrentAlertBatch(batch)) selectedAlertGroupIds.delete(id);
+            next();
+        }, function (xhr) {
+            if (xhr.status === 401) {
+                alertBulkBusy = false;
+                clearInboxSnapshot();
+                OpenP1.reset();
+                showApiError(xhr);
+                return;
             }
-        );
+            failures.push({id, message: getApiErrorMessage(xhr)});
+            next();
+        });
     }
 
     next();
@@ -3842,7 +3865,7 @@ function bulkShelveSelectedAlertGroups() {
     }
 
     currentShelveAlertId = ids[0];
-    currentShelveAlertIds = ids;
+    currentShelveBatch = alertBatch(ids);
     currentShelveAlertCanRespond = true;
     currentShelveBulkMode = true;
     currentShelveSuccessCallback = null;
@@ -3863,6 +3886,7 @@ function bulkUnshelveSelectedAlertGroups() {
         return;
     }
 
+    const batch = alertBatch(ids);
     showAppConfirm({
         title: i18n.t("alerts.bulk.unshelve_title"),
         message: i18n.t("alert_details.bulk.message", {
@@ -3872,10 +3896,7 @@ function bulkUnshelveSelectedAlertGroups() {
         confirmText: i18n.t("alerts.bulk.unshelve_confirm"),
         confirmClass: "btn-warning"
     }).done(function () {
-        runAlertGroupBulkAction("unshelve", ids, function () {
-            selectedAlertGroupIds.clear();
-            loadAlerts();
-        });
+        runAlertGroupBulkAction("unshelve", batch);
     });
 }
 
@@ -3899,16 +3920,14 @@ function bulkUpdateSelectedAlertGroups(action) {
     const confirmText = action === "ack" ? i18n.t("alert_details.bulk.ack_confirm") : i18n.t("alert_details.bulk.resolve_confirm");
     const message = i18n.t("alert_details.bulk.message", {action: label, count: ids.length});
 
+    const batch = alertBatch(ids);
     showAppConfirm({
         title: title,
         message: message,
         confirmText: confirmText,
         confirmClass: action === "ack" ? "btn-warning" : "btn-resolve"
     }).done(function () {
-        runAlertGroupBulkAction(action, ids, function () {
-            selectedAlertGroupIds.clear();
-            loadAlerts();
-        });
+        runAlertGroupBulkAction(action, batch);
     });
 }
 
@@ -3941,18 +3960,29 @@ function mergeSelectedAlertGroups() {
         i18n.t("alert_details.merge.children"),
     ].filter(Boolean).join("\n\n");
 
+    const batch = alertBatch(ids);
     showAppConfirm({
         title: i18n.t("alert_details.merge.title"),
         message: message,
         confirmText: i18n.t("alert_details.merge.confirm"),
         confirmClass: "btn-warning"
     }).done(function () {
+        const groups = selectedAlertGroups();
+        if (!canMergeSelectedGroups(groups) || groups.length !== ids.length
+            || !ids.every(id => selectedAlertGroupIds.has(id))) {
+            showAppError(i18n.t("alerts.bulk.ineligible"));
+            return;
+        }
+        if (!startAlertBatch(batch)) return;
         apiPost("/api/alert-groups/" + targetId + "/merge", {
             source_group_ids: sourceIds,
             reason: i18n.t("alert_details.merge.reason")
         }, function () {
-            selectedAlertGroupIds.clear();
-            loadAlerts();
+            if (isCurrentAlertBatch(batch)) selectedAlertGroupIds.clear();
+            finishAlertBatch(batch, []);
+        }, function (xhr) {
+            const message = getApiErrorMessage(xhr);
+            finishAlertBatch(batch, ids.map(id => ({id, message})));
         });
     });
 }
@@ -3987,13 +4017,11 @@ function openAlertDetailsForTrace(traceId) {
 
             const modal = alertDetailsModal();
 
+            ++alertDetailsRequest;
             currentDetailsAlertId = trace.group_id || null;
-            currentDetailsAlertCanRespond = false;
+            resetAlertDrawerContent(modal);
             currentDetailsActiveTab = "explain";
             pinnedExplainTraceId = trace.trace_id;
-
-            renderAlertReview(null, modal);
-            renderIncidentDraft(null, modal);
             modal.find("#alert-details-title").text(i18n.t("alert_details.trace.details_title"));
             modal.find("#alert-details-subtitle").text(
                 trace.group_id
@@ -4001,14 +4029,6 @@ function openAlertDetailsForTrace(traceId) {
                     : i18n.t("alert_details.trace.no_group")
             );
 
-            modal.find("#alert-details-overview").html("");
-            modal.find("#alert-details-summary").html("");
-            modal.find("#alert-details-alerts").html("");
-            modal.find("#alert-details-events").html("");
-            modal.find("#alert-details-notifications").html("");
-
-            modal.find("#modal-alert-ack").hide();
-            modal.find("#modal-alert-resolve").hide();
 
             renderAlertExplainSummary(trace);
             renderAlertExplainSteps(trace.steps || []);

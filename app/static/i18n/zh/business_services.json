@@ -12,7 +12,6 @@
   "business_services.list.of": "/",
   "business_services.list.services": "个业务服务",
   "business_services.actions.new": "新建业务服务",
-  "business_services.actions.reload": "重新加载",
   "business_services.actions.details": "详情",
   "business_services.actions.edit": "编辑",
   "business_services.actions.enable": "启用",

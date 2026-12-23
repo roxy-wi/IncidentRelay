@@ -68,7 +68,6 @@
   "orchestrations.list.title": "Оркестрации событий",
   "orchestrations.list.items": "оркестраций",
   "orchestrations.actions.create": "Новая оркестрация",
-  "orchestrations.actions.reload": "Обновить",
   "orchestrations.actions.open": "Открыть",
   "orchestrations.actions.back": "Назад",
   "orchestrations.actions.save_draft": "Сохранить черновик",

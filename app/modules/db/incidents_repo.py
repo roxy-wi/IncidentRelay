@@ -85,6 +85,11 @@ def ensure_default_priorities():
 
 def list_priorities(*, include_disabled=False):
     ensure_default_priorities()
+    return read_priority_catalog(include_disabled=include_disabled)
+
+
+def read_priority_catalog(*, include_disabled=False):
+    """Read configured priorities without creating defaults during a page request."""
     query = IncidentPriority.select().order_by(IncidentPriority.level.asc())
 
     if not include_disabled:

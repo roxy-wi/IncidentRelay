@@ -28,7 +28,6 @@
   "services.actions.new_link": "新建链接",
   "services.actions.new_runbook": "新建运维手册",
   "services.actions.new_dependency": "新建依赖关系",
-  "services.actions.reload": "重新加载",
   "services.actions.details": "详情",
   "services.actions.edit": "编辑",
   "services.actions.enable": "启用",

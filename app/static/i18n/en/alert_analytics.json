@@ -26,7 +26,6 @@
   "alerts.analytics.toggle": "Analytics",
   "alerts.analytics.title": "Alert analytics",
   "alerts.analytics.subtitle": "Noise, acknowledgement quality and unresolved alert groups for the selected period.",
-  "alerts.analytics.refresh": "Refresh analytics",
   "alerts.analytics.loading": "Loading analytics...",
   "alerts.analytics.load_failed": "Could not load alert analytics.",
   "alerts.analytics.empty": "No data for this selection.",

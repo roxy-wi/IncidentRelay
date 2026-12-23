@@ -1,12 +1,13 @@
 <div
   id="alert-details-modal"
+  role="dialog" aria-modal="true" aria-labelledby="alert-details-title" aria-describedby="alert-details-subtitle"
   class="app-modal{% if initial_alert_id %} is-open{% endif %}"
   style="display: {{ 'flex' if initial_alert_id else 'none' }};"
   aria-hidden="{{ 'false' if initial_alert_id else 'true' }}"
 >
   <div class="app-modal-dialog app-modal-dialog-wide">
     <div class="app-modal-header">
-      <div>
+      <div class="alert-drawer-heading">
         <h2 id="alert-details-title">{{ _('alert_details.entity.alert_number', id=initial_alert_id) if initial_alert_id else _('alert_details.title') }}</h2>
         <div id="alert-details-subtitle" class="card-subtitle">{% if initial_alert_id %}{{ _('alert_details.loading') }}{% endif %}</div>
       </div>
@@ -26,7 +27,7 @@
       <div id="alert-details-action-bar" class="alert-details-action-bar is-hidden">
         <div class="alert-details-action-context">
           <span><small>{{ _('alerts.table.status') }}</small><strong id="alert-details-context-status">-</strong></span>
-          <span><small>{{ _('alert_details.detail.assignee') }}</small><strong id="alert-details-context-assignee">-</strong></span>
+          <span><small>{{ _('alerts.drawer.recipient') }}</small><strong id="alert-details-context-assignee">-</strong></span>
           <span><small>{{ _('alert_details.detail.acknowledged_by') }}</small><strong id="alert-details-context-acknowledged">-</strong></span>
           <span><small>{{ _('alert_details.detail.next_escalation') }}</small><strong id="alert-details-context-escalation">-</strong></span>
         </div>
@@ -41,7 +42,7 @@
         {{ _('alert_details.actions.unshelve') }}
       </button>
           <button id="modal-alert-resolve" type="button" class="btn btn-resolve btn-small"{% if initial_alert_id %} style="display: none;"{% endif %}>
-        {{ _('alert_details.actions.resolve') }}
+        {{ _('alerts.drawer.resolve') }}
       </button>
           <button id="modal-alert-create-incident" type="button" class="btn btn-primary btn-small" style="display: none;">
         {{ _('alerts.actions.create_incident') }}
@@ -219,6 +220,7 @@
             <form id="alert-comment-form" class="alert-comment-form">
               <textarea
                 id="alert-comment-body"
+                aria-label="{{ _('alert_details.comments.title') }}"
                 class="form-control"
                 rows="3"
                 maxlength="5000"
@@ -316,13 +318,11 @@
           </div>
         </section>
       </div>
-    </div>
-
-    <div class="app-modal-footer">
-
-      <button id="close-alert-details-footer" type="button" class="btn btn-small">
-        {{ _('alert_details.close') }}
-      </button>
+      <div class="app-modal-footer">
+        <button id="close-alert-details-footer" type="button" class="btn btn-small">
+          {{ _('alert_details.close') }}
+        </button>
+      </div>
     </div>
   </div>
 </div>

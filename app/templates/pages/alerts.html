@@ -1,181 +1,183 @@
 
-<div class="first-div-page-layout page-stack">
-    <div class="alerts-page-tabs" role="tablist" aria-label="{{ _('pages.alerts.title') }}">
-        <button
-          id="alerts-tab-inbox"
-          type="button"
-          class="alerts-page-tab is-active"
-          data-alerts-page-tab="inbox"
-          role="tab"
-          aria-selected="true"
-          aria-controls="alerts-inbox-panel"
-        >
-          {{ _('alerts.inbox.title') }}
-        </button>
-        <button
-          id="alerts-tab-analytics"
-          type="button"
-          class="alerts-page-tab"
-          data-alerts-page-tab="analytics"
-          role="tab"
-          aria-selected="false"
-          aria-controls="alert-analytics-panel"
-        >
-          {{ _('alerts.analytics.title') }}
-        </button>
-    </div>
-
-    <div id="alerts-inbox-panel" class="alerts-inbox-panel" role="tabpanel" aria-labelledby="alerts-tab-inbox">
-    {% set summary_id = "alerts-alerts-summary" %}
-    {% include 'pages/include/alerts_summary_grid.html' %}
-    <section class="card alerts-table-card">
-        <div class="card-header table-card-header">
-            <div>
-                <h2>{{ _('alerts.inbox.title') }}</h2>
-                <div id="alerts-inbox-counter" class="card-subtitle">
-                    {{ _('alerts.counter.showing') }}
-                    <span data-alerts-counter="from">0</span>-<span data-alerts-counter="to">0</span>
-                    {{ _('alerts.counter.of') }}
-                    <span data-alerts-counter="filtered">0</span>
-                    {{ _('alerts.counter.alerts') }}
-
-                    <span data-alerts-counter="total-wrapper">
-                        /
-                        <span data-alerts-counter="total">0</span>
-                        {{ _('alerts.counter.total') }}
-                    </span>
-                </div>
-            </div>
-            <div class="card-header-actions">
-                <span id="alerts-freshness" class="ir-freshness"></span>
-                <span id="alerts-loading-indicator"></span>
+<div class="first-div-page-layout page-stack alerts-page">
+    <div class="alerts-command-bar">
+        <div class="alerts-page-tabs" role="tablist" aria-label="{{ _('pages.alerts.title') }}">
+            <button id="alerts-tab-inbox" type="button" class="alerts-page-tab is-active"
+                    data-alerts-page-tab="inbox" role="tab" aria-selected="true" aria-controls="alerts-inbox-panel">
+                {{ _('alerts.inbox.short') }}
+            </button>
+            <button id="alerts-tab-analytics" type="button" class="alerts-page-tab"
+                    data-alerts-page-tab="analytics" role="tab" aria-selected="false" aria-controls="alert-analytics-panel">
+                {{ _('alerts.inbox.analytics') }}
+            </button>
+        </div>
+        <div class="alerts-tools">
+            <span id="alerts-loading-indicator"></span>
+            <span id="alerts-freshness" class="ir-freshness"></span>
+            <button id="reload-alerts" type="button" class="btn btn-secondary" aria-label="{{ _('common.reload') }}"
+                    title="{{ _('common.reload') }}"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+            <button id="alerts-toggle-actions" type="button" class="btn btn-secondary"
+                    aria-label="{{ _('alerts.inbox.actions') }}" aria-expanded="false" aria-controls="alerts-actions">
+                <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+            </button>
+            <div id="alerts-actions">
+                <span id="alerts-menu-freshness" class="ir-freshness"></span>
                 <label class="alerts-switch md-switch">
                     <input id="alerts-auto-refresh" type="checkbox">
                     <span>{{ _('alerts.actions.auto_refresh') }}</span>
                 </label>
-                <button id="reload-alerts" type="button" class="btn btn-reload">{{ _('common.reload') }}</button>
-
-                <button type="button" class="btn btn-primary is-hidden" id="open-manual-incident-modal">
-                    {{ _('alerts.actions.create_incident') }}
-                </button>
                 <button id="open-alert-explain-trace" type="button" class="btn btn-secondary">
                     {{ _('alerts.actions.explain_trace') }}
                 </button>
+                <button type="button" class="btn btn-primary is-hidden" id="open-manual-incident-modal">
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i> {{ _('alerts.actions.create_incident') }}
+                </button>
             </div>
         </div>
-        <div class="table-toolbar page-toolbar">
-            <div class="table-search page-toolbar-search">
-                <span class="table-search-icon page-toolbar-search-icon">⌕</span>
-                <input
-                  id="alerts-search"
-                  class="input"
-                  type="search"
-                  placeholder="{{ _("alerts.search.placeholder") }}"
-                  autocomplete="off"
-                >
-            </div>
-                <select
-                    id="alerts-service-filter"
-                    multiple
-                    data-table-multi-select
-                    data-placeholder="{{ _("alerts.filters.all_services") }}"
-                ></select>
-            <select
-                id="status-filter"
-                multiple
-                data-table-multi-select
-                data-placeholder="{{ _("alerts.filters.all_statuses") }}"
-            >
-                <option value="firing">{{ _("alerts.status.firing") }}</option>
-                <option value="acknowledged">{{ _("alerts.status.acknowledged") }}</option>
-                <option value="silenced">{{ _("alerts.status.silenced") }}</option>
-                <option value="resolved">{{ _("alerts.status.resolved") }}</option>
-            </select>
-                <select
-                    id="severity-filter"
-                    multiple
-                    data-table-multi-select
-                    data-placeholder="{{ _("alerts.filters.all_severities") }}"
-                >
-                    <option value="critical">{{ _("alerts.severity.critical") }}</option>
-                    <option value="high">{{ _("alerts.severity.high") }}</option>
-                    <option value="warning">{{ _("alerts.severity.warning") }}</option>
-                    <option value="medium">{{ _("alerts.severity.medium") }}</option>
-                    <option value="low">{{ _("alerts.severity.low") }}</option>
-                    <option value="info">{{ _("alerts.severity.info") }}</option>
-                </select>
-
-            <select id="priority-filter" class="table-filter-select" multiple data-table-multi-select data-placeholder="{{ _("alerts.filters.priority") }}">
-                <option value="p1">{{ _("alerts.priority.p1") }}</option>
-                <option value="p2">{{ _("alerts.priority.p2") }}</option>
-                <option value="p3">{{ _("alerts.priority.p3") }}</option>
-                <option value="p4">{{ _("alerts.priority.p4") }}</option>
-                <option value="p5">{{ _("alerts.priority.p5") }}</option>
-            </select>
-
-            <select id="alerts-classification-filter" multiple data-table-multi-select
-                    data-placeholder="{{ _('alert_details.review.title') }}" aria-label="{{ _('alert_details.review.title') }}">
-                <option value="none">{{ _('alert_details.review.none') }}</option>
-                <option value="review_required">{{ _('alert_details.review.review_required') }}</option>
-                {% for outcome in alert_classifications %}
-                    <option value="{{ outcome }}">{{ _('alert_details.review.' ~ outcome) }}</option>
-                {% endfor %}
-            </select>
-            <select id="alerts-sort" class="input table-filter-select page-toolbar-filter">
-                <option value="activity_desc">{{ _("alerts.sort.newest_activity") }}</option>
-                <option value="created_desc">{{ _("alerts.sort.newest_created") }}</option>
-                <option value="created_asc">{{ _("alerts.sort.oldest_created") }}</option>
-                <option value="severity_desc">{{ _("alerts.sort.severity_first") }}</option>
-                <option value="priority:asc">{{ _("alerts.sort.priority_first") }}</option>
-                <option value="status_asc">{{ _("alerts.sort.status") }}</option>
-            </select>
-            <select id="alerts-involvement-filter" data-table-single-select data-placeholder="{{ _('alerts.filters.all_involvement') }}" aria-label="{{ _('alerts.filters.involvement') }}">
-                {% include 'pages/include/alert_involvement_options.html' %}
-            </select>
-            <label class="alerts-switch md-switch alerts-assigned-filter">
-                <input id="shelved-only-filter" type="checkbox">
-                <span>{{ _('alerts.filters.shelved_only') }}</span>
-            </label>
-            <label class="alerts-switch md-switch alerts-assigned-filter">
-                <input id="incident-draft-filter" type="checkbox">
-                <span>{{ _('alert_details.draft.filter') }}</span>
-            </label>
-        </div>
-        <div id="alerts-active-filters" class="table-active-filters"></div>
-
-    <div class="table-wrapper">
-      <table id="alerts-table-view" class="data-table alerts-table alerts-inbox-table sortable-table">
-        <thead>
-          <tr>
-              <th data-sort="id" class="alerts-select-column">
-                  <span class="alerts-id-header-content">
-                      <input
-                        id="alerts-select-page"
-                        class="alerts-page-select-all-checkbox"
-                        type="checkbox"
-                        title="{{ _("alerts.select_all.page") }}"
-                        aria-label="{{ _("alerts.select_all.page") }}"
-                      >
-                      <span>{{ _('alerts.table.id') }}</span>
-                  </span>
-              </th>
-              <th data-sort="status">{{ _("alerts.table.status") }}</th>
-              <th data-sort="title">{{ _("alerts.table.alert") }}</th>
-              <th data-sort="severity">{{ _("alerts.table.severity") }}</th>
-              <th data-sort="priority">{{ _("alerts.table.priority") }}</th>
-              <th data-sort="team">{{ _("alerts.table.team") }}</th>
-              <th data-sort="assignee">{{ _("alerts.table.assignee") }}</th>
-              <th data-sort="created">{{ _("alerts.table.created") }}</th>
-              <th data-sort="last_seen">{{ _("alerts.table.last_seen") }}</th>
-              <th>{{ _('alerts.table.escalations') }}</th>
-          </tr>
-        </thead>
-
-        <tbody id="alerts-table"></tbody>
-      </table>
     </div>
 
-  </section>
+    <div id="alerts-inbox-panel" class="alerts-inbox-panel" role="tabpanel" aria-labelledby="alerts-tab-inbox">
+        <section class="card alerts-table-card" aria-label="{{ _('alerts.inbox.title') }}">
+            <div class="inbox-status-bar">
+                <div id="alerts-alerts-summary" class="summary-grid" role="group" aria-label="{{ _('alerts.filters.status') }}">
+                    {% for status, icon, label in [
+                        ('', 'fa-list', _('alerts.inbox.all')),
+                        ('firing', 'fa-tower-broadcast', _('alerts.inbox.firing')),
+                        ('acknowledged', 'fa-check-double', _('alerts.summary.acknowledged')),
+                        ('silenced', 'fa-bell-slash', _('alerts.inbox.silenced')),
+                        ('resolved', 'fa-circle-check', _('alerts.summary.resolved'))
+                    ] %}
+                    <button class="inbox-status" type="button" data-inbox-status="{{ status }}"
+                            aria-pressed="false" title="{{ label }}">
+                        <i class="fa-solid {{ icon }}" aria-hidden="true"></i>
+                        <span class="inbox-status-label">{{ label }}</span>
+                        <span data-summary-value="{{ status or 'total' }}"></span>
+                    </button>
+                    {% endfor %}
+                </div>
+                <div id="alerts-inbox-counter" class="card-subtitle">
+                    <span data-alerts-counter="from">–</span>–<span data-alerts-counter="to">–</span>
+                    {{ _('alerts.counter.of') }} <span data-alerts-counter="filtered">–</span>
+                </div>
+            </div>
+            <div class="inbox-toolbar">
+                <div class="table-search">
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                    <input id="alerts-search" class="input" type="search" aria-label="{{ _('alerts.filters.search') }}"
+                           placeholder="{{ _('alerts.search.placeholder') }}" autocomplete="off">
+                </div>
+                <button id="alerts-toggle-filters" type="button" class="btn btn-secondary" aria-expanded="false"
+                        aria-controls="alerts-filters">
+                    <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                    {{ _('alerts.inbox.filters') }} <span id="alerts-filter-count"></span>
+                </button>
+                <div id="alerts-filters" role="group" aria-label="{{ _('alerts.inbox.filters') }}">
+                    <div class="inbox-primary-filters">
+                        <select id="priority-filter" multiple data-table-multi-select
+                                data-placeholder="{{ _('alerts.filters.priority') }}" aria-label="{{ _('alerts.filters.priority') }}">
+                            {% set builtins = ['p1', 'p2', 'p3', 'p4', 'p5'] %}
+                            {% for priority in builtins %}
+                            <option value="{{ priority }}">{{ _('alerts.priority.' ~ priority) }}</option>
+                            {% endfor %}
+                            {% for slug, name in alert_priorities.items() if slug not in builtins %}
+                            <option value="{{ slug }}">{{ slug | upper }} · {{ name }}</option>
+                            {% endfor %}
+                        </select>
+                        <select id="alerts-service-filter" multiple data-table-multi-select aria-label="{{ _('alerts.filters.service') }}"
+                                data-placeholder="{{ _('alerts.filters.all_services') }}"></select>
+                        <button id="alerts-mine" type="button" class="btn btn-secondary" aria-pressed="false"
+                                title="{{ _('alerts.filters.assigned_to_me') }}">
+                            <i class="fa-regular fa-user" aria-hidden="true"></i> {{ _('alerts.inbox.mine') }}
+                        </button>
+                    </div>
+                    <div class="inbox-secondary-filters">
+                        <select id="status-filter" multiple data-table-multi-select aria-label="{{ _('alerts.filters.status') }}"
+                                data-placeholder="{{ _('alerts.filters.all_statuses') }}">
+                            {% for status in ['firing', 'acknowledged', 'silenced', 'resolved'] %}
+                            <option value="{{ status }}">{{ _('alerts.status.' ~ status) }}</option>
+                            {% endfor %}
+                        </select>
+                        <select id="severity-filter" multiple data-table-multi-select aria-label="{{ _('alerts.filters.severity') }}"
+                                data-placeholder="{{ _('alerts.filters.all_severities') }}">
+                            {% for severity in ['critical', 'high', 'warning', 'medium', 'low', 'info'] %}
+                            <option value="{{ severity }}">{{ _('alerts.severity.' ~ severity) }}</option>
+                            {% endfor %}
+                        </select>
+                        <select id="alerts-classification-filter" multiple data-table-multi-select
+                                data-placeholder="{{ _('alert_details.review.title') }}" aria-label="{{ _('alert_details.review.title') }}">
+                            <option value="none">{{ _('alert_details.review.none') }}</option>
+                            <option value="review_required">{{ _('alert_details.review.review_required') }}</option>
+                            {% for outcome in alert_classifications %}
+                            <option value="{{ outcome }}">{{ _('alert_details.review.' ~ outcome) }}</option>
+                            {% endfor %}
+                        </select>
+                        <select id="alerts-involvement-filter" data-table-single-select data-placeholder="{{ _('alerts.filters.all_involvement') }}"
+                                aria-label="{{ _('alerts.filters.involvement') }}">
+                            {% include 'pages/include/alert_involvement_options.html' %}
+                        </select>
+                        <select id="alerts-sort" class="input" aria-label="{{ _('alerts.inbox.sort') }}">
+                            {% for column, label in [
+                                ('activity', _('alerts.inbox.updated')), ('priority', _('alerts.filters.priority')),
+                                ('severity', _('alerts.table.severity')), ('status', _('alerts.table.status')),
+                                ('created', _('alerts.table.created')), ('id', _('alerts.table.id')),
+                                ('title', _('alerts.table.alert')), ('team', _('alerts.table.team')),
+                                ('assignee', _('alerts.table.assignee')), ('last_seen', _('alerts.table.last_seen')),
+                                ('reminders', _('alerts.summary.reminders'))
+                            ] %}
+                            <option value="{{ column }}:desc">{{ label }} ↓</option>
+                            <option value="{{ column }}:asc">{{ label }} ↑</option>
+                            {% endfor %}
+                        </select>
+                        <label class="alerts-switch md-switch">
+                            <input id="shelved-only-filter" type="checkbox">
+                            <span>{{ _('alerts.filters.shelved_only') }}</span>
+                        </label>
+                        <label class="alerts-switch md-switch">
+                            <input id="incident-draft-filter" type="checkbox">
+                            <span>{{ _('alert_details.draft.filter') }}</span>
+                        </label>
+                        <button id="alerts-reminders" type="button" class="btn btn-secondary" title="{{ _('alerts.summary.show_reminders') }}">
+                            {{ _('alerts.summary.reminders') }} <span data-summary-value="reminders"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="inbox-chips" hidden>
+                <div id="alerts-active-filters" class="table-active-filters"></div>
+                <button type="button" id="alerts-reset-filters">{{ _('alerts.inbox.reset') }}</button>
+            </div>
+            <div id="alerts-bulk-actions" class="alerts-bulk-actions" hidden>
+                <strong id="alerts-bulk-selected-count" aria-live="polite"></strong>
+                <button type="button" id="alerts-clear-selection" class="btn btn-secondary btn-small">{{ _('alerts.bulk.clear') }}</button>
+                {% for action, style in [('ack', 'warning'), ('shelve', 'secondary'), ('unshelve', 'secondary'), ('resolve', 'resolve')] %}
+                <button type="button" id="alerts-{{ action }}-selected" class="btn btn-{{ style }} btn-small"></button>
+                {% endfor %}
+                <button type="button" id="alerts-merge-selected" class="btn btn-secondary btn-small">{{ _('alerts.bulk.merge') }}</button>
+            </div>
+            <div id="alerts-bulk-results" role="status" aria-live="polite"></div>
+            <div class="table-wrapper">
+                <table id="alerts-table-view" class="data-table alerts-table alerts-inbox-table sortable-table"
+                       aria-label="{{ _('alerts.inbox.title') }}">
+                    <thead>
+                        <tr>
+                            <th class="inbox-id" data-sort="id">
+                                <input id="alerts-select-page" class="alerts-page-select-all-checkbox" type="checkbox"
+                                       title="{{ _('alerts.select_all.page') }}" aria-label="{{ _('alerts.select_all.page') }}">
+                                <button type="button">{{ _('alerts.table.id') }}</button>
+                            </th>
+                            <th class="inbox-priority" data-sort="priority"><button type="button">{{ _('alerts.filters.priority') }}</button></th>
+                            <th data-sort="title"><button type="button">{{ _('alerts.table.alert') }}</button></th>
+                            <th class="inbox-severity" data-sort="severity"><button type="button">{{ _('alerts.table.severity') }}</button></th>
+                            <th class="inbox-state" data-sort="status"><button type="button">{{ _('alerts.table.status') }}</button></th>
+                            <th class="inbox-service" data-sort="team"><span>{{ _('alerts.filters.service') }} · </span><button type="button">{{ _('alerts.table.team') }}</button></th>
+                            <th class="inbox-assignee" data-sort="assignee"><button type="button">{{ _('alerts.table.assignee') }}</button></th>
+                            <th class="inbox-time" data-sort="activity"><button type="button">{{ _('alerts.inbox.updated') }}</button></th>
+                        </tr>
+                    </thead>
+                    <tbody id="alerts-table"></tbody>
+                </table>
+            </div>
+        </section>
     </div>
 
     {% include 'pages/include/alert_analytics_panel.html' %}

@@ -12,8 +12,6 @@
   "oncall_health.indicator.open_team": "Открыть диагностику дежурств команды. {label}",
   "oncall_health.errors.summary_failed": "Не удалось загрузить сводку состояния.",
   "oncall_health.errors.summary_missing_rotation": "Сводка состояния для этой ротации не получена.",
-  "oncall_health.errors.summary_missing_team": "Сводка состояния команды не получена.",
-  "oncall_health.errors.team_summary_failed": "Не удалось загрузить сводку состояния команды.",
   "oncall_health.errors.rotation_id_missing": "Не найден ID ротации для этого индикатора.",
   "oncall_health.errors.team_id_missing": "Не найден ID команды для этого индикатора.",
   "oncall_health.errors.rotation_details_failed": "Не удалось загрузить диагностику ротации.",

@@ -26,7 +26,6 @@
   "alerts.analytics.toggle": "Analytique",
   "alerts.analytics.title": "Analytique des alertes",
   "alerts.analytics.subtitle": "Bruit, qualité d'acquittement et groupes d'alertes non résolus sur la période sélectionnée.",
-  "alerts.analytics.refresh": "Actualiser l'analytique",
   "alerts.analytics.loading": "Chargement de l'analytique...",
   "alerts.analytics.load_failed": "Impossible de charger l'analytique des alertes.",
   "alerts.analytics.empty": "Aucune donnée pour cette sélection.",
