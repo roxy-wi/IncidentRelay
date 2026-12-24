@@ -328,6 +328,7 @@ $(document).ready(function () {
     });
 
     $("#global-team-filter").on("change", function () {
+        invalidateAlertsAccess();
         writeStoredGlobalTeamId($(this).val());
         navigate(appUrlWithGlobalTeamScope(currentAppUrl(), {teamChanged: true}), true);
         applyRbacUiState();
@@ -340,7 +341,7 @@ $(document).ready(function () {
             "/api/profile/active-group",
             {group_id: groupId ? Number(groupId) : null},
             function (user) {
-                OpenP1.reset();
+                invalidateAlertsAccess();
                 currentUser = user;
                 updateAuthUi();
 

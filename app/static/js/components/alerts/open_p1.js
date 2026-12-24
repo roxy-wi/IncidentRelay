@@ -13,6 +13,21 @@ window.OpenP1 = (function () {
     let changes = [];
     let linked = null;
 
+    // The topbar scrolls away on phones. Desktop height depends on the
+    // theme, title wrapping and zoom, so a fixed offset can hide a P1.
+    const header = document.querySelector("header.topbar");
+    const pageStrip = document.querySelector("section.page > .open-p1");
+    if (header && pageStrip && window.ResizeObserver) {
+        const observer = new ResizeObserver(() => {
+            const sticky = getComputedStyle(header).position === "sticky";
+            const style = document.documentElement.style;
+            style.setProperty("--ir-alerts-header", (sticky ? header.getBoundingClientRect().height : 0) + "px");
+            style.setProperty("--ir-alerts-strip", pageStrip.getBoundingClientRect().height + "px");
+        });
+        observer.observe(header, {box: "border-box"});
+        observer.observe(pageStrip, {box: "border-box"});
+    }
+
     function currentScope() {
         const path = location.pathname.replace(/\/$/, "") || "/";
         const page = /^\/alerts(?:\/\d+)?$/.test(path) ? "/alerts" : path;
@@ -124,21 +139,36 @@ window.OpenP1 = (function () {
         previousInbox = cycle.inbox ? {url: cycle.url, priorities: cycle.inbox} : null;
     }
 
+    function fetchPreview(cycle) {
+        cycle.pending = true;
+        function finish(response, error) {
+            cycle.pending = false;
+            if (!active(cycle)) return;
+            if (cycle.repeat && error?.status !== 401 && error?.status !== 403) {
+                // A newer inbox read overtook this preview. Coalesce any number
+                // of waiting refreshes into a single up-to-date observation.
+                cycle.repeat = false;
+                fetchPreview(cycle);
+            } else if (error) {
+                failed(error);
+            } else {
+                receive(response, cycle);
+            }
+        }
+        apiGet("/api/alert-groups?" + params(true), response => finish(response), xhr => finish(null, xhr));
+    }
+
     function refresh(url) {
         syncScope();
         if (!scope || !enabled) return;
         const reuse = matchesInbox(url);
         const cycle = request?.pending && request.url === url ? request : {url};
         request = cycle;
-        if (!reuse && !cycle.pending) {
-            cycle.pending = true;
-            apiGet("/api/alert-groups?" + params(true), response => {
-                cycle.pending = false;
-                if (active(cycle)) receive(response, cycle);
-            }, xhr => {
-                cycle.pending = false;
-                if (active(cycle)) failed(xhr);
-            });
+        if (cycle.pending && url) {
+            cycle.repeat = true;
+            cycle.inbox = null;
+        } else if (!reuse && !cycle.pending) {
+            fetchPreview(cycle);
         }
         return {
             success(response) {

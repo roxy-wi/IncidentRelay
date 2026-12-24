@@ -104,6 +104,7 @@ function resetAlertShelveContext() {
     currentShelveAlertCanRespond = false;
     currentShelveBulkMode = false;
     currentShelveSuccessCallback = null;
+    $("#alert-shelve-reason").val("");
     configureAlertShelveModal(false, 0);
 }
 
@@ -201,7 +202,7 @@ function selectedAlertGroupsForBulkAction(action) {
     return selectedAlertGroups().filter(function (alert) {
         const status = normalizeAlertValue(alert.status);
 
-        if (!canRespondObject(alert) || !isAlertGroup(alert)) {
+        if (!canSelectAlertGroup(alert)) {
             return false;
         }
 
@@ -227,26 +228,13 @@ function selectedAlertGroupsForBulkAction(action) {
     });
 }
 
-function currentPageSelectableAlertGroupIds(alerts) {
-    return asArray(alerts || alertsCache)
-        .filter(function (alert) {
-            return (
-                alert
-                && isAlertGroup(alert)
-                && canRespondObject(alert)
-                && normalizeAlertValue(alert.status) !== "merged"
-                && alert.id !== null
-                && alert.id !== undefined
-            );
-        })
-        .map(function (alert) {
-            return Number(alert.id);
-        })
-        .filter(Boolean);
+function canSelectAlertGroup(alert) {
+    return isAlertGroup(alert) && Number(alert.id) > 0 && canRespondObject(alert)
+        && !alert.merged_into_id && normalizeAlertValue(alert.status) !== "merged";
 }
 
 function pruneAlertGroupSelectionToCurrentPage(alerts) {
-    const selectableIds = new Set(currentPageSelectableAlertGroupIds(alerts));
+    const selectableIds = new Set(alerts.filter(canSelectAlertGroup).map(row => Number(row.id)));
 
     selectedAlertGroupIds.forEach(function (id) {
         if (!selectableIds.has(Number(id))) {
@@ -262,13 +250,13 @@ function updateAlertsPageSelectAllState() {
         return;
     }
 
-    const ids = currentPageSelectableAlertGroupIds(alertsCache);
+    const ids = displayedAlertGroupIds();
     const selectedCount = ids.filter(function (id) {
         return selectedAlertGroupIds.has(Number(id));
     }).length;
 
     checkbox
-        .prop("disabled", alertBulkBusy || ids.length < 1)
+        .prop("disabled", alertBulkBusy || !ids.length || $("#alerts-freshness").is("[data-unavailable]"))
         .prop("checked", ids.length > 0 && selectedCount === ids.length)
         .prop("indeterminate", selectedCount > 0 && selectedCount < ids.length)
         .attr(
@@ -281,6 +269,7 @@ function updateAlertsPageSelectAllState() {
 
 let alertBulkBusy = false;
 let alertSelectionVersion = 0;
+let pendingAlertBatch = null;
 
 function canMergeSelectedGroups(groups) {
     return groups.length >= 2 && groups.every(group => group.team_id === groups[0].team_id);
@@ -305,14 +294,15 @@ function renderAlertsBulkActions() {
         .prop("hidden", count < 2)
         .prop("disabled", alertBulkBusy || !canMerge)
         .attr("title", canMerge ? "" : i18n.t("alerts.bulk.same_team"));
-    $("#alerts-table .alerts-group-select").prop("disabled", alertBulkBusy);
+    $("#alerts-table .alerts-group-select")
+        .prop("disabled", alertBulkBusy || $("#alerts-freshness").is("[data-unavailable]"));
     updateAlertsPageSelectAllState();
 }
 
 function clearAlertGroupSelection() {
     $("#alerts-bulk-results").empty();
     selectedAlertGroupIds.clear();
-    renderAlertsTable(alertsCache);
+    $("#alerts-table .alerts-group-select").prop("checked", false);
     renderAlertsBulkActions();
 }
 function initAlertsTableSorting() {
@@ -833,17 +823,44 @@ function showInboxFreshness(available) {
 }
 
 function clearInboxSnapshot() {
+    inboxOrder.reset();
+    dismissPendingAlertBatch();
     ++alertSelectionVersion;
     $("#alerts-bulk-results").empty();
     alertsLastCheck = null;
     alertsCache = [];
+    alertsSummary = null;
     selectedAlertGroupIds.clear();
-    $("#alerts-table, #alerts-pagination").empty();
+    $("#alerts-table").empty();
+    // The shared renderer only builds controls when the container is absent.
+    $("#alerts-pagination").remove();
     $("#alerts-inbox-counter [data-alerts-counter]").text("—");
     renderInboxStatuses(null);
     $("#alerts-freshness").empty().removeAttr("data-unavailable");
     $("#alerts-menu-freshness").empty();
     renderAlertsBulkActions();
+}
+
+function discardAlertDrawer() {
+    if (currentShelveAlertId && !currentShelveBatch) {
+        closeAppModal("#alert-shelve-modal");
+    }
+    const modal = alertDetailsModal();
+    closeAlertDetailsModal({updateUrl: false});
+    resetAlertDrawerContent(modal);
+    modal.find("#alert-details-title, #alert-details-subtitle, #alert-details-action-bar strong, " +
+        "#alert-explain-summary, #alert-explain-steps").empty();
+    if (getAlertIdFromPath(location.pathname)) {
+        const path = buildAlertListUrl();
+        history.replaceState({path, alerts_state: true}, "", path);
+    }
+}
+
+function invalidateAlertsAccess() {
+    ++alertsLoadGeneration;
+    clearInboxSnapshot();
+    OpenP1.reset();
+    discardAlertDrawer();
 }
 
 function loadAlerts() {
@@ -852,9 +869,7 @@ function loadAlerts() {
     initAlertsTableSorting();
 
     const generation = ++alertsLoadGeneration;
-    const scope = AlertFilterState.scope();
-    const team = selectedTeamId();
-    const selection = [scope, team, getAlertsQueryStringForApply()].join("|");
+    const selection = inboxSelection();
     if (alertsLastCheck && alertsLastCheck.selection !== selection) clearInboxSnapshot();
     if (!alertsLastCheck) {
         renderInboxStatuses(null);
@@ -862,7 +877,7 @@ function loadAlerts() {
     }
     function isCurrent() {
         return generation === alertsLoadGeneration && AlertFilterState.isActive("alerts")
-            && scope === AlertFilterState.scope() && team === selectedTeamId();
+            && selection === inboxSelection();
     }
     let delayedIndicator = null;
 
@@ -900,11 +915,14 @@ function loadAlerts() {
 
     function inboxFailed(xhr) {
         finishAlertsLoading();
-        if (xhr.status === 401 || xhr.status === 403 || !alertsLastCheck) {
+        if (xhr.status === 401 || xhr.status === 403) {
+            invalidateAlertsAccess();
+        } else if (!alertsLastCheck) {
             clearInboxSnapshot();
         } else {
             // Same authorized query: keep the readable rows but require a new
             // selection from a successful response before sending bulk writes.
+            dismissPendingAlertBatch();
             ++alertSelectionVersion;
             selectedAlertGroupIds.clear();
             renderAlertsBulkActions();
@@ -944,6 +962,7 @@ function loadAlerts() {
             }
             signal?.success(response);
             // A group resolved while selected should not become an accidental merge target.
+            const previousDrawer = alertsCache.find(row => row.id === currentDetailsAlertId);
             const openSelection = new Set(selectedAlertGroups()
                 .filter(row => row.status !== "resolved").map(row => Number(row.id)));
             alertsCache = alertsResponseItems(response);
@@ -952,7 +971,15 @@ function loadAlerts() {
                     selectedAlertGroupIds.delete(Number(row.id));
                 }
             }
-            syncOpenAlertPriority(alertsCache);
+            const drawer = alertsCache.find(row => row.id === currentDetailsAlertId);
+            if (drawer && (drawer.status === "merged" || drawer.merged_into_id
+                || (!canRespondObject(drawer) && (currentDetailsAlertCanRespond
+                    || (previousDrawer && canRespondObject(previousDrawer)))))) {
+                discardAlertDrawer();
+                $("#alerts-bulk-results").text(i18n.t("alerts.bulk.ineligible"));
+            } else {
+                syncOpenAlertPriority(alertsCache);
+            }
             alertsPagination = alertsResponsePagination(response);
             alertsSummary = alertsResponseSummary(response);
 
@@ -961,13 +988,14 @@ function loadAlerts() {
             alertsHasLoaded = true;
 
             finishAlertsLoading();
-            renderAlertsPage();
             writeAlertsQueryParams();
             alertsLastCheck = {
-                selection: [scope, team, getAlertsQueryStringForApply()].join("|"),
+                selection: inboxSelection(),
                 time: new Date().toLocaleTimeString(i18n.locale, {hour: "2-digit", minute: "2-digit"})
             };
             showInboxFreshness(true);
+            renderAlertsPage();
+            checkPendingAlertBatch();
             updateSortableTableHeaders("#alerts-table-view", alertsSortState);
         }, function (xhr) {
             if (!isCurrent()) {
@@ -995,6 +1023,7 @@ function renderInboxStatuses(summary) {
 }
 
 function renderAlertsPage() {
+    const restore = inboxOrder.anchor();
     renderInboxStatuses(alertsSummary);
 
     renderActiveAlertFilters();
@@ -1007,6 +1036,7 @@ function renderAlertsPage() {
 
     renderAlertsBulkActions();
     renderManualIncidentCreateButton();
+    restore?.();
 }
 
 function renderAlertsPagination(pagination) {
@@ -1120,42 +1150,95 @@ function focusInboxLink(alertId) {
     (link || document.getElementById("page-title")).focus({preventScroll: true});
 }
 
-function renderAlertsTable(alerts) {
-    const tbody = $("#alerts-table");
-    // A Back navigation may reload the list just after focus has returned.
-    const focusedId = tbody.find(".alerts-id-link:focus").attr("data-alert-id");
-    const focusedToggle = tbody.find(".alert-row-toggle:focus").attr("data-alert-key");
-    // Keep expanded alert details readable when auto-refresh rebuilds the list.
-    const expanded = new Set(tbody.find('.alert-row-toggle[aria-expanded="true"]').map(function () {
-        return this.dataset.alertKey;
-    }).get());
-    tbody.empty();
+const inboxOrder = createAlertInboxOrder(document.getElementById("alerts-table"), () => {
+    // alertsCache always contains the newest accepted response, including
+    // values received while the user was interacting with the previous order.
+    if (!AlertFilterState.isActive("alerts") || !alertsLastCheck) return;
+    if (alertsLastCheck.selection !== inboxSelection()) return;
+    const restore = inboxOrder.anchor();
+    renderAlertsTable(alertsCache);
+    restore?.();
+}, inboxSelectionKey);
 
-    pruneAlertGroupSelectionToCurrentPage(alerts);
-
-    if (!alerts.length) {
-        tbody.append(
-            $("<tr>").append(
-                $("<td>").attr("colspan", "8").addClass("empty-table-cell").text(i18n.t("alerts.table.empty"))
-            )
-        );
-        updateAlertsPageSelectAllState();
-        if (focusedId || focusedToggle) focusInboxLink(null);
-        return;
+function inboxSelectionKey(target) {
+    // Read the model because the browser tentatively toggles checkboxes
+    // before dispatching click. The order of eligible IDs is immaterial.
+    if (target.matches(".alerts-group-select")) {
+        const id = Number(target.dataset.alertGroupId);
+        const group = alertsCache.find(row => row.id === id);
+        return [id, selectedAlertGroupIds.has(id), group?.status === "resolved"].join("|");
     }
+    if (target.id === "alerts-select-page") {
+        return displayedAlertGroupIds().map(id => [id, selectedAlertGroupIds.has(id)]).sort().join("|");
+    }
+    if (target.closest("#alerts-bulk-actions")) {
+        const action = target.dataset.bulkAction;
+        const groups = action ? selectedAlertGroupsForBulkAction(action) : selectedAlertGroups();
+        return groups.map(row => row.id).sort().join("|");
+    }
+    return null;
+}
 
+function inboxSelection() {
+    return [AlertFilterState.scope(), selectedTeamId(), getAlertsQueryStringForApply()].join("|");
+}
+
+function inboxRowKey(alert) {
+    return (isAlertGroup(alert) ? "group:" : "alert:") + alert.id;
+}
+
+function renderAlertsTable(alerts) {
+    const table = document.getElementById("alerts-table");
+    const rows = new Map(Array.from(table.querySelectorAll(".alerts-row"),
+        row => [row.dataset.alertKey, row]));
+    const displayedKeys = Array.from(rows.keys());
+    const next = new Map(alerts.map(alert => [inboxRowKey(alert), alert]));
+    const hold = (rows.size > 0 || !!table.querySelector(".inbox-gap")) && inboxOrder.busy();
+    const focused = table.contains(document.activeElement) ? document.activeElement : null;
     const expandable = getComputedStyle(document.documentElement)
         .getPropertyValue("--ir-alert-title-layout").trim() === "expandable";
-    alerts.forEach(function (alert) {
-        tbody.append(renderAlertPageRow(alert, expanded, expandable));
-    });
-    if (focusedId) focusInboxLink(focusedId);
-    if (focusedToggle) {
-        const toggle = tbody.find(".alert-row-toggle").toArray().find(el => el.dataset.alertKey === focusedToggle);
-        (toggle || document.getElementById("page-title")).focus({preventScroll: true});
+
+    pruneAlertGroupSelectionToCurrentPage(alerts);
+    if (!hold) $(table).children(".inbox-gap, .ui-skeleton-row, .inbox-empty").remove();
+    // Drop ineligible targets immediately. A spacer retains geometry without
+    // keeping their text, links or checkboxes available during a gesture.
+    for (const [key, row] of rows) {
+        if (next.has(key)) continue;
+        const details = $(row).next(".alert-row-details");
+        if (hold) {
+            const height = row.getBoundingClientRect().height + (details[0]?.getBoundingClientRect().height || 0);
+            $(row).before($("<tr>").addClass("inbox-gap").attr("aria-hidden", "true").height(height)
+                .append($("<td>").attr("colspan", 8)));
+        }
+        details.remove();
+        $(row).remove();
     }
 
+    let cursor = table.firstElementChild;
+    for (const [key, alert] of next) {
+        const row = rows.get(key);
+        if (hold && !row) continue;
+        const node = renderAlertPageRow(alert, row, expandable);
+        if (hold) continue;
+        // Move only out-of-order nodes. Never detach an active control to refresh a value.
+        if (node !== cursor) table.insertBefore(node, cursor);
+        cursor = node.nextElementSibling;
+    }
+
+    if (!hold && !alerts.length) {
+        $(table).append($("<tr>").addClass("inbox-empty").append(
+            $("<td>").attr("colspan", 8).addClass("empty-table-cell").text(i18n.t("alerts.table.empty"))
+        ));
+    }
+    const outstanding = hold && (table.querySelector(".inbox-gap") ||
+        alerts.some((alert, index) => displayedKeys[index] !== inboxRowKey(alert)));
+    inboxOrder.showPending(Boolean(outstanding));
+    if (focused && document.activeElement !== focused) {
+        if (focused.isConnected && !focused.disabled) focused.focus({preventScroll: true});
+        else focusInboxLink(null);
+    }
     updateAlertsPageSelectAllState();
+    inboxOrder.settle();
 }
 
 function alertHandlingPill(alert) {
@@ -1188,78 +1271,83 @@ function renderInboxDetailsRow(alert) {
     return $("<tr>").addClass("alert-row-details").append($("<td>").attr("colspan", 8).append(extra));
 }
 
-function renderAlertPageRow(alert, expanded, expandable) {
-    const row = $("<tr>").addClass("alerts-row alerts-row-" + normalizeAlertValue(alert.status));
+function createAlertPageRow(alert, expandable) {
+    const key = inboxRowKey(alert);
+    const row = $("<tr>").attr("data-alert-key", key);
+    const id = Number(alert.id);
+    const link = $("<a>").addClass("alerts-id-link").attr("data-alert-id", id)
+        .attr("title", i18n.t("alerts.table.view_details")).text("#" + id)
+        .on("click", function (event) {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            openAlertDetailsPage(id);
+        });
+    const title = $("<td>").addClass("alert-title-cell");
+    const toggle = $("<button>").addClass("alert-row-toggle").attr({
+        type: "button", "data-alert-key": key, "aria-expanded": "false"
+    }).append($("<i>").addClass("fa-solid fa-chevron-down").attr("aria-hidden", "true"))
+        .on("click", function () {
+            const current = alertsCache.find(item => inboxRowKey(item) === key);
+            if (!current) return;
+            const open = this.getAttribute("aria-expanded") === "true";
+            this.setAttribute("aria-expanded", String(!open));
+            if (open) row.next(".alert-row-details").remove();
+            else row.after(renderInboxDetailsRow(current));
+            inboxOrder.settle();
+        });
+    const name = $("<span>").addClass("inbox-title");
+    if (expandable) toggle.addClass("inbox-title-toggle").prepend(name);
+    else title.append(name);
+    title.append(toggle);
+    return row.append(
+        $("<td>").addClass("inbox-id").append($("<span>").addClass("alerts-id-content").append(link)),
+        $("<td>").addClass("inbox-priority"), title
+    )[0];
+}
 
-    const canRespond = canRespondObject(alert);
-    const isMerged = normalizeAlertValue(alert.status) === "merged";
-    const selectable = isAlertGroup(alert) && canRespond && !isMerged;
-
-    const idCell = $("<td>");
-
-    const idContent = $("<span>").addClass("alerts-id-content");
-
-    if (selectable) {
-        idContent.append(
-            $("<input>")
-                .attr("type", "checkbox")
-                .addClass("alerts-group-select")
+function renderAlertPageRow(alert, existing, expandable) {
+    const row = $(existing || createAlertPageRow(alert, expandable));
+    row.attr("class", "alerts-row alerts-row-" + normalizeAlertValue(alert.status));
+    const idContent = row.find(".alerts-id-content");
+    idContent.find("a").attr("href", buildAlertDetailsUrl(alert.id));
+    let checkbox = idContent.find("input");
+    if (!canSelectAlertGroup(alert)) {
+        checkbox.remove();
+    } else {
+        if (!checkbox.length) {
+            checkbox = $("<input>").attr("type", "checkbox").addClass("alerts-group-select")
                 .attr("aria-label", i18n.t("alerts.inbox.select", {id: alert.id}))
                 .attr("data-alert-group-id", alert.id)
-                .prop("checked", selectedAlertGroupIds.has(Number(alert.id)))
-                .on("click", function (event) {
-                    event.stopPropagation();
-                })
+                .on("click", event => event.stopPropagation())
                 .on("change", function () {
-                    const id = Number($(this).attr("data-alert-group-id"));
-
-                    if ($(this).is(":checked")) {
-                        selectedAlertGroupIds.add(id);
-                    } else {
-                        selectedAlertGroupIds.delete(id);
-                    }
-
+                    const id = Number(this.dataset.alertGroupId);
+                    if (this.checked) selectedAlertGroupIds.add(id);
+                    else selectedAlertGroupIds.delete(id);
                     renderAlertsBulkActions();
-                    updateAlertsPageSelectAllState();
-                })
-        );
+                });
+            idContent.prepend(checkbox);
+        }
+        checkbox.prop("checked", selectedAlertGroupIds.has(Number(alert.id)))
+            .prop("disabled", alertBulkBusy || $("#alerts-freshness").is("[data-unavailable]"));
     }
-
-    const priority = $("<td>").addClass("inbox-priority").append(
+    row.find(".inbox-priority").empty().append(
         makeAlertBadge(alertPriorityShortLabel(alert), priorityBadgeClass(alert))
             .addClass("ir-priority").attr("data-priority", alertPrioritySlug(alert))
             .attr("title", alertPriorityLabel(alert))
     );
-    const link = $("<a>").attr("href", buildAlertDetailsUrl(alert.id)).on("click", function (event) {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        openAlertDetailsPage(alert.id);
-    });
-    idContent.append(link.addClass("alerts-id-link").attr("data-alert-id", alert.id)
-        .attr("title", i18n.t("alerts.table.view_details")).text("#" + alert.id));
-    row.append(idCell.addClass("inbox-id").append(idContent), priority);
-
-    const title = $("<td>").addClass("alert-title-cell");
-    const key = (isAlertGroup(alert) ? "group:" : "alert:") + alert.id;
+    const title = row.find(".alert-title-cell");
     const label = i18n.t("alerts.inbox.expand", {id: alert.id});
-    const toggle = $("<button>").addClass("alert-row-toggle").attr({
-        type: "button", "data-alert-key": key, "aria-label": label, title: label,
-        "aria-expanded": String(expanded.has(key))
-    }).append($("<i>").addClass("fa-solid fa-chevron-down").attr("aria-hidden", "true"))
-        .on("click", function () {
-            const open = this.getAttribute("aria-expanded") === "true";
-            this.setAttribute("aria-expanded", String(!open));
-            if (open) row.next(".alert-row-details").remove();
-            else row.after(renderInboxDetailsRow(alert));
-        });
-    const name = $("<span>").addClass("inbox-title").text(alert.title || "-");
-    if (expandable) {
-        toggle.addClass("inbox-title-toggle").prepend(name).attr("aria-label", name.text() + " · " + label);
-    } else {
-        title.append(name);
+    const name = title.find(".inbox-title");
+    if (name.text() !== (alert.title || "-")) name.text(alert.title || "-");
+    const toggle = title.find(".alert-row-toggle").attr("title", label)
+        .attr("aria-label", expandable ? name.text() + " · " + label : label);
+    if (toggle.attr("aria-expanded") === "true") {
+        const details = row.next(".alert-row-details");
+        const updated = renderInboxDetailsRow(alert);
+        if (!updated[0].isEqualNode(details[0])) details.empty().append(updated.children());
     }
+    title.children().not(".inbox-title, .alert-row-toggle").remove();
     title.append(
-        toggle,
         alert.classification ? alertClassificationBadge(alert.classification,
             i18n.t("alert_details.review." + alert.classification)) : null,
         alert.review_required ? uiStatusBadge(i18n.t("alert_details.review.review_required"), "warning") : null,
@@ -1282,8 +1370,8 @@ function renderAlertPageRow(alert, expanded, expandable) {
         ? formatBrowserDate(activity, "timeMinutes", {hourCycle: "h23"})
         : formatShortDate(activity);
 
+    title.nextAll().remove();
     row.append(
-        title,
         $("<td>").addClass("inbox-severity").append(
             makeAlertBadge(severityLabel(alert.severity), severityBadgeClass(alert.severity)).addClass("ir-severity")
         ),
@@ -1298,7 +1386,7 @@ function renderAlertPageRow(alert, expanded, expandable) {
             $("<time>").attr("title", formatDateTimeMinutes(activity)).text(updated)
         )
     );
-    return expanded.has(key) ? row.add(renderInboxDetailsRow(alert)) : row;
+    return row[0];
 }
 
 function buildAlertSubtitle(alert) {
@@ -1928,7 +2016,8 @@ function showAlertDetails(alertId, childId) {
             return;
         }
 
-        closeAlertDetailsModal({updateUrl: false});
+        if (xhr.status === 401 || xhr.status === 403) invalidateAlertsAccess();
+        else closeAlertDetailsModal({updateUrl: false});
         showApiError(xhr);
     });
 }
@@ -3207,6 +3296,8 @@ function closeAlertDetailsModal(options) {
     if (alertId && AlertFilterState.isActive("alerts") && (options.updateUrl !== false || onList)) {
         focusInboxLink(openedFromList || onList ? alertId : null);
     }
+    if (!AlertFilterState.isActive("alerts")) inboxOrder.reset();
+    else if (alertId) inboxOrder.endKeyboardInteraction();
     if (options.updateUrl === false) {
         return;
     }
@@ -3402,6 +3493,7 @@ function applyInboxFilters() {
 
 function setInboxPanel(button, expanded) {
     button.setAttribute("aria-expanded", String(expanded));
+    if (!expanded) inboxOrder.settle();
 }
 
 $(document).on("click", "#alerts-toggle-filters, #alerts-toggle-actions", function () {
@@ -3577,8 +3669,9 @@ $(document).on("click", "#modal-alert-shelve", function () {
         canRespond: currentDetailsAlertCanRespond,
     });
 });
+// Escape and backdrop dismissal follow the same cleanup path as Cancel.
+$("#alert-shelve-modal").on("appmodal:closed", resetAlertShelveContext);
 $(document).on("click", "#close-alert-shelve, #cancel-alert-shelve", function () {
-    resetAlertShelveContext();
     closeAppModal("#alert-shelve-modal");
 });
 $(document).on("click", "#confirm-alert-shelve", function () {
@@ -3597,7 +3690,6 @@ $(document).on("click", "#confirm-alert-shelve", function () {
 
     if (isBulk) {
         closeAppModal("#alert-shelve-modal");
-        resetAlertShelveContext();
         runAlertGroupBulkAction("shelve", batch, payload);
         return;
     }
@@ -3615,7 +3707,6 @@ $(document).on("click", "#confirm-alert-shelve", function () {
             }
 
             closeAppModal("#alert-shelve-modal");
-            resetAlertShelveContext();
 
             if (onSuccess) {
                 onSuccess(targetId);
@@ -3717,11 +3808,17 @@ $(document).on("click", "#alerts-select-page", function (event) {
     event.stopPropagation();
 });
 
+function displayedAlertGroupIds() {
+    return $("#alerts-table .alerts-group-select").map(function () {
+        return Number(this.dataset.alertGroupId);
+    }).get();
+}
+
 $(document).on("change", "#alerts-select-page", function (event) {
     event.stopPropagation();
 
     const checked = $(this).is(":checked");
-    const ids = currentPageSelectableAlertGroupIds(alertsCache);
+    const ids = displayedAlertGroupIds();
 
     ids.forEach(function (id) {
         if (checked) {
@@ -3731,7 +3828,7 @@ $(document).on("change", "#alerts-select-page", function (event) {
         }
     });
 
-    renderAlertsTable(alertsCache);
+    $("#alerts-table .alerts-group-select").prop("checked", checked);
     renderAlertsBulkActions();
 });
 
@@ -3760,25 +3857,62 @@ $(document).on("click", "#alerts-merge-selected", function () {
     mergeSelectedAlertGroups();
 });
 
-// Capture the IDs before confirmation. Refreshes can remove targets, never add them.
-function alertBatch(ids) {
+// A confirmation belongs to one query and one exact set of eligible targets.
+function alertBatch(action, ids) {
     return {
-        ids,
+        action, ids,
         version: alertSelectionVersion,
-        scope: AlertFilterState.scope(),
-        team: selectedTeamId()
+        selection: alertsLastCheck?.selection,
+        target: action === "merge" ? alertGroupTargetIdFromSelection() : null
     };
 }
 
 function isCurrentAlertBatch(batch) {
     return batch && batch.version === alertSelectionVersion && alertsLastCheck
-        && AlertFilterState.isActive("alerts") && batch.scope === AlertFilterState.scope()
-        && batch.team === selectedTeamId() && !$("#alerts-inbox-panel").hasClass("is-hidden");
+        && AlertFilterState.isActive("alerts") && batch.selection === alertsLastCheck.selection
+        && batch.selection === inboxSelection() && !$("#alerts-freshness").is("[data-unavailable]")
+        && !$("#alerts-inbox-panel").hasClass("is-hidden");
+}
+
+function alertBatchMatches(batch) {
+    if (!isCurrentAlertBatch(batch)) return false;
+    const merge = batch.action === "merge";
+    const groups = merge ? selectedAlertGroups() : selectedAlertGroupsForBulkAction(batch.action);
+    if (merge && (!canMergeSelectedGroups(groups) || batch.target !== alertGroupTargetIdFromSelection())) {
+        return false;
+    }
+    const ids = new Set(groups.map(group => Number(group.id)));
+    return ids.size === batch.ids.length && batch.ids.every(id => ids.has(id));
+}
+
+function confirmAlertBatch(batch, options, submit) {
+    pendingAlertBatch = batch;
+    batch.confirmation = showAppConfirm(options);
+    batch.confirmation.always(() => {
+        if (pendingAlertBatch === batch) pendingAlertBatch = null;
+    }).done(submit);
+}
+
+function dismissPendingAlertBatch() {
+    if (currentShelveBatch) {
+        closeAppModal("#alert-shelve-modal");
+    }
+    if (pendingAlertBatch && $("#app-dialog-modal").data("appDialogResult") === pendingAlertBatch.confirmation) {
+        $("#app-dialog-cancel").trigger("click");
+    }
+    pendingAlertBatch = null;
+}
+
+function checkPendingAlertBatch() {
+    const batch = pendingAlertBatch || currentShelveBatch;
+    if (!batch || alertBatchMatches(batch)) return;
+    dismissPendingAlertBatch();
+    $("#alerts-bulk-results").text(i18n.t("alerts.bulk.ineligible"));
 }
 
 function startAlertBatch(batch) {
     if (alertBulkBusy) return false;
-    if (!isCurrentAlertBatch(batch)) {
+    if (!alertBatchMatches(batch)) {
         showAppError(i18n.t("alerts.bulk.ineligible"));
         return false;
     }
@@ -3791,7 +3925,7 @@ function startAlertBatch(batch) {
 function finishAlertBatch(batch, failures) {
     alertBulkBusy = false;
     if (!isCurrentAlertBatch(batch)) {
-        $("#alerts-bulk-results").empty();
+        if (batch.version === alertSelectionVersion) $("#alerts-bulk-results").empty();
         if (!$("#alerts-freshness").is("[data-unavailable]")) renderAlertsBulkActions();
         return;
     }
@@ -3838,14 +3972,27 @@ function runAlertGroupBulkAction(action, batch, payload = {}) {
             if (isCurrentAlertBatch(batch)) selectedAlertGroupIds.delete(id);
             next();
         }, function (xhr) {
+            if (!isCurrentAlertBatch(batch)) {
+                finishAlertBatch(batch, failures);
+                return;
+            }
             if (xhr.status === 401) {
                 alertBulkBusy = false;
-                clearInboxSnapshot();
-                OpenP1.reset();
+                invalidateAlertsAccess();
                 showApiError(xhr);
                 return;
             }
             failures.push({id, message: getApiErrorMessage(xhr)});
+            if (xhr.status === 403) {
+                // A denied write may affect just this group. Stop sending,
+                // report the unsent IDs and revalidate the rest with a read.
+                selectedAlertGroupIds.delete(id);
+                for (const remaining of queue) {
+                    failures.push({id: remaining, message: i18n.t("alerts.bulk.ineligible")});
+                }
+                finishAlertBatch(batch, failures);
+                return;
+            }
             next();
         });
     }
@@ -3865,7 +4012,7 @@ function bulkShelveSelectedAlertGroups() {
     }
 
     currentShelveAlertId = ids[0];
-    currentShelveBatch = alertBatch(ids);
+    currentShelveBatch = alertBatch("shelve", ids);
     currentShelveAlertCanRespond = true;
     currentShelveBulkMode = true;
     currentShelveSuccessCallback = null;
@@ -3886,8 +4033,8 @@ function bulkUnshelveSelectedAlertGroups() {
         return;
     }
 
-    const batch = alertBatch(ids);
-    showAppConfirm({
+    const batch = alertBatch("unshelve", ids);
+    confirmAlertBatch(batch, {
         title: i18n.t("alerts.bulk.unshelve_title"),
         message: i18n.t("alert_details.bulk.message", {
             action: i18n.t("alerts.bulk.unshelve_action"),
@@ -3895,7 +4042,7 @@ function bulkUnshelveSelectedAlertGroups() {
         }),
         confirmText: i18n.t("alerts.bulk.unshelve_confirm"),
         confirmClass: "btn-warning"
-    }).done(function () {
+    }, function () {
         runAlertGroupBulkAction("unshelve", batch);
     });
 }
@@ -3920,13 +4067,13 @@ function bulkUpdateSelectedAlertGroups(action) {
     const confirmText = action === "ack" ? i18n.t("alert_details.bulk.ack_confirm") : i18n.t("alert_details.bulk.resolve_confirm");
     const message = i18n.t("alert_details.bulk.message", {action: label, count: ids.length});
 
-    const batch = alertBatch(ids);
-    showAppConfirm({
+    const batch = alertBatch(action, ids);
+    confirmAlertBatch(batch, {
         title: title,
         message: message,
         confirmText: confirmText,
         confirmClass: action === "ack" ? "btn-warning" : "btn-resolve"
-    }).done(function () {
+    }, function () {
         runAlertGroupBulkAction(action, batch);
     });
 }
@@ -3960,19 +4107,13 @@ function mergeSelectedAlertGroups() {
         i18n.t("alert_details.merge.children"),
     ].filter(Boolean).join("\n\n");
 
-    const batch = alertBatch(ids);
-    showAppConfirm({
+    const batch = alertBatch("merge", ids);
+    confirmAlertBatch(batch, {
         title: i18n.t("alert_details.merge.title"),
         message: message,
         confirmText: i18n.t("alert_details.merge.confirm"),
         confirmClass: "btn-warning"
-    }).done(function () {
-        const groups = selectedAlertGroups();
-        if (!canMergeSelectedGroups(groups) || groups.length !== ids.length
-            || !ids.every(id => selectedAlertGroupIds.has(id))) {
-            showAppError(i18n.t("alerts.bulk.ineligible"));
-            return;
-        }
+    }, function () {
         if (!startAlertBatch(batch)) return;
         apiPost("/api/alert-groups/" + targetId + "/merge", {
             source_group_ids: sourceIds,
@@ -3981,6 +4122,13 @@ function mergeSelectedAlertGroups() {
             if (isCurrentAlertBatch(batch)) selectedAlertGroupIds.clear();
             finishAlertBatch(batch, []);
         }, function (xhr) {
+            if (isCurrentAlertBatch(batch) && xhr.status === 401) {
+                alertBulkBusy = false;
+                invalidateAlertsAccess();
+                showApiError(xhr);
+                return;
+            }
+            if (isCurrentAlertBatch(batch) && xhr.status === 403) selectedAlertGroupIds.clear();
             const message = getApiErrorMessage(xhr);
             finishAlertBatch(batch, ids.map(id => ({id, message})));
         });

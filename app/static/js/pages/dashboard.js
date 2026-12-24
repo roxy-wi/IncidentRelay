@@ -1,8 +1,5 @@
-let dashboardHasLoaded = false;
 let dashboardLoadGeneration = 0;
 let dashboardActiveLoadGeneration = 0;
-let dashboardImpactHasLoaded = false;
-let dashboardImpactLoadGeneration = 0;
 let dashboardCharts = {};
 let dashboardLastAlerts = [];
 let dashboardLastServiceRows = [];
@@ -59,39 +56,12 @@ function dashboardDateValue(alert) {
 }
 
 function dashboardGroupCount(alerts, fieldName, fallback) {
-    const result = {};
+    const result = Object.create(null);
     alerts.forEach(function (alert) {
         const key = alert[fieldName] || fallback || "-";
         result[key] = (result[key] || 0) + 1;
     });
     return result;
-}
-function dashboardPrioritySlug(alert) {
-    if (!alert) {
-        return "p3";
-    }
-
-    if (alert.priority && alert.priority.slug) {
-        return normalizeAlertValue(alert.priority.slug);
-    }
-
-    return normalizeAlertValue(alert.priority_slug || "p3");
-}
-
-
-function dashboardPriorityLabel(priority) {
-    const slug = normalizeAlertValue(priority);
-    const labels = {
-        p1: "alerts.priority.p1",
-        p2: "alerts.priority.p2",
-        p3: "alerts.priority.p3",
-        p4: "alerts.priority.p4",
-        p5: "alerts.priority.p5",
-    };
-
-    return labels[slug]
-        ? i18n.t(labels[slug])
-        : (slug ? slug.toUpperCase() : i18n.t("alerts.priority.p3"));
 }
 
 function dashboardSeverityDisplayLabel(severity) {
@@ -107,22 +77,6 @@ function dashboardAlertStatusLabel(status) {
 }
 
 
-function dashboardPriorityShortLabel(alert) {
-    return dashboardPrioritySlug(alert).toUpperCase();
-}
-
-
-function dashboardPriorityCounts(alerts) {
-    const result = {};
-
-    alerts.forEach(function (alert) {
-        const slug = dashboardPrioritySlug(alert);
-
-        result[slug] = (result[slug] || 0) + 1;
-    });
-
-    return result;
-}
 function dashboardActiveAlerts(alerts) {
     return alerts.filter(function (alert) {
         return alert.status === "firing" || alert.status === "acknowledged";
@@ -174,10 +128,10 @@ function dashboardEscalationText(alert) {
             rule: rule,
         });
     }
-    return i18n.t("overview.escalation.rotation", {name: alert.rotation_name || "-"});
+    return alert.rotation_name ? i18n.t("overview.escalation.rotation", {name: alert.rotation_name}) : "";
 }
 function dashboardThemeToken(name, fallback) {
-    const value = window.getComputedStyle(document.documentElement)
+    const value = window.getComputedStyle(document.body)
         .getPropertyValue(name)
         .trim();
 
@@ -191,12 +145,12 @@ function dashboardDestroyChart(key) {
     }
 }
 
-function dashboardChartState(selector, hasData) {
+function dashboardChartState(selector, hasData, message = "overview.empty.no_data") {
     const canvas = $(selector);
     const empty = $(selector + "-empty");
 
     canvas.toggleClass("is-hidden", !hasData);
-    empty.toggleClass("is-hidden", hasData);
+    empty.toggleClass("is-hidden", hasData).text(hasData ? "" : i18n.t(message));
 }
 
 function dashboardChartOptions() {
@@ -204,7 +158,7 @@ function dashboardChartOptions() {
         responsive: true,
         maintainAspectRatio: false,
         animation: {
-            duration: 240,
+            duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240,
         },
         interaction: {
             mode: "index",
@@ -215,6 +169,7 @@ function dashboardChartOptions() {
                 display: true,
                 position: "bottom",
                 labels: {
+                    color: dashboardThemeToken("--md-text-soft", "#475569"),
                     usePointStyle: true,
                     pointStyle: "circle",
                     boxWidth: 8,
@@ -249,7 +204,8 @@ function dashboardRenderChart(key, selector, config, hasData) {
     const canvas = $(selector).get(0);
 
     dashboardDestroyChart(key);
-    dashboardChartState(selector, Boolean(hasData));
+    dashboardChartState(selector, Boolean(hasData) && typeof Chart !== "undefined",
+        hasData ? "overview.unavailable" : "overview.empty.no_data");
 
     if (!hasData || !canvas || typeof Chart === "undefined") {
         return;
@@ -274,7 +230,7 @@ function dashboardActivityBuckets(alerts) {
 
     const bucketCount = 8;
     const windowMs = 24 * 60 * 60 * 1000;
-    const end = Math.max.apply(null, points.map(function (item) { return item.time; }));
+    const end = Math.max(...points.map(item => item.time));
     const start = end - windowMs;
     const bucketMs = windowMs / bucketCount;
     const labels = [];
@@ -282,16 +238,10 @@ function dashboardActivityBuckets(alerts) {
         firing: Array(bucketCount).fill(0),
         acknowledged: Array(bucketCount).fill(0),
         resolved: Array(bucketCount).fill(0),
+        silenced: Array(bucketCount).fill(0),
     };
-    const formatter = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-    });
-
     for (let index = 0; index < bucketCount; index += 1) {
-        labels.push(formatter.format(new Date(start + (index + 1) * bucketMs)));
+        labels.push(formatBrowserDate(new Date(start + (index + 1) * bucketMs).toISOString(), "timeMinutes"));
     }
 
     points.forEach(function (item) {
@@ -305,158 +255,247 @@ function dashboardActivityBuckets(alerts) {
         );
         const status = normalizeAlertValue(item.alert.status);
 
-        if (data[status]) {
+        if (Object.hasOwn(data, status)) {
             data[status][index] += 1;
         }
     });
 
     return {
+        end: new Date(end).toISOString(),
         labels: labels,
         data: data,
     };
 }
 
+function dashboardTrendFill({chart}) {
+    const area = chart.chartArea;
+    if (!area) return "transparent";
+    const gradient = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+    const color = dashboardThemeToken("--md-primary", "#007a59");
+    if (!/^#[a-f0-9]{6}$/i.test(color)) return "transparent";
+    gradient.addColorStop(0, color + "30");
+    gradient.addColorStop(1, color + "02");
+    return gradient;
+}
+
 function renderDashboardActivityTrend(alerts) {
     const series = dashboardActivityBuckets(alerts);
-    const hasData = Boolean(series);
     const options = dashboardChartOptions();
-
+    const muted = dashboardThemeToken("--md-muted", "#64748b");
+    const ticks = {color: muted, maxRotation: 0, autoSkip: true, maxTicksLimit: 5};
     options.scales = {
-        x: {
-            grid: {display: false},
-            ticks: {
-                maxRotation: 0,
-                autoSkip: true,
-                maxTicksLimit: 6,
-            },
-        },
+        x: {grid: {display: false}, border: {display: false}, ticks},
         y: {
             beginAtZero: true,
-            ticks: {precision: 0},
+            ticks: {...ticks, precision: 0},
+            grid: {color: dashboardThemeToken("--md-border", "#dce1de")},
+            border: {display: false, dash: [3, 4]},
         },
     };
+    options.plugins.legend.position = "top";
+    options.plugins.legend.align = "start";
+    options.plugins.legend.labels.padding = 12;
+    const colors = {
+        firing: dashboardThemeToken("--md-primary", "#007a59"),
+        acknowledged: dashboardThemeToken("--md-warning", "#b45309"),
+        resolved: dashboardThemeToken("--md-info", "#0284c7"),
+        silenced: muted,
+    };
+    const datasets = series ? Object.entries(series.data)
+        .filter(([, values]) => values.some(Boolean))
+        .map(([status, values]) => ({
+            label: dashboardAlertStatusLabel(status),
+            data: values,
+            borderColor: colors[status],
+            backgroundColor: status === "firing" ? dashboardTrendFill : colors[status],
+            pointBackgroundColor: colors[status],
+            fill: status === "firing",
+            // Monotone interpolation keeps each segment inside its measured endpoints.
+            cubicInterpolationMode: "monotone",
+            borderWidth: 2,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            pointHitRadius: 8,
+        })) : [];
+    $("#dashboard-activity-sample").text(series
+        ? i18n.t("overview.charts.activity_subtitle", {
+            count: alerts.length, end: formatDateTimeMinutes(series.end)
+        }) : "");
+    dashboardRenderChart("activity", "#dashboard-activity-chart", {
+        type: "line",
+        data: {labels: series ? series.labels : [], datasets},
+        options,
+    }, datasets.length > 0);
+}
 
-    dashboardRenderChart(
-        "activity",
-        "#dashboard-activity-chart",
-        {
-            type: "line",
-            data: {
-                labels: series ? series.labels : [],
-                datasets: series ? [
-                    {
-                        label: dashboardAlertStatusLabel("firing"),
-                        data: series.data.firing,
-                        borderColor: dashboardThemeToken("--md-danger", "#dc2626"),
-                        backgroundColor: dashboardThemeToken("--md-danger", "#dc2626"),
-                        borderWidth: 2,
-                        tension: 0.35,
-                        pointRadius: 2,
-                        pointHoverRadius: 4,
-                    },
-                    {
-                        label: dashboardAlertStatusLabel("acknowledged"),
-                        data: series.data.acknowledged,
-                        borderColor: dashboardThemeToken("--md-warning", "#d97706"),
-                        backgroundColor: dashboardThemeToken("--md-warning", "#d97706"),
-                        borderWidth: 2,
-                        tension: 0.35,
-                        pointRadius: 2,
-                        pointHoverRadius: 4,
-                    },
-                    {
-                        label: dashboardAlertStatusLabel("resolved"),
-                        data: series.data.resolved,
-                        borderColor: dashboardThemeToken("--md-success", "#16a34a"),
-                        backgroundColor: dashboardThemeToken("--md-success", "#16a34a"),
-                        borderWidth: 2,
-                        tension: 0.35,
-                        pointRadius: 2,
-                        pointHoverRadius: 4,
-                    },
-                ] : [],
-            },
-            options: options,
-        },
-        hasData
+function dashboardErrorKey(xhr) {
+    return xhr?.status === 403 || xhr?.status === 401
+        ? "shared.api.access_denied" : "overview.unavailable";
+}
+
+function dashboardMessage(selector, key) {
+    $(selector).empty().append(
+        $("<div>").addClass("overview-empty").attr("role", "status").text(i18n.t(key))
     );
 }
 
+// A response is usable only for this visit, access group and selected team.
+// The local alert filters have a separate lifetime and never change these widgets.
+function dashboardRequest(path, params, render, fail) {
+    const generation = dashboardLoadGeneration;
+    const scope = AlertFilterState.scope();
+    const team = selectedTeamId();
+    if (team) params.set("team_id", team);
+    const current = () => generation === dashboardLoadGeneration && AlertFilterState.isActive("dashboard")
+        && scope === AlertFilterState.scope() && team === selectedTeamId();
+
+    apiGet(path + (params.size ? "?" + params : ""), function (response) {
+        if (!current()) return;
+        const items = Array.isArray(response) ? response : response?.items;
+        if (!Array.isArray(items) || items.some(item => !item || typeof item !== "object")) {
+            fail("overview.unavailable");
+            return;
+        }
+        render(items, response);
+    }, function (xhr) {
+        if (current()) fail(dashboardErrorKey(xhr));
+    });
+}
+
+function dashboardAlertState(key) {
+    dashboardLastAlerts = [];
+    $("#overview-alerts-summary [data-summary-value]").text("—");
+    $("#dashboard-system-status").text(i18n.t(key));
+    $("#dashboard-activity-sample, .dashboard-sample").empty();
+    for (const name of ["activity", "severity", "priority", "team"]) {
+        dashboardDestroyChart(name);
+        dashboardChartState("#dashboard-" + name + "-chart", false, key);
+    }
+}
+
+function renderDashboardAlertCharts(alerts) {
+    renderDashboardActivityTrend(alerts);
+    renderDashboardSeveritySplit(alerts);
+    renderDashboardPrioritySplit(alerts);
+    renderDashboardTeamSummary(alerts);
+}
+
+function loadDashboardSummary() {
+    dashboardAlertState("common.loading");
+    const params = new URLSearchParams({page: 1, page_size: 100, sort: "activity", order: "desc"});
+    dashboardRequest("/api/alert-groups", params, function (items, response) {
+        const summary = response.summary;
+        const fields = ["total", "alerts", "firing", "acknowledged", "silenced", "resolved", "reminders"];
+        if (!fields.every(key => Number.isSafeInteger(summary?.[key]) && summary[key] >= 0)
+            || items.length !== Math.min(summary.total, 100)) {
+            dashboardAlertState("overview.unavailable");
+            return;
+        }
+        dashboardLastAlerts = items;
+        renderAlertsSummaryGrid("#overview-alerts-summary", summary);
+        for (const key of ["silenced", "alerts"]) {
+            $("#overview-alerts-summary [data-summary-value=" + key + "]").text(summary[key]);
+        }
+        $("#dashboard-system-status").text(summary.total ? "" : i18n.t("overview.system.no_alerts"));
+        if (items.length) {
+            $(".dashboard-sample").text(i18n.t("overview.charts.sample", {count: items.length}));
+        }
+        renderDashboardAlertCharts(items);
+    }, dashboardAlertState);
+}
+
+function dashboardIncidentAge(declaredAt) {
+    if (!declaredAt) return "—";
+    const minutes = Math.floor((Date.now() - Date.parse(declaredAt)) / 60000);
+    if (!Number.isFinite(minutes)) return "—";
+    const locale = document.documentElement.lang || undefined;
+    const label = (value, unit) => new Intl.NumberFormat(locale, {
+        style: "unit", unit, unitDisplay: "short"
+    }).format(value);
+    if (minutes >= 1440) return label(Math.floor(minutes / 1440), "day") + " " + label(Math.floor(minutes / 60) % 24, "hour");
+    if (minutes >= 60) return label(Math.floor(minutes / 60), "hour") + " " + label(minutes % 60, "minute");
+    return label(Math.max(0, minutes), "minute");
+}
+
+function dashboardIncidentRow(incident) {
+    const owner = incident.assignee;
+    const ownerName = owner ? incidentUserLabel(owner) : i18n.t("incidents.labels.unassigned");
+    const meta = ["#" + incident.id, incident.service_name || incident.service_slug,
+        incident.team_name || incident.team_slug].filter(Boolean).join(" · ");
+    const row = $("<a>").addClass("dashboard-incident")
+        .attr("href", appUrlWithGlobalTeamScope("/incidents/" + incident.id));
+    const status = incident.workflow_status;
+    const icons = {
+        declared: "fa-circle-exclamation", investigating: "fa-magnifying-glass",
+        identified: "fa-crosshairs", monitoring: "fa-eye"
+    };
+    return row.append(
+        incident.priority ? incidentPriorityBadge(incident.priority) : $("<span>").text("—"),
+        $("<span>").addClass("dashboard-incident-copy").append(
+            $("<strong>").text(incident.title),
+            $("<small>").text(meta)
+        ),
+        $("<span>").addClass("dashboard-incident-state").append(
+            $("<i>").addClass("fa-solid " + icons[status]).attr("aria-hidden", "true"),
+            document.createTextNode(incidentStatusLabel(status))
+        ),
+        $("<span>").addClass("dashboard-incident-owner").append(
+            $("<span>").addClass("dashboard-owner-label").text(i18n.t("alerts.drawer.owner")),
+            UserAppearance.label(owner, ownerName)
+        ),
+        $("<time>").attr({datetime: incident.declared_at, title: formatDateTimeMinutes(incident.declared_at)})
+            .text(dashboardIncidentAge(incident.declared_at)),
+        $("<i>").addClass("fa-solid fa-chevron-right").attr("aria-hidden", "true")
+    );
+}
+
+function loadDashboardIncidents() {
+    const target = $("#dashboard-incidents");
+    const counters = $("#dashboard-incident-count, #dashboard-active-incidents-total");
+    const params = new URLSearchParams({page: 1, page_size: 5});
+    INCIDENT_ACTIVE_STATUSES.forEach(status => params.append("status", status));
+    counters.text("—");
+    dashboardMessage(target, "common.loading");
+    dashboardRequest("/api/incidents", params, function (items, response) {
+        const total = response.pagination?.total;
+        if (!Number.isSafeInteger(total) || total < 0 || items.length !== Math.min(total, 5)
+            || items.some(item => !Number.isSafeInteger(item.id)
+                || !INCIDENT_ACTIVE_STATUSES.includes(item.workflow_status))) {
+            dashboardMessage(target, "overview.unavailable");
+            return;
+        }
+        counters.text(total);
+        if (total > items.length) $("#dashboard-incident-count").text(items.length + " / " + total);
+        if (!total) {
+            dashboardMessage(target, "overview.empty.no_active_incidents");
+            return;
+        }
+        target.empty().append(items.map(dashboardIncidentRow));
+    }, key => dashboardMessage(target, key));
+}
+
 function loadDashboard() {
+    ++dashboardLoadGeneration;
     OpenP1.refresh();
+    $(".dashboard-page a[href^='/']").each(function () {
+        this.setAttribute("href", appUrlWithGlobalTeamScope(this.getAttribute("href")));
+    });
+    loadDashboardIncidents();
+    loadDashboardSummary();
+    loadDashboardServiceImpact();
+    loadDashboardOncall();
+    loadDashboardActivity();
     initTableMultiSelects("#dashboard-alert-filters");
     const filters = AlertFilterState.resolve("dashboard");
     setSelectValue("#dashboard-involvement-filter", filters.get("involvement") || "");
     loadDashboardActiveAlerts(getTableFilterParamValues(filters, "service_id", ["service_ids"]));
-    const params = [];
-    const generation = ++dashboardLoadGeneration;
-    let delayedIndicator = null;
-
-    if (typeof selectedTeamId === "function" && selectedTeamId()) {
-        params.push("team_id=" + encodeURIComponent(selectedTeamId()));
-    }
-    params.push("page=1");
-    params.push("page_size=100");
-    params.push("sort=activity");
-    params.push("order=desc");
-
-    if (window.AppLoading) {
-        if (dashboardHasLoaded) {
-            AppLoading.clear("#dashboard-loading-indicator");
-            delayedIndicator = AppLoading.delayed(function () {
-                if (generation === dashboardLoadGeneration) {
-                    AppLoading.showInline(
-                        "#dashboard-loading-indicator",
-                        i18n.t("common.updating")
-                    );
-                }
-            });
-        }
-    }
-
-    function finishDashboardLoading() {
-        if (generation !== dashboardLoadGeneration || !window.AppLoading) {
-            return;
-        }
-
-        if (delayedIndicator) {
-            delayedIndicator.finish(function () {
-                AppLoading.clear("#dashboard-loading-indicator");
-            });
-        } else {
-            AppLoading.clear("#dashboard-loading-indicator");
-        }
-    }
-
-    apiGet("/api/alert-groups?" + params.join("&"), function (response) {
-        if (generation !== dashboardLoadGeneration) {
-            return;
-        }
-
-        const alerts = dashboardAsArray(response);
-        const activeAlerts = dashboardActiveAlerts(alerts);
-
-        dashboardHasLoaded = true;
-        dashboardLastAlerts = alerts.slice();
-        finishDashboardLoading();
-        renderAlertsSummaryGrid("#overview-alerts-summary", alerts);
-        renderDashboardActivityTrend(alerts);
-        renderDashboardSeveritySplit(alerts);
-        renderDashboardPrioritySplit(alerts);
-        renderDashboardTeamSummary(alerts);
-        renderDashboardSystemStatus(alerts, activeAlerts);
-    }, function (xhr) {
-        if (generation !== dashboardLoadGeneration) {
-            return;
-        }
-
-        finishDashboardLoading();
-        showApiError(xhr);
-    });
-    loadDashboardServiceImpact();
-    loadDashboardOncall();
-    loadDashboardActivity(generation);
 }
+
+$(document).on("click", ".dashboard-page a[href^='/']", function (event) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0) return;
+    event.preventDefault();
+    navigate(this.getAttribute("href"), true);
+});
 
 function dashboardActiveFilterParams(serviceValues) {
     const params = new URLSearchParams();
@@ -503,9 +542,10 @@ function renderDashboardActiveMessage(key, isError) {
 function loadDashboardActiveAlerts(serviceValues) {
     const generation = ++dashboardActiveLoadGeneration;
     const scope = AlertFilterState.scope();
+    const team = selectedTeamId();
     function isCurrent() {
         return generation === dashboardActiveLoadGeneration && AlertFilterState.isActive("dashboard")
-            && scope === AlertFilterState.scope();
+            && scope === AlertFilterState.scope() && team === selectedTeamId();
     }
     // Preserve a deep-linked selection even while its service options load.
     if (serviceValues === undefined) {
@@ -518,7 +558,7 @@ function loadDashboardActiveAlerts(serviceValues) {
         function (error) {
             if (!isCurrent()) return;
             if (error) {
-                renderDashboardActiveMessage("overview.filters.load_error", true);
+                renderDashboardActiveMessage(dashboardErrorKey(error), true);
                 showApiError(error);
                 return;
             }
@@ -533,10 +573,14 @@ function loadDashboardActiveAlerts(serviceValues) {
             params.set("order", "desc");
             apiGet("/api/alert-groups?" + params.toString(), function (response) {
                 if (!isCurrent()) return;
+                if (!Array.isArray(response) && !Array.isArray(response?.items)) {
+                    renderDashboardActiveMessage("overview.filters.load_error", true);
+                    return;
+                }
                 renderDashboardAlertsTable(dashboardAsArray(response));
             }, function (xhr) {
                 if (!isCurrent()) return;
-                renderDashboardActiveMessage("overview.filters.load_error", true);
+                renderDashboardActiveMessage(xhr.status === 403 ? "shared.api.access_denied" : "overview.filters.load_error", true);
                 showApiError(xhr);
             });
         });
@@ -573,7 +617,7 @@ function renderDashboardAlertsTable(alerts) {
                     .addClass("empty-table-cell")
                     .text(i18n.t(
                         $("#dashboard-involvement-filter").val() || getTableFilterValues("#dashboard-service-filter").length
-                            ? "overview.filters.empty" : "overview.empty.no_active_incidents"
+                            ? "overview.filters.empty" : "overview.empty.no_active_groups"
                     ))
             )
         );
@@ -606,31 +650,29 @@ function renderDashboardAlertRow(alert) {
         $("<td>")
             .addClass("overview-alert-title-cell")
             .append($("<div>").addClass("overview-alert-title").text(alert.title || "-"))
-            .append($("<div>").addClass("overview-alert-meta").text((alert.source || alert.route_name || i18n.t("overview.alert.fallback")) + " · " + dashboardEscalationText(alert)))
+            .append($("<div>").addClass("overview-alert-meta").text([
+                alert.service_name || alert.service_slug, alert.source || alert.route_name
+                    || i18n.t("overview.alert.fallback"), dashboardEscalationText(alert)
+            ].filter(Boolean).join(" · ")))
     );
     row.append(
         $("<td>").append(
             makeAlertBadge(
                 dashboardSeverityDisplayLabel(alert.severity),
                 severityBadgeClass(alert.severity)
-            )
+            ).addClass("ir-severity")
         )
     );
 
     row.append(
         $("<td>").append(
-            makeAlertBadge(
-                dashboardPriorityShortLabel(alert),
-                priorityBadgeClass(alert)
-            ).attr("title", dashboardPriorityLabel(dashboardPrioritySlug(alert)))
+            makeAlertBadge(alertPriorityShortLabel(alert), priorityBadgeClass(alert))
+                .addClass("ir-priority").attr("data-priority", alertPrioritySlug(alert))
+                .attr("title", alertPriorityLabel(alert))
         )
     );
 
-    row.append(
-        $("<td>").append(
-            makeAlertBadge(dashboardAlertStatusLabel(alert.status), statusBadgeClass(alert.status))
-        )
-    );
+    row.append($("<td>").append(alertHandlingPill(alert)));
     row.append($("<td>").text(alert.team_name || alert.team_slug || "-"));
     row.append($("<td>").addClass("overview-duration-cell").text(alertDuration(alert)));
     row.append($("<td>").text(formatDateTimeMinutes(dashboardDateValue(alert))));
@@ -747,46 +789,19 @@ function dashboardActivityActor(event) {
     return user.display_name || user.username || i18n.t("overview.activity.system");
 }
 
-function loadDashboardActivity(generation) {
-    const params = ["limit=6"];
-    if (typeof selectedTeamId === "function" && selectedTeamId()) {
-        params.push("team_id=" + encodeURIComponent(selectedTeamId()));
-    }
-
-    apiGet(
-        "/api/alert-groups/activity?" + params.join("&"),
-        function (response) {
-            if (generation !== dashboardLoadGeneration) {
-                return;
-            }
-            renderDashboardActivity(dashboardAsArray(response));
-        },
-        function () {
-            if (generation !== dashboardLoadGeneration) {
-                return;
-            }
-            renderDashboardActivity([], true);
-        }
-    );
+function loadDashboardActivity() {
+    const target = "#dashboard-recent-activity";
+    dashboardMessage(target, "common.loading");
+    dashboardRequest("/api/alert-groups/activity", new URLSearchParams({limit: 6}),
+        renderDashboardActivity, key => dashboardMessage(target, key));
 }
 
-function renderDashboardActivity(events, unavailable) {
-    const target = $("#dashboard-recent-activity");
-    target.empty();
-
+function renderDashboardActivity(events) {
+    const target = $("#dashboard-recent-activity").empty();
     if (!events.length) {
-        target.append(
-            $("<div>")
-                .addClass("overview-empty")
-                .text(
-                    unavailable
-                        ? i18n.t("overview.activity.unavailable")
-                        : i18n.t("overview.activity.none")
-                )
-        );
+        dashboardMessage(target, "overview.activity.none");
         return;
     }
-
     events.forEach(function (event) {
         const group = event.alert_group || {};
         const item = $("<button>")
@@ -839,15 +854,10 @@ function renderDashboardActivity(events, unavailable) {
 }
 
 function loadDashboardOncall() {
-    apiGet(
-        "/api/rotations" + dashboardSelectedTeamQuery(),
-        function (rotations) {
-            renderDashboardOncall(rotations);
-        },
-        function () {
-            renderDashboardOncall([]);
-        }
-    );
+    const target = "#dashboard-oncall-now";
+    dashboardMessage(target, "common.loading");
+    dashboardRequest("/api/rotations", new URLSearchParams(),
+        renderDashboardOncall, key => dashboardMessage(target, key));
 }
 
 function renderDashboardOncall(rotations) {
@@ -932,7 +942,7 @@ function renderDashboardOncall(rotations) {
                 .addClass("overview-list-item overview-list-button dashboard-impact-more")
                 .text(i18n.t("overview.oncall.more", {count: items.length - 6}))
                 .on("click", function () {
-                    navigate("/calendar", true);
+                    navigate(appUrlWithGlobalTeamScope("/calendar"), true);
                 })
         );
     }
@@ -978,6 +988,7 @@ function dashboardSeverityColor(value) {
 function renderDashboardSeveritySplit(alerts) {
     const counts = dashboardGroupCount(alerts, "severity", "unknown");
     const order = ["critical", "high", "warning", "medium", "info", "low", "unknown"];
+    order.push(...Object.keys(counts).filter(key => !order.includes(key)));
     const chartData = dashboardDoughnutData(
         counts,
         order,
@@ -1023,12 +1034,21 @@ function dashboardPriorityColor(value) {
 }
 
 function renderDashboardPrioritySplit(alerts) {
-    const counts = dashboardPriorityCounts(alerts);
-    const order = ["p1", "p2", "p3", "p4", "p5"];
+    const counts = Object.create(null);
+    const priorities = new Map();
+    for (const alert of alerts) {
+        const slug = alertPrioritySlug(alert);
+        counts[slug] = (counts[slug] || 0) + 1;
+        priorities.set(slug, alert);
+    }
+    const order = [...priorities.keys()].sort((a, b) =>
+        alertPriorityOrder(priorities.get(a)) - alertPriorityOrder(priorities.get(b))
+        || a.localeCompare(b)
+    );
     const chartData = dashboardDoughnutData(
         counts,
         order,
-        dashboardPriorityLabel,
+        slug => alertPriorityLabel(priorities.get(slug)),
         dashboardPriorityColor
     );
     const total = chartData.values.reduce(function (sum, value) { return sum + value; }, 0);
@@ -1059,7 +1079,7 @@ function renderDashboardPrioritySplit(alerts) {
 
 function renderDashboardTeamSummary(alerts) {
     const unknownTeam = i18n.t("overview.labels.unknown_team");
-    const teamCounts = {};
+    const teamCounts = Object.create(null);
 
     dashboardActiveAlerts(alerts).forEach(function (alert) {
         const team = alert.team_slug || alert.team_name || unknownTeam;
@@ -1094,7 +1114,7 @@ function renderDashboardTeamSummary(alerts) {
     };
 
     dashboardRenderChart(
-        "teams",
+        "team",
         "#dashboard-team-chart",
         {
             type: "bar",
@@ -1138,86 +1158,50 @@ function dashboardServiceHealthColor(status) {
     return colors[status] || colors.unknown;
 }
 
+const dashboardHealthStates = [
+    "operational", "degraded", "partial_outage", "major_outage", "maintenance", "unknown",
+];
+
 function renderDashboardServiceHealth(rows) {
-    const counts = {};
-    const order = [
-        "major_outage",
-        "partial_outage",
-        "degraded",
-        "maintenance",
-        "operational",
-        "unknown",
-    ];
-
-    rows.forEach(function (row) {
-        const status = row.effective_status || "unknown";
-        if (status === "disabled") {
-            return;
-        }
-        counts[status] = (counts[status] || 0) + 1;
-    });
-
+    const counts = dashboardGroupCount(rows, "effective_status", "unknown");
+    const legend = $("#dashboard-health-legend").empty();
     const chartData = dashboardDoughnutData(
-        counts,
-        order,
-        dashboardImpactStatusLabel,
-        dashboardServiceHealthColor
+        counts, dashboardHealthStates, dashboardImpactStatusLabel, dashboardServiceHealthColor
     );
-    const total = chartData.values.reduce(function (sum, value) { return sum + value; }, 0);
+    const options = dashboardDoughnutOptions(rows.length, i18n.t("overview.charts.services_label"));
+    options.plugins.legend.display = false;
+    options.cutout = "76%";
 
-    dashboardRenderChart(
-        "serviceHealth",
-        "#dashboard-service-health-chart",
-        {
-            type: "doughnut",
-            data: {
-                labels: chartData.labels,
-                datasets: [{
-                    data: chartData.values,
-                    backgroundColor: chartData.colors,
-                    borderWidth: 0,
-                    hoverOffset: 5,
-                }],
-            },
-            options: dashboardDoughnutOptions(
-                total,
-                i18n.t("overview.charts.services_label")
-            ),
-            plugins: [dashboardDoughnutCenterPlugin],
+    for (const status of dashboardHealthStates) {
+        if (!counts[status]) continue;
+        const marker = $("<i>").attr("aria-hidden", "true")
+            .css("color", dashboardServiceHealthColor(status));
+        if (status === "unknown") marker.addClass("fa-solid fa-circle-question");
+        else if (status === "maintenance") marker.addClass("fa-solid fa-wrench");
+        else marker.addClass("fa-solid fa-circle");
+        legend.append($("<div>").attr("data-health", status).append(
+            $("<dt>").append(marker, document.createTextNode(dashboardImpactStatusLabel(status))),
+            $("<dd>").text(counts[status])
+        ));
+    }
+    dashboardRenderChart("serviceHealth", "#dashboard-service-health-chart", {
+        type: "doughnut",
+        data: {
+            labels: chartData.labels,
+            datasets: [{
+                data: chartData.values,
+                backgroundColor: chartData.colors,
+                borderColor: dashboardThemeToken("--md-surface", "#ffffff"),
+                borderWidth: 2,
+                hoverOffset: 3,
+            }],
         },
-        total > 0
-    );
-}
-
-function renderDashboardSystemStatus(alerts, activeAlerts) {
-    const target = $("#dashboard-system-status");
-    const firing = activeAlerts.filter(function (alert) {
-        return alert.status === "firing";
-    }).length;
-
-    if (!alerts.length) {
-        target.text(i18n.t("overview.system.no_alerts"));
-        return;
-    }
-    if (firing > 0) {
-        target.text(i18n.t("overview.system.firing", {count: firing}));
-        return;
-    }
-    if (activeAlerts.length > 0) {
-        target.text(i18n.t("overview.system.acknowledged", {count: activeAlerts.length}));
-        return;
-    }
-    target.text(i18n.t("overview.system.resolved"));
+        options,
+        plugins: [dashboardDoughnutCenterPlugin],
+    }, rows.length > 0);
 }
 
 $(document).on("click", "#reload-dashboard", loadDashboard);
-function dashboardSelectedTeamQuery() {
-    if (typeof selectedTeamId === "function" && selectedTeamId()) {
-        return "?team_id=" + encodeURIComponent(selectedTeamId());
-    }
-
-    return "";
-}
 
 function dashboardDisplayName(name, slug, fallback) {
     return name || slug || fallback || "-";
@@ -1319,43 +1303,41 @@ function dashboardImpactRows(rows) {
         .sort(function (left, right) {
             return dashboardImpactStatusRank(right.effective_status)
                 - dashboardImpactStatusRank(left.effective_status)
-                || Number(right.critical_open_alerts || 0) - Number(left.critical_open_alerts || 0)
-                || Number(right.open_alerts || 0) - Number(left.open_alerts || 0);
+                || Number(right.critical_open_alert_groups || 0) - Number(left.critical_open_alert_groups || 0)
+                || Number(right.open_alert_groups || 0) - Number(left.open_alert_groups || 0);
         });
 }
 
+function dashboardImpactState(key) {
+    dashboardLastServiceRows = [];
+    $("#dashboard-impact-ratio, #dashboard-impacted-services-count").text("—");
+    $("#dashboard-health-legend, #dashboard-health-limit").empty();
+    dashboardDestroyChart("serviceHealth");
+    dashboardChartState("#dashboard-service-health-chart", false, key);
+    dashboardMessage("#dashboard-service-impact", key);
+}
+
 function loadDashboardServiceImpact() {
-    const generation = ++dashboardImpactLoadGeneration;
-
-    if (window.AppLoading && !dashboardImpactHasLoaded) {
-        AppLoading.showBlock(
-            "#dashboard-service-impact",
-            i18n.t("common.loading"),
-            {compact: true}
+    dashboardImpactState("common.loading");
+    // Impact v2 truncates the result before computing its summary.
+    const limit = 500;
+    const params = new URLSearchParams({limit, include_blast_radius: false});
+    dashboardRequest("/api/services/impact", params, function (items) {
+        const rows = items.filter(row => row.enabled !== false && row.effective_status !== "disabled")
+            .map(row => dashboardHealthStates.includes(row.effective_status)
+                ? row : {...row, effective_status: "unknown"});
+        const affected = dashboardImpactRows(rows);
+        dashboardLastServiceRows = rows;
+        const limited = items.length === limit;
+        if (limited) {
+            $("#dashboard-health-limit").text(i18n.t("overview.charts.limit", {count: limit}));
+        }
+        $("#dashboard-impact-ratio").text(affected.length).append(
+            $("<small>").text(" / " + rows.length + (limited ? "+" : ""))
         );
-    }
-
-    apiGet("/api/services/impact" + dashboardSelectedTeamQuery(), function (rows) {
-        if (generation !== dashboardImpactLoadGeneration) {
-            return;
-        }
-
-        const serviceRows = dashboardAsArray(rows);
-
-        dashboardImpactHasLoaded = true;
-        dashboardLastServiceRows = serviceRows.slice();
-        renderDashboardServiceHealth(serviceRows);
-        renderDashboardServiceImpact(dashboardImpactRows(serviceRows));
-    }, function (xhr) {
-        if (generation !== dashboardImpactLoadGeneration) {
-            return;
-        }
-
-        if (!dashboardImpactHasLoaded && window.AppLoading) {
-            AppLoading.clear("#dashboard-service-impact");
-        }
-        showApiError(xhr);
-    });
+        renderDashboardServiceHealth(rows);
+        renderDashboardServiceImpact(affected);
+    }, dashboardImpactState);
 }
 
 function renderDashboardServiceImpact(rows) {
@@ -1384,7 +1366,7 @@ function renderDashboardServiceImpact(rows) {
                 .addClass("overview-list-item overview-list-button dashboard-impact-more")
                 .text(i18n.t("overview.impact.more", {count: rows.length - 5}))
                 .on("click", function () {
-                    navigate("/services", true);
+                    navigate(appUrlWithGlobalTeamScope("/services"), true);
                 })
         );
     }
@@ -1408,7 +1390,7 @@ function renderDashboardServiceImpactItem(row) {
             + String(row.effective_status || "unknown").replace(/_/g, "-")
         )
         .on("click", function () {
-            navigate("/services", true);
+            navigate(appUrlWithGlobalTeamScope("/services"), true);
         });
 
     item.append(
@@ -1597,11 +1579,9 @@ function dashboardBuildImpactIssue(row, rootCause, path, index) {
 }
 
 document.addEventListener("incidentrelay:theme-change", function () {
+    if (!AlertFilterState.isActive("dashboard")) return;
     if (dashboardLastAlerts.length) {
-        renderDashboardActivityTrend(dashboardLastAlerts);
-        renderDashboardSeveritySplit(dashboardLastAlerts);
-        renderDashboardPrioritySplit(dashboardLastAlerts);
-        renderDashboardTeamSummary(dashboardLastAlerts);
+        renderDashboardAlertCharts(dashboardLastAlerts);
     }
 
     if (dashboardLastServiceRows.length) {

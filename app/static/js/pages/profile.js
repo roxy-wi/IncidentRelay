@@ -583,6 +583,7 @@ function saveActiveGroup() {
             group_id: groupId ? Number(groupId) : null,
         },
         function (user) {
+            invalidateAlertsAccess();
             currentUser = user;
             if (user.interface_style !== document.documentElement.dataset.interfaceStyle) {
                 window.location.reload();

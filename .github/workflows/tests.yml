@@ -113,6 +113,10 @@ jobs:
             tests/ux/test_escalation_role_browser.py \
             tests/ux/test_searchable_selects_browser.py \
             tests/ux/test_alert_explain_orchestration_browser.py \
+            tests/ux/test_alert_drawer_browser.py \
+            tests/ux/test_alert_invalidation_browser.py \
+            tests/ux/test_dashboard_filters_browser.py \
+            tests/ux/test_open_p1_browser.py \
             --junitxml=pytest-browser-results.xml
 
       - name: Upload test reports

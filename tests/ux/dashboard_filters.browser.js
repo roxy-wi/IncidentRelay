@@ -46,6 +46,39 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         assert.deepEqual(styles[0], styles[1], "new and existing filters must share their appearance");
         assert.equal(await page.evaluate(id => document.getElementById(id).tomselect.settings.maxItems, involvementId), 1);
     }
+    async function checkDashboardContrast(scheme) {
+        const readings = await page.evaluate(async scheme => {
+            const buttons = [...document.querySelectorAll(".dashboard-area-active .card-header-actions .btn")];
+            function luminance(color) {
+                // Chrome serializes color-mix() as color(srgb ...) with unit channels.
+                const scale = color.startsWith("color(srgb ") ? 1 : 255;
+                const [r, g, b] = color.match(/[\d.]+/g).map(Number).map(value => {
+                    const channel = value / scale;
+                    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+                });
+                return r * 0.2126 + g * 0.7152 + b * 0.0722;
+            }
+            // Sample the switch itself. A final screenshot misses the grey-on-grey frames.
+            const minimum = {};
+            const start = performance.now();
+            document.documentElement.dataset.colorScheme = scheme;
+            do {
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                for (const button of buttons) {
+                    const style = getComputedStyle(button);
+                    const fg = luminance(style.color);
+                    const bg = luminance(style.backgroundColor);
+                    const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+                    minimum[button.id] = Math.min(minimum[button.id] ?? Infinity, ratio);
+                }
+            } while (performance.now() - start < 200);
+            return minimum;
+        }, scheme);
+        for (const name of ["my-alerts", "all-alerts", "toggle-filters", "reset-filters", "view-alerts"]) {
+            const ratio = readings["dashboard-" + name];
+            assert.ok(ratio >= 4.5, scheme + " " + name + " text contrast " + ratio);
+        }
+    }
     async function openFilters() {
         if (await page.locator("#dashboard-toggle-filters").getAttribute("aria-expanded") !== "true") {
             await page.locator("#dashboard-toggle-filters").click();
@@ -141,14 +174,27 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await page.locator("#dashboard-reset-filters").click();
         await dashboardRows(all);
         assert.equal(await page.locator("#dashboard-alert-filters").isVisible(), false);
-        await page.waitForFunction(() => dashboardHasLoaded && dashboardImpactHasLoaded);
-        const overview = await page.evaluate(() => ({generation: dashboardLoadGeneration, impact: dashboardImpactLoadGeneration,
-            summary: document.querySelector("#overview-alerts-summary").textContent, system: document.querySelector("#dashboard-system-status").textContent}));
+        await page.waitForFunction(() => !jQuery.active);
+        const snapshot = () => page.evaluate(() => ({
+            summary: document.querySelector("#overview-alerts-summary").textContent,
+            incidents: document.querySelector("#dashboard-incidents").textContent,
+            health: document.querySelector("#dashboard-health-legend").textContent,
+        }));
+        const overview = await snapshot();
+        const widgetReads = [];
+        function trackWidgets(request) {
+            const url = new URL(request.url());
+            if (["/api/services/impact", "/api/incidents", "/api/rotations", "/api/alert-groups/activity"].includes(url.pathname)
+                || (url.pathname === "/api/alert-groups" && url.searchParams.get("page_size") === "100")) {
+                widgetReads.push(url.pathname);
+            }
+        }
+        page.on("request", trackWidgets);
         await page.locator("#dashboard-my-alerts").click();
         await dashboardRows(mine);
-        assert.deepEqual(await page.evaluate(() => ({generation: dashboardLoadGeneration, impact: dashboardImpactLoadGeneration,
-            summary: document.querySelector("#overview-alerts-summary").textContent, system: document.querySelector("#dashboard-system-status").textContent})), overview,
-        "personal filters must not reload or alter global widgets");
+        page.off("request", trackWidgets);
+        assert.deepEqual(widgetReads, [], "personal filters must not reload global widgets");
+        assert.deepEqual(await snapshot(), overview, "personal filters must not alter global widgets");
         await openFilters();
         await assertMatchingFilterStyle("dashboard-involvement-filter", "dashboard-service-filter");
         await setService(f.service);
@@ -161,10 +207,12 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await page.locator(".dashboard-area-active").screenshot({path: path.join(f.screenshots, "filters-desktop.png")});
         await page.keyboard.press("Escape");
         await page.locator("#dashboard-toggle-filters").focus();
-        await page.evaluate(() => { document.documentElement.dataset.colorScheme = "dark"; });
+        await page.locator("#dashboard-all-alerts").hover();
+        await checkDashboardContrast("dark");
+        await page.mouse.move(0, 0);
         await assertMatchingFilterStyle("dashboard-involvement-filter", "dashboard-service-filter");
         await page.locator(".dashboard-area-active").screenshot({path: path.join(f.screenshots, "filters-dark.png")});
-        await page.evaluate(() => { document.documentElement.dataset.colorScheme = "light"; });
+        await checkDashboardContrast("light");
 
         // Common filters follow menu navigation in both directions and survive reloads.
         await menu("/alerts");

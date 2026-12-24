@@ -1,19 +1,24 @@
-<script src="/static/js/pages/dashboard.js?v=753aa382bbc4"></script>
+<script src="/static/js/pages/dashboard.js?v=8203d2afd288"></script>
 <div class="first-div-page-layout page-stack dashboard-page">
   {% set summary_id = "overview-alerts-summary" %}
   {% include 'pages/include/alerts_summary_grid.html' %}
+
+  <section class="card dashboard-incidents" aria-labelledby="dashboard-incidents-title">
+    <div class="card-header">
+      <h2 id="dashboard-incidents-title">{{ _('overview.active.title') }}
+        <span class="overview-count-badge" id="dashboard-incident-count">—</span>
+      </h2>
+      <a href="/incidents" class="dashboard-all-link">{{ _('overview.incidents.all') }} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+    </div>
+    <div id="dashboard-incidents" class="dashboard-list"></div>
+  </section>
 
   <section class="dashboard-overview-grid">
     <div class="card dashboard-chart-card dashboard-area-trend">
       <div class="card-header">
         <div>
           <h2>{{ _('overview.charts.activity_title') }}</h2>
-          <div class="card-subtitle">{{ _('overview.charts.activity_subtitle') }}</div>
-        </div>
-
-        <div class="card-header-actions">
-          <span id="dashboard-loading-indicator"></span>
-          <button id="reload-dashboard" type="button" class="btn btn-small btn-reload">{{ _('common.reload') }}</button>
+          <div class="card-subtitle"><span id="dashboard-activity-sample"></span></div>
         </div>
       </div>
 
@@ -29,7 +34,7 @@
       <div class="card-header">
         <div>
           <h2>{{ _('overview.charts.service_health_title') }}</h2>
-          <div class="card-subtitle">{{ _('overview.charts.service_health_subtitle') }}</div>
+          <div class="card-subtitle">{{ _('overview.charts.service_health_subtitle') }} <span id="dashboard-health-limit"></span></div>
         </div>
 
         <a href="/services" class="btn btn-small">
@@ -37,28 +42,19 @@
         </a>
       </div>
 
-      <div class="dashboard-chart-host dashboard-chart-host-donut dashboard-health-chart-host">
-        <canvas id="dashboard-service-health-chart"></canvas>
-        <div id="dashboard-service-health-chart-empty" class="overview-empty is-hidden">
-          {{ _('overview.empty.no_data') }}
+      <div class="dashboard-health-body">
+        <div class="dashboard-chart-host dashboard-health-chart-host">
+          <canvas id="dashboard-service-health-chart" aria-hidden="true"></canvas>
+          <div id="dashboard-service-health-chart-empty" class="overview-empty is-hidden"></div>
         </div>
-      </div>
-
-      <div class="dashboard-health-summary">
-        <div class="dashboard-status-icon">●</div>
-        <div>
-          <div class="dashboard-health-summary-label">{{ _('overview.system.title') }}</div>
-          <div id="dashboard-system-status" class="dashboard-status-text">
-            {{ _('overview.system.waiting') }}
-          </div>
-        </div>
+        <dl id="dashboard-health-legend"></dl>
       </div>
     </div>
 
     <div class="card dashboard-active-card dashboard-area-active">
       <div class="card-header">
         <div>
-          <h2>{{ _('overview.active.title') }}</h2>
+          <h2>{{ _('overview.groups.title') }}</h2>
           <div class="card-subtitle">
             {{ _('overview.active.subtitle') }}
           </div>
@@ -125,7 +121,7 @@
           <h2>{{ _('overview.impact.title') }}</h2>
           <div class="card-subtitle">
             {{ _('overview.impact.subtitle') }}
-            <span id="dashboard-impacted-services-count" class="overview-count-badge">0</span>
+            <span id="dashboard-impacted-services-count" class="overview-count-badge">—</span>
           </div>
         </div>
 
@@ -141,7 +137,7 @@
       <div class="card-header">
         <div>
           <h2>{{ _('overview.charts.distribution_title') }}</h2>
-          <div class="card-subtitle">{{ _('overview.charts.distribution_subtitle') }}</div>
+          <div class="card-subtitle">{{ _('overview.charts.distribution_subtitle') }} <span class="dashboard-sample"></span></div>
         </div>
       </div>
 
@@ -177,7 +173,7 @@
         <div>
           <h2>{{ _('overview.charts.team_title') }}</h2>
           <div class="card-subtitle">
-            {{ _('overview.charts.team_subtitle') }}
+            {{ _('overview.charts.team_subtitle') }} <span class="dashboard-sample"></span>
           </div>
         </div>
       </div>

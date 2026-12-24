@@ -1,6 +1,9 @@
 <div class="open-p1" data-enabled="{{ 'true' if open_p1_enabled else 'false' }}" hidden>
     <a class="open-p1-total" target="_blank" rel="noopener"></a>
-    <span class="open-p1-scope"></span>
+    <div class="open-p1-context">
+        <span class="open-p1-scope"></span>
+        <small class="inbox-order-note" role="status" hidden>{{ _('alerts.inbox.order_held') }}</small>
+    </div>
     <details class="open-p1-preview">
         <summary></summary>
         <div class="open-p1-panel">

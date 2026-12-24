@@ -150,7 +150,7 @@
                 <strong id="alerts-bulk-selected-count" aria-live="polite"></strong>
                 <button type="button" id="alerts-clear-selection" class="btn btn-secondary btn-small">{{ _('alerts.bulk.clear') }}</button>
                 {% for action, style in [('ack', 'warning'), ('shelve', 'secondary'), ('unshelve', 'secondary'), ('resolve', 'resolve')] %}
-                <button type="button" id="alerts-{{ action }}-selected" class="btn btn-{{ style }} btn-small"></button>
+                <button type="button" id="alerts-{{ action }}-selected" data-bulk-action="{{ action }}" class="btn btn-{{ style }} btn-small"></button>
                 {% endfor %}
                 <button type="button" id="alerts-merge-selected" class="btn btn-secondary btn-small">{{ _('alerts.bulk.merge') }}</button>
             </div>

@@ -15,6 +15,18 @@
     flex-shrink: 0;
 }
 
+/* Keep the signal visible even when the changed group is outside the viewport.
+   The drawer has its own strip outside its scrolling body. */
+.page:has(> #view-alerts.view-visible) > .open-p1:not([hidden]) {
+    position: sticky;
+    top: var(--ir-alerts-header, 0px);
+    z-index: 35;
+}
+
+html:has(#view-alerts.view-visible) {
+    scroll-padding-top: calc(var(--ir-alerts-header, 0px) + var(--ir-alerts-strip, 0px));
+}
+
 .open-p1-total,
 .open-p1-panel a {
     color: var(--ir-action);
@@ -30,10 +42,27 @@
     color: var(--ir-secondary-text);
 }
 
-.open-p1-scope {
+.open-p1-context {
+    min-width: 0;
+}
+
+.open-p1-scope,
+.inbox-order-note:not([hidden]) {
+    display: block;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.inbox-order-note {
+    color: var(--ir-action);
+    font-weight: 600;
+    font-size: .6875rem;
+}
+
+#alerts-table .inbox-gap td {
+    padding: 0;
+    border: 0;
 }
 
 .open-p1-freshness {
@@ -124,7 +153,7 @@
         gap: 0 .375rem;
     }
 
-    .open-p1-scope {
+    .open-p1-context {
         grid-column: 2;
     }
 

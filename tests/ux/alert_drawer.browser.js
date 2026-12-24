@@ -5,9 +5,9 @@ const { chromium } = require("playwright");
 const f = JSON.parse(process.env.ALERT_DRAWER_FIXTURE);
 const errors = [];
 
-async function openPage(browser, token) {
+async function openPage(browser, token, options = {}) {
     const context = await browser.newContext({
-        baseURL: f.baseUrl, viewport: {width: 1440, height: 900}, serviceWorkers: "block"
+        baseURL: f.baseUrl, viewport: {width: 1440, height: 900}, serviceWorkers: "block", ...options
     });
     await context.addCookies([
         {name: "incidentrelay_jwt", value: token, url: f.baseUrl},
@@ -174,8 +174,8 @@ async function checkBulk(page) {
     await page.evaluate(() => loadAlerts());
     await checkbox(d).waitFor({state: "detached"});
     assert.deepEqual(await selected(), []);
-    await confirm.click();
-    await result.locator("li").nth(1).waitFor();
+    await confirm.waitFor({state: "hidden"});
+    assert.match(await result.innerText(), /list changed/i);
     assert.deepEqual(writes, [a, b, c, b, c]);
     await page.waitForFunction(() => window.jQuery.active === 0);
     await page.unroute("**/api/alert-groups?*");
@@ -224,6 +224,11 @@ async function checkBulk(page) {
         const page = await openPage(browser, f.responder);
         await checkDrawer(page, false);
         await checkLateResponse(page);
+        const mobile = await openPage(browser, f.responder, {
+            hasTouch: true, isMobile: true, viewport: {width: 390, height: 844}
+        });
+        await require("./alert_queue.browser.js")(mobile, f);
+        await mobile.context().close();
         await checkBulk(page);
         assert.deepEqual(errors, []);
     } finally {

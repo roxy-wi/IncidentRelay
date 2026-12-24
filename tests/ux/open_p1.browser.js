@@ -127,6 +127,28 @@ const f = JSON.parse(process.env.OPEN_P1_FIXTURE);
             });
             assert.equal(layout.overflow, false, "inbox must fit at " + width);
             assert.ok(layout.visible >= minimum, "only " + layout.visible + " complete filtered rows at " + width);
+
+            // An off-screen P1 can change while the operator is reading a later row.
+            // A sticky desktop header may cover an otherwise visible element.
+            const toggle = page.locator("#alerts-table .alert-row-toggle").nth(10);
+            await toggle.evaluate(el => el.scrollIntoView({block: "center", behavior: "instant"}));
+            await toggle.focus();
+            await page.evaluate(() => loadAlerts());
+            await page.waitForFunction(() => window.jQuery.active === 0);
+            const visible = await strip.evaluate(el => {
+                const header = document.querySelector("header.topbar");
+                const top = getComputedStyle(header).position === "sticky"
+                    ? header.getBoundingClientRect().bottom : 0;
+                return scrollY > 0 && ["summary", ".open-p1-total", ".open-p1-freshness"].every(selector => {
+                    const item = el.querySelector(selector);
+                    const box = item.getBoundingClientRect();
+                    return box.top >= top - 0.5 && box.bottom <= innerHeight &&
+                        item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+                });
+            });
+            assert.ok(visible, "critical signal hidden on scroll at " + width);
+            assert.ok(await toggle.evaluate(el => el === document.activeElement));
+            await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
         }
         await page.locator("#alerts-toggle-filters").click();
         await page.locator("#alerts-sort").waitFor();
