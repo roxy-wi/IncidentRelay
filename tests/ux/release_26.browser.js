@@ -74,6 +74,14 @@ const fixture = JSON.parse(process.env.RELEASE_26_FIXTURE);
             if (name === "rotations") {
                 await page.waitForFunction(() => Array.from(document.querySelectorAll("#rotations-table > tr")).every(row =>
                     row.querySelector("[data-rotation-health-id]")?.dataset.rotationHealthId === row.dataset.rotationId));
+                const teams = page.locator("#rotations-table .team-pill");
+                assert.equal(await teams.count(), 2);
+                assert.ok(await teams.evaluateAll(badges => badges.every(badge => {
+                    const style = getComputedStyle(badge);
+                    const role = badge.parentElement.querySelector(".row-subtitle");
+                    return style.backgroundColor !== "rgba(0, 0, 0, 0)" && style.borderLeftStyle === "solid"
+                        && Math.abs(badge.getBoundingClientRect().left - role.getBoundingClientRect().left) < 1;
+                })), "Team badges should be visible and aligned with their role");
             }
             assert.equal(await page.locator(pager + "-page-from").textContent(), "26");
             assert.equal(await page.locator(pager + "-next-page").isDisabled(), true);

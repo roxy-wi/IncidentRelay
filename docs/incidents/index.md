@@ -22,6 +22,16 @@ Resolving a technical group does not automatically resolve or close the Incident
 A linked group reopening can move a `resolved` or `monitoring` Incident back to
 `investigating`; explicit closure remains an operational decision.
 
+## Hand over an incident
+
+Open **Incidents**, choose the incident by ID and confirm its team and service in **Incident details**. Check the workflow status next to the title before handing over.
+
+![Journal in dark mode showing the timeline, incident owner and two open linked P1 groups](../images/ui-2.7.1/incident.png)
+
+1. Compare **Open P1** with **Linked P1**. The [team-wide count](../usage/alerts.md) is 3 in the example. Two open P1 groups are linked to this incident. **Alerts** lists all four visible linked groups, including other priorities or states. If the links fail to load, refresh before drawing conclusions.
+2. Confirm the **Incident owner** in **Incident details**. Irene Reed coordinates the incident. Alex Parker is the **Alert recipient** for group #1, `HighErrorRate`. Reassigning the incident leaves that technical assignment in place.
+3. Review **Timeline** for events and **Comments** for the operational discussion. Record the next action and who will take it. Use **Alerts** to follow a group ID for technical work. Check affected services and participants before changing the workflow status or closing the incident.
+
 ## Workspace and APIs
 
 The workspace at `/incidents/<id>` brings together the workflow, assignments,
@@ -45,7 +55,7 @@ Workspace and collaboration timestamps use explicit UTC; the UI formats local ti
 
 ## AlertGroup link types
 
-In **Linked AlertGroups**, a responder can choose the link type when adding a group
+On the **Alerts** tab, a responder can choose the link type when adding a group
 or change it using the selector next to an existing group. Use `primary` for the
 main signal, `related` for additional context, `symptom` for an observed effect
 and `duplicate` for a group that reports the same problem. Only one active link

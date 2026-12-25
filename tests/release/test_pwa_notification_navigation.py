@@ -1,5 +1,7 @@
-"""Regression guards for the mobile notification-to-alert-details flow."""
+"""Regression guards for PWA installation and navigation from notifications."""
 
+import json
+import struct
 from pathlib import Path
 
 
@@ -13,6 +15,23 @@ INDEX_TEMPLATE = Path("app/templates/index.html").read_text(encoding="utf-8")
 ALERT_DETAILS_TEMPLATE = Path(
     "app/templates/pages/include/alerts_modal.html"
 ).read_text(encoding="utf-8")
+
+
+def test_install_screenshots_match_manifest_and_offline_cache():
+    """Keep both installation previews available at their advertised dimensions."""
+    manifest = json.loads(Path("app/static/manifest.webmanifest").read_text(encoding="utf-8"))
+    assert {shot["form_factor"] for shot in manifest["screenshots"]} == {"wide", "narrow"}
+    for shot in manifest["screenshots"]:
+        src = shot["src"]
+        assert src.startswith("/static/images/pwa/screenshots/")
+        assert shot["type"] == "image/png"
+        with (Path("app") / src.lstrip("/")).open("rb") as image:
+            header = image.read(24)
+        assert header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR"
+        width, height = struct.unpack(">II", header[16:24])
+        assert shot["sizes"] == f"{width}x{height}", src
+        assert (width > height) == (shot["form_factor"] == "wide")
+        assert f'"{src}"' in SERVICE_WORKER
 
 
 def test_direct_route_shell_is_rendered_before_authenticated_bootstrap():

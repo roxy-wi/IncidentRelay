@@ -23,7 +23,7 @@ Incoming integrations create or update alerts in IncidentRelay. They are selecte
 | Source              | Endpoint                                   | Documentation                                             |
 |---------------------|--------------------------------------------|-----------------------------------------------------------|
 | Alertmanager        | `POST /api/integrations/alertmanager`      | [Alertmanager](alertmanager.md)                           |
-| AWS SNS/Cloud watch | `POST /api/integrations/aws-sns`           | [AWS SNS/Cloud watch](integrations/aws-sns-cloudwatch.md) |
+| AWS SNS/Cloud watch | `POST /api/integrations/aws-sns`           | [AWS SNS/Cloud watch](aws-sns-cloudwatch.md)              |
 | Grafana             | `POST /api/integrations/grafana`           | [Grafana](grafana.md)
 | OpenSearch Alerting | `POST /api/integrations/opensearch`        | [OpenSearch](opensearch.md) |
 | Kibana Alerting     | `POST /api/integrations/kibana`            | [Kibana](kibana.md) |                                     |

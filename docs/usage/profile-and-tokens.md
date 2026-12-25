@@ -19,7 +19,13 @@ Choose a style in **Profile → Interface → Appearance** and save your profile
 
 Choose **Table density** in the same profile section. **Normal** uses the style’s usual spacing. **Compact** reduces the vertical spacing in tables. The choice follows your account across groups and styles. On a phone, use the bottom bar for Overview, Alerts and Incidents. Open the navigation menu for the full list of pages.
 
-Set **Default group appearance** when creating or editing a group. Members who choose **Use active group’s theme** follow that setting when they switch groups. With no active group or available group style, IncidentRelay uses Classic. Choosing a specific style in the profile applies it across groups. Console provides compact tables and green navigation accents in both color modes.
+Set **Default group appearance** when creating or editing a group. Members who choose **Use active group’s theme** follow that setting when they switch groups. With no active group or available group style, IncidentRelay uses Classic. Choosing a specific style in the profile applies it across groups.
+
+![Profile interface settings with Classic, system colors and normal table spacing](../images/ui-2.7.1/profile.png)
+
+Classic uses blue accents. Console uses green accents and tighter rows. Journal uses serif headings and expandable alert titles. The same pages and actions are available in all three styles, subject to your permissions. Try [Overview and Alerts](alerts.md) and the [incident workspace](../incidents/index.md) before choosing a style for a group.
+
+For API clients, `GET /api/profile` returns the effective `interface_density`. In `PUT /api/profile`, send `"interface_density": "compact"` for tighter tables, `"normal"` for normal spacing or `null` to reset. Omit the field to keep its value. Set `interface_style` to `null` to follow the group. The separate `theme` field accepts `system`, `light` and `dark`.
 
 ### Install a theme
 
@@ -39,7 +45,9 @@ Create `app/static/themes/north-sea/theme.css` on the server. The directory name
 
 Reload the profile. **North sea** now appears in the selector. For a custom display name, add an optional `names.json` beside the CSS, for example `{"en": "North Sea", "ru": "Северное море"}`. The profile uses the current language, then English, then the directory name.
 
-For layout changes, copy the `journal` directory under a new name. It includes table spacing, navigation and expandable alert titles (`--ir-alert-title-layout: expandable`). Only the selected theme is loaded over Classic. Use relative paths for accompanying assets. Deploy the same directory to each web instance and its static file server. For containers, include it in the image or mount the individual theme directory. Changes take effect on the next page load. Removing a selected theme restores Classic for the affected users.
+For layout changes, copy the `journal` directory under a new name. It includes table spacing, navigation and expandable alert titles (`--ir-alert-title-layout: expandable`). Only the selected theme is loaded over Classic. Use relative paths for accompanying assets. Deploy the same directory to each web instance and its static file server. For containers, include it in the image or mount the individual theme directory. Changes take effect on the next page load. If a personal style disappears, IncidentRelay tries the accessible active group’s installed default, then Classic.
+
+After upgrading, check both color modes and densities. Use `--ir-cell-space` for row spacing and `--ir-focus` for keyboard focus. Avoid global overrides of `.ui-pill` or `.ir-handling` that hide the status icon or make it look like the P1 badge. At 320 px and at 200% zoom, check that the group ID, priority, status and actions remain reachable by keyboard.
 
 ## User color
 

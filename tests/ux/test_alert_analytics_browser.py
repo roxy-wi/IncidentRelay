@@ -13,6 +13,7 @@ from werkzeug.serving import make_server
 
 from app.login import create_access_token
 from app.modules.common import utc_now
+from app.modules.db import incidents_repo
 from tests.alerts.test_alert_analytics import _analytics_group
 from tests.factories import create_group, create_route, create_service, create_team, create_user
 
@@ -21,6 +22,7 @@ from tests.factories import create_group, create_route, create_service, create_t
     os.environ.get("INCIDENTRELAY_BROWSER_TESTS") != "1", reason="Enable browser tests"
 )
 def test_alert_analytics_browser(app, db):
+    incidents_repo.ensure_default_priorities()
     group = create_group()
     team = create_team(group)
     service = create_service(team)

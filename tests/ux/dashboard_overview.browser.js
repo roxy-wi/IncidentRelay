@@ -73,6 +73,39 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         assert.ok(chart[0].filled);
         assert.ok(chart.every(s => s.curve === "monotone" && s.points.length === 8));
         assert.equal(chart.flatMap(s => s.points).reduce((a, b) => a + b), 100);
+        const themeChanges = await page.evaluate(() => {
+            const builds = [];
+            const observer = {
+                id: "countDashboardRenders",
+                afterInit(chart) { builds.push(chart.canvas.id); },
+            };
+            Chart.register(observer);
+            try {
+                return ["dark", "light", "dark", "light"].map(mode => {
+                    builds.length = 0;
+                    AppTheme.apply(mode);
+                    const trend = Chart.getChart("dashboard-activity-chart");
+                    const styles = getComputedStyle(document.documentElement);
+                    return {
+                        activity: builds.filter(id => id === "dashboard-activity-chart").length,
+                        health: builds.filter(id => id === "dashboard-service-health-chart").length,
+                        line: trend.data.datasets[0].borderColor,
+                        primary: styles.getPropertyValue("--md-primary").trim(),
+                        grid: trend.options.scales.y.grid.color,
+                        border: styles.getPropertyValue("--md-border").trim(),
+                    };
+                });
+            } finally {
+                Chart.unregister(observer);
+            }
+        });
+        for (const change of themeChanges) {
+            assert.equal(change.activity, 1);
+            assert.equal(change.health, 1);
+            assert.equal(change.line, change.primary);
+            assert.equal(change.grid, change.border);
+        }
+        assert.notEqual(themeChanges[0].line, themeChanges[1].line);
         assert.match(await text("#dashboard-impact-ratio"), /\/ 3$/);
         assert.equal(await text('[data-health="maintenance"] dd'), "1");
         assert.equal(await text('[data-health="unknown"] dd'), "1");

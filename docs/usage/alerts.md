@@ -11,6 +11,18 @@ An alert group is the incident-level object. It is the object that users acknowl
 
 A child alert is the concrete signal inside the group. For example, three `DiskFull` alerts from three hosts can be shown as one alert group with three child alerts.
 
+## Start a shift on Overview
+
+Check the team selector before reading the counters. In this example **12** groups are firing and **3** open groups have priority P1. The counts measure different things. Of those three P1 groups, one is firing, one is acknowledged and one is silenced. Use **My alerts** to narrow the table, then **View all** to continue in Alerts.
+
+![Overview in Console showing group counts, recent activity and services for the selected scope](../images/ui-2.7.1/dashboard.png)
+
+### Check open P1 groups
+
+**Open P1** on Overview, Alerts and the [incident workspace](../incidents/index.md) counts groups in the selected team or all accessible teams. It includes `firing`, `acknowledged` and `silenced` groups. [Shelving](shelving.md) alone does not remove a group from the count. Search, personal filters and pagination only narrow the table. **P1 disabled** means the priority is unavailable.
+
+Select the count to open the filtered list in another tab. **Preview** shows up to 25 groups. It can flag a rising total or a previously visible group moving to P1 between comparable successful checks. Changes between checks or outside the observed rows can go unseen. **Mark changes viewed** clears the changes shown in the preview without acknowledging or assigning any group.
+
 ## Personal filters on the dashboard
 
 The active alerts card has **My alerts / All alerts** buttons. **My alerts** shows alert groups assigned to you, or linked to an Incident where you are a responder or an active stakeholder. **Filters** opens the involvement selector and the existing service filter. Select several services to include any of them; service, involvement and the global Team selector are combined using AND.
@@ -27,6 +39,20 @@ The Alerts page also exposes **Involvement**. The API accepts `GET /api/alert-gr
 - `any`: any of the above, without duplicate alert groups.
 
 Removed Incident links do not count. Closed Incidents can still provide membership when searching historical alert groups. Personal filters never expand team access; without a user identity they return no groups. Existing `assigned_to_me=true` requests still work; if both parameters are supplied, their conditions are combined using AND.
+
+## Work through the inbox
+
+Open **Alerts → Inbox** for the queue. **Analytics** contains the charts. Use **Filters** to narrow the list. On wide screens, **Mine** is a shortcut. Sort by a column heading. Use the arrow beside a title to expand the row, or the ID to open the group and its actions.
+
+On a phone or narrow window, open **…** (**Alert actions**) beside the refresh button for **Auto refresh**, **Explain trace** and **Create incident**, subject to your permissions. The circular arrow still refreshes the inbox directly.
+
+![Classic inbox sorted by priority with silenced, acknowledged and firing P1 groups](../images/ui-2.7.1/alerts.png)
+
+Read the status text and icon separately from the red P1 badge. **Firing** is amber, **Acknowledged** blue, **Resolved** green and **Silenced** gray. The clock marks **Shelved**. Check the ID and team again before acting, especially after filtering or selecting multiple groups.
+
+- The refresh button checks both the inbox and P1. Auto refresh runs every 30 seconds when enabled. Each area shows its own last successful check. If a refresh fails, the previous value may be stale. A dash means no value is available. Retry in the same team before relying on the count.
+- **Order held** means that moving rows would interrupt your work. Existing rows can still change status. Finish scrolling, close expanded details or the preview, and move the pointer and keyboard focus away from the table to let pending changes settle.
+- The **Alert recipient** handles the technical group. The **Incident owner** coordinates the response. Confirm which record you are editing before changing an assignment.
 
 ## Searching alerts
 

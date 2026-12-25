@@ -107,6 +107,7 @@ function registerIncidentRelayServiceWorker() {
         return;
     }
 
+    let controlled = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.register("/service-worker.js", {
         scope: "/"
     }).then(function (registration) {
@@ -141,12 +142,17 @@ function registerIncidentRelayServiceWorker() {
             return;
         }
 
-        incidentRelayPwaRefreshing = true;
-
         navigator.serviceWorker.ready.then(function (registration) {
             syncIncidentRelayServiceWorkerLocale(registration);
         });
 
+        // The first claim takes over a network-loaded page. Keep its unsaved input.
+        if (!controlled) {
+            controlled = true;
+            return;
+        }
+
+        incidentRelayPwaRefreshing = true;
         window.location.reload();
     });
 

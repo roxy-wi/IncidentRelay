@@ -2,8 +2,10 @@
 <html lang="{{ current_locale }}" data-theme="{{ current_theme }}" data-interface-style="{{ current_interface_style }}">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ _('swagger.title') }}</title>
     <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/swagger.css', v='095abcdf40a9') }}">
     {% include "pages/include/interface_theme.html" %}
 </head>
 <body class="api-docs">

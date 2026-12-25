@@ -7,6 +7,7 @@ description: Common day-to-day IncidentRelay workflows.
 
 This section describes user-owned settings and daily personal workflows:
 
+- [Overview, the alert inbox and open P1 groups](alerts.md)
 - [Profile and Personal API Tokens](profile-and-tokens.md)
 - [Browser Push](browser-push.md)
 - [Alert Shelving](shelving.md)

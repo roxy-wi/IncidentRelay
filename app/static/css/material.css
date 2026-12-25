@@ -1257,6 +1257,12 @@ body.md-theme .severity-pill {
   white-space: nowrap;
 }
 
+body.md-theme .team-pill {
+  color: var(--md-text);
+  background: var(--md-surface-soft);
+  border: 1px solid var(--md-border);
+}
+
 body.md-theme .badge-info,
 body.md-theme .pill-info,
 body.md-theme .severity-info {
@@ -1781,6 +1787,7 @@ body.md-theme .modal-footer {
 
 body.md-theme .app-modal-close,
 body.md-theme .modal-close {
+  flex-shrink: 0;
   width: 36px;
   height: 36px;
   min-height: 36px;
@@ -2104,10 +2111,22 @@ body.md-theme .json-editor-textarea:focus {
   box-shadow: inset 0 0 0 2px rgba(96, 165, 250, 0.45);
 }
 
+body.md-theme .matcher-editor-header,
+body.md-theme .matcher-editor-actions {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
 body.md-theme .matcher-editor-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+body.md-theme .matcher-editor-actions .btn {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
 }
 
 body.md-theme .matcher-editor-textarea.field-error {
@@ -3363,7 +3382,7 @@ body.md-theme .profile-interface-fields .form-field {
   min-width: 0;
 }
 
-body.md-theme .profile-interface-fields .form-field > span:first-child {
+body.md-theme .profile-interface-fields .form-field > :is(span, label):first-child {
   display: block;
 }
 
@@ -3553,6 +3572,12 @@ body.md-theme .account-profile-link {
 
 body.md-theme .account-profile-link:hover { text-decoration: underline; }
 
+body.md-theme .notification-center-panel {
+  overflow-wrap: anywhere;
+}
+
+body.md-theme .notification-center-actions { flex-wrap: wrap; }
+
 @media (max-width: 980px) {
   body.md-theme.nav-open { overflow: hidden; }
   body.md-theme .app-sticky-x-scroll {
@@ -3598,6 +3623,14 @@ body.md-theme .account-profile-link:hover { text-decoration: underline; }
   body.md-theme .topbar-user-text { display: none; }
   body.md-theme .account-controls { position: static; }
   body.md-theme .account-panel { right: 12px; top: 54px; }
+  /* Anchor to the topbar instead of the bell, which has logout to its right. */
+  body.md-theme .notification-center-root { position: static; }
+  body.md-theme .notification-center-panel {
+    top: 54px;
+    right: 16px;
+    width: min(420px, calc(100vw - 32px));
+    max-height: min(560px, calc(100dvh - 128px));
+  }
   body.md-theme .mobile-nav {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

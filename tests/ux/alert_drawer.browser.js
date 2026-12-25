@@ -55,6 +55,11 @@ async function checkDrawer(page, readOnly) {
         assert.equal(rect.height, 844);
         assert.ok(width === 1440 ? rect.width < width * 0.75 : rect.width === width);
         assert.ok(await drawer.locator(".app-modal-body").evaluate(el => el.scrollWidth <= el.clientWidth));
+        if (width <= 390) {
+            const columns = await drawer.locator("#alert-details-tabs button:visible").evaluateAll(tabs =>
+                tabs.filter(tab => tab.offsetTop === tabs[0].offsetTop).length);
+            assert.equal(columns, width === 320 ? 2 : 3, "Allow space for long tab labels");
+        }
         const first = drawer.locator('[data-alert-details-tab="summary"]');
         await first.press("ArrowRight");
         await drawer.locator("#alert-details-details-tab").waitFor();

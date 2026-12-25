@@ -441,7 +441,7 @@ body.md-theme .data-table .ir-priority[data-priority="p2"] {
 }
 
 body.md-theme .data-table .ui-pill.ir-severity,
-body.md-theme .data-table .ui-pill.ir-handling {
+body.md-theme .ui-pill.ir-handling {
     color: var(--ir-severity, CanvasText);
     font-weight: 500;
     padding-inline: 0;
@@ -450,8 +450,31 @@ body.md-theme .data-table .ui-pill.ir-handling {
     gap: 6px;
 }
 
-body.md-theme .data-table .ui-pill.ir-handling {
+body.md-theme .ui-pill.ir-handling {
+    display: inline-flex;
+    align-items: center;
     color: var(--ir-status, CanvasText);
+}
+
+/* Keep the critical fill for P1. Handling uses text and an independent icon. */
+.ir-handling.ui-pill-firing {
+    --ir-status: var(--md-warning);
+}
+
+.ir-handling.ui-pill-acknowledged {
+    --ir-status: color-mix(in srgb, var(--md-info) 52%, var(--md-text));
+}
+
+.ir-handling.ui-pill-resolved {
+    --ir-status: color-mix(in srgb, var(--md-success) 56%, var(--md-text));
+}
+
+.ir-handling.ui-pill-shelved {
+    --ir-status: color-mix(in srgb, var(--md-info) 25%, var(--md-text-soft));
+}
+
+.ir-handling.ui-pill-silenced {
+    --ir-status: var(--ir-secondary-text);
 }
 
 .ir-freshness {

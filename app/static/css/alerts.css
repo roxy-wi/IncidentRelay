@@ -84,6 +84,19 @@ html:has(#view-alerts.view-visible) {
     width: 100%;
 }
 
+/* The inbox toolbar refreshes both the queue and the P1 strip. Analytics
+   hides that toolbar, and the drawer must retain its own refresh control. */
+.page:has(> #view-alerts.view-visible #alerts-tab-inbox[aria-selected="true"]) > .open-p1 .open-p1-refresh {
+    display: none;
+}
+
+@media (min-width: 1081px) {
+    .page:has(> #view-alerts.view-visible #alerts-tab-inbox[aria-selected="true"]) > .open-p1 .open-p1-freshness {
+        grid-column: 4 / -1;
+        padding-inline-end: .875rem;
+    }
+}
+
 .open-p1-preview {
     background: transparent;
     padding: 0;
@@ -157,6 +170,11 @@ html:has(#view-alerts.view-visible) {
         grid-column: 2;
     }
 
+    .page:has(> #view-alerts.view-visible #alerts-tab-inbox[aria-selected="true"]) > .open-p1 .open-p1-context {
+        grid-column: 2 / -1;
+        padding-inline-end: .625rem;
+    }
+
     .open-p1-preview {
         grid-area: 2 / 1;
     }
@@ -168,6 +186,13 @@ html:has(#view-alerts.view-visible) {
 
     .open-p1-refresh {
         grid-area: 1 / 3;
+    }
+}
+
+@media (max-width: 380px) {
+    /* A translated failure message can span three lines. Keep reload stationary. */
+    .page:has(> #view-alerts.view-visible) > .open-p1:not([hidden]) {
+        grid-template-rows: minmax(2rem, auto) minmax(3lh, auto);
     }
 }
 
@@ -597,6 +622,12 @@ body.md-theme #alert-details-modal .app-modal-body {
         padding: 3px 4px;
     }
     #alert-details-modal .alert-primary-context {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 360px) {
+    #alert-details-modal #alert-details-tabs {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }

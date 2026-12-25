@@ -33,10 +33,24 @@ async function checkSharedSections(page) {
             await page.evaluate(value => window.AppTheme.apply(value), theme);
             for (const kind of ["services", "alerts", "history"]) {
                 const section = page.locator(`${container} .workspace-section[data-section="${kind}"]`);
+                const key = theme + ":" + kind;
+                if (await section.getAttribute("role") === "tabpanel") {
+                    // The incident timeline and alerts now share one card with named tabs.
+                    const tab = page.locator("#" + await section.getAttribute("aria-labelledby"));
+                    await tab.click();
+                    await section.waitFor({state: "visible"});
+                    assert.equal(await tab.getAttribute("aria-selected"), "true");
+                    assert.equal(await tab.getAttribute("aria-controls"), await section.getAttribute("id"));
+                    assert.ok(await section.locator(".card-header").evaluate(el =>
+                        el.offsetHeight <= 1 && getComputedStyle(el).clipPath !== "none"));
+                    const panel = await sectionAppearance(section);
+                    assert.deepEqual(panel.icon, expected[key].icon, "Shared section icon: " + key);
+                    assert.deepEqual(panel.title, expected[key].title, "Shared section title: " + key);
+                    continue;
+                }
                 await section.waitFor({state: "visible"});
                 await page.mouse.move(0, 0);
                 const normal = await sectionAppearance(section);
-                const key = theme + ":" + kind;
                 if (expected[key]) assert.deepEqual(normal, expected[key], "Shared appearance: " + key);
                 else expected[key] = normal;
                 await section.locator(".card-header").hover();

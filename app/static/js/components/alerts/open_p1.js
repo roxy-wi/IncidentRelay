@@ -273,10 +273,17 @@ window.OpenP1 = (function () {
         }
     });
     function updateLinked(links) {
-        if (scope !== currentScope() || !scope || !enabled) return;
-        linked = links ? new Set(links.filter(link => link.active && link.alert_group?.priority === "p1"
-            && statuses.includes(link.alert_group.status)).map(link => link.alert_group_id)).size : null;
+        if (scope !== currentScope() || !scope || !enabled) return null;
+        const groups = new Map();
+        for (const link of links || []) {
+            const group = link.alert_group;
+            if (link.active && group?.priority === "p1" && statuses.includes(group.status)) {
+                groups.set(link.alert_group_id, group);
+            }
+        }
+        linked = links ? groups.size : null;
         render();
+        return links ? [...groups.values()] : null;
     }
 
     return {syncScope, reset, refresh, updateLinked, updateMode() { if (scope) render(); }};

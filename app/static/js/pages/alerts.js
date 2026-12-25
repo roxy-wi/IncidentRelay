@@ -1254,6 +1254,12 @@ function alertHandlingPill(alert) {
         .prepend($("<i>").addClass("fa-solid " + icon).attr("aria-hidden", "true"));
 }
 
+function alertShelvedPill() {
+    return makeAlertBadge(i18n.t("alerts.status.shelved"), "ui-pill-shelved")
+        .addClass("ir-handling")
+        .prepend($("<i>").addClass("fa-solid fa-clock").attr("aria-hidden", "true"));
+}
+
 function renderInboxDetailsRow(alert) {
     const extra = $("<div>").addClass("inbox-row-extra");
     if (alert.message) extra.append($("<p>").addClass("alert-row-message").text(alert.message));
@@ -1358,7 +1364,7 @@ function renderAlertPageRow(alert, existing, expandable) {
     const status = window.AppMaintenanceBadges.statusCell(
         [
             alertHandlingPill(alert),
-            ...(alert.shelved ? [makeAlertBadge(i18n.t("alerts.status.shelved"), "badge-muted")] : []),
+            ...(alertGroupIsShelved(alert) ? [alertShelvedPill()] : []),
         ],
         alert
     ).addClass("inbox-state");
@@ -2280,7 +2286,7 @@ function renderAlertPrimaryDetails(alert, modal) {
     const header = $("<div>").addClass("alert-primary-header");
 
     const primaryBadges = $("<div>").addClass("alert-primary-badges")
-        .append(alert.shelved ? makeAlertBadge(i18n.t("alerts.status.shelved"), "badge-muted") : $())
+        .append(alertGroupIsShelved(alert) ? alertShelvedPill() : null)
         .append(makeAlertBadge(severityLabel(alert.severity), severityBadgeClass(alert.severity)));
 
     window.AppMaintenanceBadges.appendTo(primaryBadges, alert);

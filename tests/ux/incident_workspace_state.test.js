@@ -26,8 +26,10 @@ function $(selector) {
 $.extend = Object.assign;
 $.trim = value => value.trim();
 const context = {
-    $, document: {}, URL, URLSearchParams,
-    window: {location: {pathname: "/incidents/1", search: "", origin: "http://localhost"}},
+    $, document: {getElementById: () => ({focus() {}, scrollIntoView() {}})}, URL, URLSearchParams,
+    AlertFilterState: {scope: () => "1:2"},
+    window: {scrollTo() {}, matchMedia: () => ({matches: false}),
+        location: {pathname: "/incidents/1", search: "", origin: "http://localhost"}},
     i18n: {t: key => key},
     RelatedChanges: {clear: kind => clearedRelations.push(kind)},
     apiGet: (url, ok, fail) => requests.push({url, ok, fail}),
@@ -40,6 +42,7 @@ const context = {
 vm.createContext(context);
 vm.runInContext(source, context);
 context.renderIncidentDetails = incident => rendered.push(incident.id);
+context.selectIncidentTab = () => {};
 context.loadIncidentDetailCollections = () => {};
 const incident = id => ({id, permissions: {can_respond: true}});
 
@@ -93,4 +96,35 @@ assert.equal(requests.length, count);
 assert.equal($("#incident-root-cause").val(), "unsaved draft");
 assert.equal($("#incident-resolution-save").prop("disabled"), false);
 assert.equal($("#incident-details-error").text(), "incidents.workspace.conflict");
-console.log("Workspace navigation and conflict regressions passed");
+
+// Only a new comment by this user on this incident can confirm a lost reply.
+context.currentUser = {id: 1};
+context.renderIncidentComments = () => {};
+const workspace = vm.runInContext("currentIncident", context);
+const drafts = vm.runInContext("incidentDrafts", context);
+const key = context.incidentDraftKey(7);
+const input = $("#incident-comment-input");
+const own = {id: 11, incident_id: 7, author_id: 1, body: "Same text"};
+function checkComment(items, expected) {
+    const draft = {comment: own.body, unconfirmed: {body: own.body, afterId: 10}};
+    drafts.set(key, draft);
+    input.val(own.body);
+    context.loadIncidentComments(workspace);
+    requests.at(-1).ok(items);
+    assert.equal(input.val(), expected);
+    assert.equal(draft.comment || "", expected);
+    assert.equal(draft.unconfirmed, undefined);
+}
+checkComment([{...own, id: 10}, {...own, author_id: 2}, {...own, id: 12, body: "Other"}], own.body);
+checkComment([own], "");
+
+// A read already in flight cannot be used to retry an ambiguous write.
+const draft = {comment: own.body, posting: true};
+drafts.set(key, draft);
+context.loadIncidentComments(workspace);
+delete draft.posting;
+draft.unconfirmed = {body: own.body, afterId: 10};
+requests.at(-1).ok([]);
+assert.ok(draft.unconfirmed);
+assert.equal($("#incident-comment-add").prop("disabled"), true);
+console.log("Workspace navigation, conflict and comment recovery regressions passed");

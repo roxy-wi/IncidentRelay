@@ -66,7 +66,7 @@ function createMatcherEditorControl(settings) {
                 .attr("type", "button")
                 .attr("data-matcher-editor-target", settings.id)
                 .addClass("btn btn-small matcher-editor-run-preview")
-                .text("Preview matches")
+                .text(i18n.t("matcher.actions.preview"))
         );
     }
 
@@ -76,7 +76,7 @@ function createMatcherEditorControl(settings) {
                 .attr("type", "button")
                 .attr("data-matcher-editor-target", settings.id)
                 .addClass("btn btn-small matcher-editor-load-suggestions")
-                .text("Suggestions")
+                .text(i18n.t("matcher.actions.suggestions"))
         );
     }
 
@@ -85,7 +85,7 @@ function createMatcherEditorControl(settings) {
             .attr("type", "button")
             .attr("data-matcher-editor-target", settings.id)
             .addClass("btn btn-small matcher-editor-format")
-            .text("Format")
+            .text(i18n.t("matcher.actions.format"))
     );
 
     return $("<div>")
@@ -400,7 +400,7 @@ function renderMatcherSuggestions(idOrSelector, payload) {
             .attr("type", "button")
             .attr("data-matcher-editor-target", target)
             .addClass("btn btn-small matcher-editor-close-suggestions")
-            .text("Close")
+            .text(i18n.t("common.close"))
     );
 
     const labelsSection = createMatcherSuggestionSection(target, "Labels", payload.labels, "label");
@@ -441,7 +441,7 @@ function loadMatcherSuggestions(idOrSelector, button) {
     }
 
     const originalText = button.text();
-    button.prop("disabled", true).text("Loading...");
+    button.prop("disabled", true).text(i18n.t("common.loading"));
 
     apiGet(url, function (payload) {
         matcherSuggestionsCache[url] = payload;
@@ -510,7 +510,7 @@ function renderMatcherPreview(idOrSelector, payload) {
             .attr("type", "button")
             .attr("data-matcher-editor-target", target)
             .addClass("btn btn-small matcher-editor-close-preview")
-            .text("Close")
+            .text(i18n.t("common.close"))
     );
 
     container.empty().append(header);
@@ -574,7 +574,7 @@ function loadMatcherPreview(idOrSelector, button) {
     }
 
     const originalText = button.text();
-    button.prop("disabled", true).text("Checking...");
+    button.prop("disabled", true).text(i18n.t("common.loading"));
 
     apiPost("/api/matchers/preview", payload, function (response) {
         renderMatcherPreview(field, response);

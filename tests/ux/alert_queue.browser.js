@@ -73,6 +73,11 @@ module.exports = async function checkStableQueue(page, fixture) {
     assert.equal(await row(e).locator(".ir-priority").getAttribute("data-priority"), "p1");
     assert.match(await row(e).locator(".inbox-state").innerText(), /Acknowledged/i);
     assert.match(await row(e).locator(".inbox-state").innerText(), /Shelved/i);
+    const handling = row(e).locator(".inbox-state .ir-handling");
+    assert.equal(await handling.count(), 2);
+    assert.ok(await handling.locator(".fa-clock[aria-hidden=true]").isVisible());
+    const colors = await handling.evaluateAll(items => items.map(item => getComputedStyle(item).color));
+    assert.notEqual(colors[0], colors[1], "Shelving must not obscure the handling status");
     assert.match(await row(e).locator(".inbox-assignee").innerText(), /Responder/);
     await release("touchEnd");
     await page.locator("#alerts-table input:checked").waitFor();

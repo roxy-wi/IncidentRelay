@@ -73,17 +73,17 @@
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/vendor/fontawesome/all.min.css') }}">
     <link rel="stylesheet" href="/static/css/oncall.css">
-    <link rel="stylesheet" href="/static/css/material.css?v=cb3cc9cab28c">
+    <link rel="stylesheet" href="/static/css/material.css?v=0baac9a93193">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace_sections.css', v='5095e31a315b') }}">
     <link rel="stylesheet" href="/static/css/loading.css">
-    <link rel="stylesheet" href="/static/css/table_pages.css?v=86fba80d2c4d">
-    <link rel="stylesheet" href="/static/css/incidents.css?v=b891a7b026f4">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/changes.css', v='ce3ddb5625aa') }}">
+    <link rel="stylesheet" href="/static/css/table_pages.css?v=3883e00611bd">
+    <link rel="stylesheet" href="/static/css/incidents.css?v=89be8f0a54d5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/changes.css', v='0a15fb45320b') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/change_relations.css', v='b5dfbd9a45be') }}">
     <link rel="stylesheet" href="/static/css/orchestrations.css?v=6ed7e03f4a28">
     <link rel="stylesheet" href="/static/css/audit_log.css">
     <link rel="stylesheet" href="/static/css/channels.css">
-    <link rel="stylesheet" href="/static/css/change_integrations.css?v=d41fbb3cc906">
+    <link rel="stylesheet" href="/static/css/change_integrations.css?v=b88f5c1b406c">
     <link rel="stylesheet" href="/static/css/directory_sync.css?v=f79a51e8af8d">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/vendor/tom-select/tom-select.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/table_filters.css', v='9fbd410cb4cd') }}">
@@ -93,7 +93,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/services.css', v='a8a41bb6652c') }}">
     <link rel="stylesheet" href="/static/css/user_appearance.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/overview.css', v='1ee765c69aaa') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/alerts.css', v='40307414c08a') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/alerts.css', v='8e157e628ee1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/alert_analytics.css') }}">
     <link rel="stylesheet" href="/static/css/rotations.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/calendar_week.css', v='ad7a80fe8a3d') }}">
@@ -110,7 +110,7 @@
  };
  window.__INCIDENTRELAY_SLI_RULES__ = {{ service_sli_rules | tojson }};
  </script>
- <script src="{{ url_for('static', filename='js/core/i18n.js', v='d3b07d0505ba') }}"></script>
+ <script src="{{ url_for('static', filename='js/core/i18n.js', v='051ae6b13748') }}"></script>
     <script src="/static/js/vendor/jquery-3.7.1.min.js"></script>
     <script src="/static/js/vendor/select2.min.js"></script>
     <script src="{{ url_for('static', filename='js/vendor/tom-select.complete.min.js') }}"></script>
@@ -331,7 +331,7 @@
 
                     <div class="topbar-select-group">
                         <label id="global-team-filter-label" class="topbar-select-label" for="global-team-filter">{{ _('common.team') }}</label>
-                        <select id="global-team-filter" class="input topbar-select"></select>
+                        <select id="global-team-filter" class="input topbar-select" aria-labelledby="global-team-filter-label"></select>
                     </div>
                     <div class="account-controls">
                         <button id="topbar-profile" type="button" class="btn btn-small topbar-profile-btn" aria-label="{{ _('pages.profile.title') }}">
@@ -386,7 +386,7 @@
                     >
                         <i class="fa-solid fa-download" aria-hidden="true"></i>
                     </button>
-                    <span id="service-version" class="badge badge-info">version</span>
+                    <span id="service-version" class="badge badge-muted">version</span>
                 </div>
             </div>
         </header>
@@ -471,9 +471,9 @@
         </nav>
     </main>
 </section>
-<script src="{{ url_for('static', filename='js/components/matcher_editor.js', v='20260625') }}"></script>
+<script src="{{ url_for('static', filename='js/components/matcher_editor.js', v='ab738c3eacf6') }}"></script>
 <script src="/static/js/core/rbac_roles.js"></script>
-<script src="/static/js/core/state.js?v=3451794399c4"></script>
+<script src="/static/js/core/state.js?v=870e86073ad0"></script>
 <script src="/static/js/core/user_appearance.js"></script>
 <script src="/static/js/core/dialogs.js?v=7b31f7bc6f5c"></script>
 <script src="{{ url_for('static', filename='js/core/api.js', v='de49c7e96212') }}"></script>
@@ -486,11 +486,11 @@
 <script src="{{ url_for('static', filename='js/core/table_pagination.js', v='21dac2f26bed') }}"></script>
 <script src="{{ url_for('static', filename='js/core/table_filters.js') }}"></script>
 <script src="{{ url_for('static', filename='js/core/alert_filter_state.js', v='11b747514e57') }}"></script>
-<script src="{{ url_for('static', filename='js/components/alerts/open_p1.js', v='a315c61e18b5') }}"></script>
+<script src="{{ url_for('static', filename='js/components/alerts/open_p1.js', v='f1b01ccdb0dd') }}"></script>
 <script src="{{ url_for('static', filename='js/core/page_url_state.js') }}"></script>
 <script src="/static/js/core/selects.js?v=501d9891587b"></script>
 <script src="/static/js/core/sortable_table.js"></script>
-<script src="/static/js/core/pwa.js"></script>
+<script src="/static/js/core/pwa.js?v=1c9218d1fc66"></script>
 <script src="/static/js/core/browser_push.js"></script>
 <script src="/static/js/core/router.js?v=a432609e3a3a"></script>
 <script src="/static/js/core/forms.js"></script>
@@ -504,35 +504,35 @@
 <script src="{{ url_for('static', filename='js/components/alerts/alerts_comment.js', v='84cb6d38d9e0') }}"></script>
 <script src="{{ url_for('static', filename='js/components/alerts/alert_incident_management.js', v='4055ce4f9cbc') }}"></script>
 <script src="{{ url_for('static', filename='js/components/alerts/incident_drafts.js', v='d4513e725001') }}"></script>
-<script src="{{ url_for('static', filename='js/components/alerts/classification.js', v='d519da44030a') }}"></script>
+<script src="{{ url_for('static', filename='js/components/alerts/classification.js', v='da6dfe278d5a') }}"></script>
 <script src="{{ url_for('static', filename='js/components/maintenance_badges.js') }}"></script>
-<script src="{{ url_for('static', filename='js/components/notification_center.js', v='186cba2d5c3b') }}"></script>
+<script src="{{ url_for('static', filename='js/components/notification_center.js', v='80404b2603c7') }}"></script>
 <script src="{{ url_for('static', filename='js/components/dependency_graph.js', v='a77e7f15227a') }}"></script>
 <script src="{{ url_for('static', filename='js/common/slug.js') }}"></script>
 <script src="{{ url_for('static', filename='js/components/alerts/inbox_order.js', v='0a7cebc0840a') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/alerts.js', v='9a94e6abcd53') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/alerts.js', v='5e544797338e') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/alert_analytics.js', v='c6cb9c9a07f0') }}"></script>
 <script src="{{ url_for('static', filename='js/components/incidents/merge.js', v='072dca1b854b') }}"></script>
 <script src="{{ url_for('static', filename='js/components/incidents/split.js', v='4644c7f9fae4') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/incidents.js', v='6463112df5d7') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/changes.js', v='a45ecf42677f') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/incidents.js', v='f042e411c0cd') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/changes.js', v='b0705a816f8c') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/changes_review.js', v='4e0f502e498f') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/related_changes.js', v='b6abb1391c12') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/related_changes.js', v='199bcd43e0c5') }}"></script>
 <script src="/static/js/pages/rotations.js?v=489b7f6e5550"></script>
 <script src="{{ url_for('static', filename='js/pages/oncall_health.js', v='1485417d7f9f') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/calendar.js', v='690b98e7d39d') }}"></script>
 <script src="/static/js/pages/routes.js"></script>
 <script src="{{ url_for('static', filename='js/pages/services/i18n_runtime.js', v='b8bf7ede656d') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/services/core.js', v='51c03df63d5f') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/services/details.js', v='e5f015aab9d4') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/services/context.js', v='0e297d5c85c0') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/services/details.js', v='00e4b52a8afb') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/services/context.js', v='6544a684c93c') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/services/analytics.js', v='cf56514dfb4a') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/services/impact.js') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/services/extras.js', v='9b81eb2c371c') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/business_services.js', v='8f089783e6b1') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/heartbeats.js') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/maintenance_windows.js') }}"></script>
-<script src="{{ url_for('static', filename='js/pages/orchestrations.js', v='de93f1230cc5') }}"></script>
+<script src="{{ url_for('static', filename='js/pages/orchestrations.js', v='9c66efc74c81') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/orchestration_execution_trace.js', v='1d2c2588aa27') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/escalation_policies.js') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/notification_policies.js') }}"></script>
@@ -540,7 +540,7 @@
 <script src="{{ url_for('static', filename='js/pages/matcher_presets.js') }}"></script>
 <script src="/static/js/pages/channels.js?v=2ae04aaea13f"></script>
 <script src="/static/js/pages/channel_templates.js"></script>
-<script src="/static/js/pages/silences.js?v=0bc1dfb77062"></script>
+<script src="/static/js/pages/silences.js?v=0c6670d209b8"></script>
 <script src="{{ url_for('static', filename='js/pages/teams.js', v='e02bcbcd41ff') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/admin_users.js', v='b30bf0cad28d') }}"></script>
 <script src="/static/js/pages/audit_log.js?v=6ed67a9f0e67"></script>
@@ -548,7 +548,7 @@
 <script src="/static/js/pages/profile.js?v=158fc87cd84c"></script>
 <script src="/static/js/pages/sso.js"></script>
 <script src="/static/js/pages/system_settings.js?v=96a2f3a8e4f1"></script>
-<script src="/static/js/pages/change_integrations.js?v=8c42f9f7fefe"></script>
+<script src="/static/js/pages/change_integrations.js?v=2efa716bf516"></script>
 <script src="/static/js/pages/cmdb_sync.js?v=aeed55128ce4"></script>
 <script src="/static/js/pages/directory_sync.js?v=a25c24a466ae"></script>
 <script src="/static/js/pages/imported_shifts.js"></script>

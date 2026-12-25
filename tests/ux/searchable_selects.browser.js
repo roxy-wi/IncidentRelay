@@ -33,6 +33,10 @@ const fixture = JSON.parse(process.env.SEARCHABLE_SELECTS_FIXTURE);
 
         await page.goto(fixture.baseUrl + "/teams");
         await page.waitForFunction(() => document.querySelector("#global-team-filter").tomselect);
+        const teamLabel = await page.locator("#global-team-filter-label").innerText();
+        assert.ok(teamLabel.trim());
+        assert.equal(await page.locator("#global-team-filter").getAttribute("aria-labelledby"), "global-team-filter-label");
+        assert.equal(await page.locator("#global-team-filter-ts-control").getAttribute("aria-labelledby"), "global-team-filter-label");
         assert.ok(await page.locator("#global-team-filter option").count() > 300);
         await searchSelect("#global-team-filter", "ZZZ Search target", fixture.teamId);
         await page.waitForFunction(id => new URLSearchParams(location.search).get("team") === String(id), fixture.teamId);
@@ -66,7 +70,13 @@ const fixture = JSON.parse(process.env.SEARCHABLE_SELECTS_FIXTURE);
         await page.locator("#" + serviceInputId).pressSequentially("no matching service xyz");
         assert.equal(await page.locator("#orchestration-create-service-ts-dropdown .no-results").innerText(), "No results found");
         await page.locator("#" + serviceInputId).press("Escape");
-        await page.locator('#orchestration-create-modal [data-close-modal]').first().click();
+        const editor = page.locator("#orchestration-create-modal");
+        assert.ok(await editor.isVisible(), "Escape closes the service picker first");
+        assert.ok(await page.locator("body.modal-open").count());
+        await page.keyboard.press("Escape");
+        await editor.waitFor({state: "hidden"});
+        assert.equal(await page.locator("body.modal-open").count(), 0);
+        assert.equal(await page.evaluate(() => document.activeElement.id), "create-orchestration");
 
         await page.evaluate(id => openOrchestration(id), fixture.orchestrationId);
         await page.locator("#orchestration-workspace").waitFor();

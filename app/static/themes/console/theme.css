@@ -85,6 +85,7 @@ html body.md-theme .sidebar .menu-group-toggle {
 html body.md-theme .sidebar .menu-link:hover { color: var(--md-sidebar-text); }
 html body.md-theme .sidebar .menu-group-chevron { color: currentColor; }
 html body.md-theme .sidebar :is(.menu-icon, .menu-group-chevron) { width: 16px; }
+html body.md-theme .sidebar .menu-icon { flex-basis: 16px; }
 html body.md-theme .sidebar :is(.card, select, input, .btn:not(.btn-primary)) {
     background: var(--md-surface);
     border-color: var(--md-border);

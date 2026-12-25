@@ -35,6 +35,8 @@ const fixture = JSON.parse(process.env.ALERT_ANALYTICS_FIXTURE);
         await page.goto("/alerts?team=" + fixture.teamId);
         await page.locator("#alerts-tab-analytics").click();
         await page.waitForFunction(() => alertAnalyticsLoaded);
+        assert.ok(await page.locator("#reload-alerts").isHidden());
+        assert.ok(await page.locator("section.page > .open-p1 .open-p1-refresh").isVisible());
         let refresh = page.waitForResponse(r => r.url().includes("/analytics?") && new URL(r.url()).searchParams.get("days") === "7");
         await page.locator("#alert-analytics-days").selectOption("7");
         assert.equal((await refresh).status(), 200);

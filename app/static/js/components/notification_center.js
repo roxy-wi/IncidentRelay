@@ -35,10 +35,13 @@
         const root = notificationCenterRoot();
         const count = Number(payload.unread_count || 0);
         const wasOpen = root.find(".notification-center-panel").is(":visible");
+        const bellFocused = root.find(".notification-center-button").is(":focus");
         root.empty();
 
         const button = $("<button>")
             .attr("type", "button")
+            .attr("aria-controls", "notification-center-panel")
+            .attr("aria-expanded", String(open || wasOpen))
             .attr("aria-label", i18n.t("notification_center.notifications"))
             .attr("title", i18n.t("notification_center.notifications"))
             .addClass("btn btn-icon notification-center-button")
@@ -57,15 +60,23 @@
         }
 
         const panel = $("<div>")
+            .attr("id", "notification-center-panel")
             .addClass("notification-center-panel")
             .toggle(open || wasOpen);
 
         renderNotificationItems(panel, payload.items || []);
 
+        function closePanel() {
+            panel.hide();
+            button.attr("aria-expanded", "false");
+            if (clearFocusedRequest()) { loadNotificationCenter(); }
+        }
+
         button.on("click", function (event) {
             event.stopPropagation();
-            panel.toggle();
-            if (!panel.is(":visible") && clearFocusedRequest()) { loadNotificationCenter(); }
+            if (panel.is(":visible")) return closePanel();
+            panel.show();
+            button.attr("aria-expanded", "true");
         });
 
         panel.on("click", function (event) {
@@ -73,13 +84,16 @@
         });
 
         $(document)
-            .off("click.notificationCenter")
-            .on("click.notificationCenter", function () {
-                panel.hide();
-                if (clearFocusedRequest()) { loadNotificationCenter(); }
+            .off(".notificationCenter")
+            .on("click.notificationCenter", closePanel)
+            .on("keydown.notificationCenter", function (event) {
+                if (event.key !== "Escape" || !panel.is(":visible")) return;
+                closePanel();
+                button.trigger("focus");
             });
 
         root.append(button).append(panel);
+        if (bellFocused) button[0].focus({preventScroll: true});
     }
 
     function notificationCenterUserLabel(user) {

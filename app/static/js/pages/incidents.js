@@ -10,6 +10,14 @@ let incidentsPriorities = [];
 let currentIncident = null;
 let currentIncidentLinks = [];
 let currentIncidentEvents = [];
+let incidentDetailsScope = "";
+let incidentLinksGeneration = 0;
+let incidentEventsGeneration = 0;
+const incidentDrafts = new Map();
+const incidentResolutionFields = {
+    root_cause: "#incident-root-cause",
+    resolution_summary: "#incident-resolution-summary",
+};
 
 const INCIDENT_ACTIVE_STATUSES = ["declared", "investigating", "identified", "monitoring"];
 const INCIDENT_STATUSES = ["declared", "investigating", "identified", "monitoring", "resolved", "closed", "cancelled"];
@@ -41,26 +49,19 @@ function incidentStatusLabel(status) {
     return i18n.t("incidents.status." + String(status || "declared"), {}, status || "-");
 }
 
-function incidentRowClass(status) {
-    const classes = {
-        declared: "alerts-row-firing",
-        investigating: "alerts-row-acknowledged",
-        identified: "alerts-row-acknowledged",
-        monitoring: "alerts-row-acknowledged",
-        resolved: "alerts-row-resolved",
-        closed: "alerts-row-resolved",
-        cancelled: "alerts-row-silenced"
-    };
-    return classes[status] || "";
-}
-
 function incidentStatusPill(status) {
+    const icons = {
+        declared: "fa-circle-exclamation", investigating: "fa-magnifying-glass",
+        identified: "fa-crosshairs", monitoring: "fa-eye", resolved: "fa-check",
+        cancelled: "fa-ban", closed: "fa-lock",
+    };
     return $("<span>")
         .addClass("incident-status-pill")
         .toggleClass("is-resolved", status === "resolved")
         .toggleClass("is-closed", status === "closed")
         .toggleClass("is-cancelled", status === "cancelled")
-        .text(incidentStatusLabel(status));
+        .text(incidentStatusLabel(status))
+        .prepend($("<i>").addClass("fa-solid " + (icons[status] || "fa-circle")).attr("aria-hidden", "true"));
 }
 
 function incidentPriorityBadge(priority) {
@@ -68,7 +69,7 @@ function incidentPriorityBadge(priority) {
     const cls = typeof priorityBadgeClass === "function"
         ? priorityBadgeClass({priority_slug: slug})
         : "badge-info";
-    return makeAlertBadge(slug.toUpperCase(), cls);
+    return makeAlertBadge(slug.toUpperCase(), cls).addClass("ir-priority").attr("data-priority", slug);
 }
 
 function incidentSelectedTeamId() {
@@ -100,9 +101,14 @@ function incidentListParams() {
 }
 
 function loadIncidents() {
-    if (incidentIdFromLocation()) OpenP1.refresh();
-    restoreIncidentListFilters();
+    clearTimeout(incidentsSearchTimer);
     const generation = ++incidentsLoadGeneration;
+    if (incidentIdFromLocation()) {
+        OpenP1.refresh();
+        syncIncidentDetailsFromUrl();
+        return;
+    }
+    restoreIncidentListFilters();
     const params = incidentListParams();
 
     if (window.AppLoading) {
@@ -118,6 +124,7 @@ function loadIncidents() {
         incidentsPageSize = Number(incidentsPagination.page_size || incidentsPageSize || 25);
         renderIncidentsTable(items);
         renderIncidentsPagination();
+        restoreIncidentListPosition();
         loadIncidentsSummary(generation);
         loadIncidentCreatePermissions();
         syncIncidentDetailsFromUrl();
@@ -199,7 +206,7 @@ function renderIncidentsTable(items) {
     }
 
     items.forEach(function (incident) {
-        const row = $("<tr>").addClass(incidentRowClass(incident.workflow_status));
+        const row = $("<tr>").attr("data-incident-id", incident.id);
         row.append(
             $("<td>").append(
                 $("<a>")
@@ -208,6 +215,7 @@ function renderIncidentsTable(items) {
                     .addClass("alerts-id-link")
                     .text("#" + incident.id)
                     .on("click", function (event) {
+                        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                         event.preventDefault();
                         openIncidentDetailsPage(incident.id);
                     })
@@ -512,9 +520,10 @@ function saveIncidentCreate() {
     apiPost("/api/incidents", payload, function (incident) {
         if (window.AppLoading) { AppLoading.setButtonLoading(button, false); }
         closeAppModal("#incident-create-modal");
-        loadIncidents();
         if (incident && incident.id) {
             openIncidentDetailsPage(incident.id);
+        } else {
+            loadIncidents();
         }
     }, function (xhr) {
         if (window.AppLoading) { AppLoading.setButtonLoading(button, false); }
@@ -554,13 +563,131 @@ function buildIncidentDetailsUrl(incidentId) {
 }
 
 function openIncidentDetailsPage(incidentId) {
+    const row = {
+        id: incidentId, path: incidentPageUrl("/incidents"), top: window.scrollY,
+        cell: document.activeElement?.closest("td")?.cellIndex, scope: incidentWorkspaceScope(),
+    };
+    history.replaceState({...history.state, incidentRow: row}, "");
     navigate(buildIncidentDetailsUrl(incidentId), true);
+    history.replaceState({...history.state, incidentRow: row}, "");
 }
+
+function restoreIncidentListPosition() {
+    const last = history.state?.incidentRow;
+    if (!last || last.scope !== incidentWorkspaceScope() || last.path !== incidentPageUrl("/incidents")) return;
+    const row = document.querySelector('#incidents-table-body [data-incident-id="' + last.id + '"]');
+    const trigger = row?.cells[last.cell]?.querySelector("a, button");
+    const target = trigger?.getClientRects().length ? trigger : row?.querySelector(".incident-title-button");
+    if (!target) {
+        document.getElementById("incidents-search").focus();
+        return;
+    }
+    window.scrollTo(0, last.top);
+    target.focus({preventScroll: true});
+    target.scrollIntoView({block: "nearest"});
+}
+
+$(document).on("click", "#incident-back", function (event) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const row = history.state?.incidentRow;
+    navigate(incidentPageUrl("/incidents"), true);
+    if (row) history.replaceState({...history.state, incidentRow: row}, "");
+});
 
 function incidentIdFromLocation() {
     const match = String(window.location.pathname || "").match(/^\/incidents\/(\d+)\/?$/);
     return match ? Number(match[1]) : null;
 }
+
+function incidentWorkspaceScope() {
+    return AlertFilterState.scope() + ":" + (incidentSelectedTeamId() || "");
+}
+
+function selectIncidentTab(name, focus = false) {
+    const tabs = [...document.querySelectorAll(".incident-tabs [role=tab]")];
+    const active = tabs.find(tab => tab.id === "incident-tab-" + name) || tabs[0];
+    for (const tab of tabs) {
+        const selected = tab === active;
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+    }
+    $("#incident-comments-controls").toggleClass("is-hidden",
+        active.id === "incident-tab-links" || !incidentCanRespond(currentIncident));
+    if (focus) {
+        active.focus();
+        history.replaceState({...history.state, incidentTab: name}, "");
+    }
+}
+
+$(document).on("click keydown", ".incident-tabs [role=tab]", function (event) {
+    let tab = this;
+    if (event.type === "keydown") {
+        const tabs = [...this.parentElement.children];
+        const index = tabs.indexOf(this);
+        const positions = {Home: 0, End: tabs.length - 1, ArrowLeft: index - 1, ArrowRight: index + 1};
+        if (!Object.hasOwn(positions, event.key)) return;
+        event.preventDefault();
+        tab = tabs[(positions[event.key] + tabs.length) % tabs.length];
+    }
+    selectIncidentTab(tab.id.slice("incident-tab-".length), true);
+});
+
+// Keep unsent text in this document only. Never put it in URLs or browser storage.
+function incidentDraftKey(id) {
+    return incidentDetailsScope + ":" + id;
+}
+
+$(document).on("input", "#incident-comment-input, #incident-root-cause, #incident-resolution-summary", function () {
+    if (!currentIncident || !incidentIsCurrent(currentIncident) || !incidentCanRespond(currentIncident)) return;
+    const key = incidentDraftKey(currentIncident.id);
+    const draft = incidentDrafts.get(key) || {};
+    if (this.id === "incident-comment-input") {
+        if (this.value) draft.comment = this.value;
+        else delete draft.comment;
+    } else {
+        const field = this.id === "incident-root-cause" ? "root_cause" : "resolution_summary";
+        const base = currentIncident[field] || "";
+        if (this.value !== base) draft[field] = {base, text: this.value};
+        else delete draft[field];
+    }
+    if (Object.keys(draft).length) incidentDrafts.set(key, draft);
+    else incidentDrafts.delete(key);
+});
+
+function renderIncidentWorkspaceDraft(incident, canRespond) {
+    const key = incidentDraftKey(incident.id);
+    if (!canRespond) incidentDrafts.delete(key);
+    const draft = incidentDrafts.get(key) || {};
+    const input = $("#incident-comment-input");
+    if (input.val() !== (draft.comment || "")) input.val(draft.comment || "");
+    const warning = $("#incident-resolution-draft").addClass("is-hidden");
+    warning.find("pre").remove();
+    for (const [field, selector] of Object.entries(incidentResolutionFields)) {
+        const current = incident[field] || "";
+        const entry = draft[field];
+        if (entry && entry.text === current) delete draft[field];
+        const conflict = draft[field] && entry.base !== current;
+        if (conflict) {
+            warning.removeClass("is-hidden");
+            $("<pre>").text(i18n.t("incidents.workspace." + field) + "\n" + entry.text)
+                .insertBefore("#incident-restore-draft");
+        }
+        const text = draft[field] && !conflict ? entry.text : current;
+        if ($(selector).val() !== text) $(selector).val(text);
+        $(selector).prop("disabled", !canRespond);
+    }
+}
+
+$(document).on("click", "#incident-restore-draft", function () {
+    if (!currentIncident || !incidentIsCurrent(currentIncident) || !incidentCanRespond(currentIncident)) return;
+    const draft = incidentDrafts.get(incidentDraftKey(currentIncident.id));
+    for (const field of Object.keys(incidentResolutionFields)) {
+        if (draft?.[field]) draft[field].base = currentIncident[field] || "";
+    }
+    renderIncidentWorkspaceDraft(currentIncident, true);
+});
 
 function syncIncidentDetailsFromUrl() {
     const incidentId = incidentIdFromLocation();
@@ -568,8 +695,8 @@ function syncIncidentDetailsFromUrl() {
         closeIncidentDetails({updateUrl: false});
         return;
     }
-    if ((!currentIncident || Number(currentIncident.id) !== incidentId)
-        && incidentDetailsRequestedId !== incidentId) {
+    if (incidentDetailsScope !== incidentWorkspaceScope()
+        || (Number(currentIncident?.id) !== incidentId && incidentDetailsRequestedId !== incidentId)) {
         loadIncidentDetails(incidentId);
     }
 }
@@ -593,12 +720,17 @@ function closeIncidentDetails(options) {
 function loadIncidentDetails(incidentId) {
     RelatedChanges.clear("incident");
     const generation = ++incidentDetailsGeneration;
+    const scope = incidentWorkspaceScope();
+    const newVisit = !currentIncident || Number(currentIncident.id) !== Number(incidentId)
+        || incidentDetailsScope !== scope;
+    incidentDetailsScope = scope;
     incidentDetailsRequestedId = Number(incidentId);
-    if (!currentIncident || Number(currentIncident.id) !== Number(incidentId)) {
+    if (newVisit) {
         currentIncident = null;
         currentIncidentLinks = [];
         currentIncidentEvents = [];
         $("#incident-details-modal").addClass("is-hidden");
+        $("#incidents-list-view").addClass("is-hidden");
         $("#incident-comment-input").val("");
         $("#incident-team-help").prop("open", false);
         $("#incident-help-requests").empty();
@@ -610,7 +742,8 @@ function loadIncidentDetails(incidentId) {
         AppLoading.showInline("#incidents-loading-indicator", i18n.t("common.loading"));
     }
     apiGet("/api/incidents/" + encodeURIComponent(incidentId), function (incident) {
-        if (generation !== incidentDetailsGeneration || incidentIdFromLocation() !== Number(incidentId)) { return; }
+        if (generation !== incidentDetailsGeneration || incidentIdFromLocation() !== Number(incidentId)
+            || scope !== incidentWorkspaceScope()) { return; }
         incidentDetailsRequestedId = null;
         if (window.AppLoading) { AppLoading.clear("#incidents-loading-indicator"); }
         currentIncident = incident;
@@ -618,19 +751,32 @@ function loadIncidentDetails(incidentId) {
         loadIncidentDetailCollections(incident);
         $("#incidents-list-view").addClass("is-hidden");
         $("#incident-details-modal").removeClass("is-hidden");
+        if (newVisit) {
+            $(".incident-critical").prop("open", !window.matchMedia("(max-width: 920px)").matches);
+            selectIncidentTab(history.state?.incidentTab || "history");
+            window.scrollTo(0, 0);
+            document.getElementById("incident-details-title").focus({preventScroll: true});
+        }
     }, function (xhr) {
-        if (generation !== incidentDetailsGeneration || incidentIdFromLocation() !== Number(incidentId)) { return; }
+        if (generation !== incidentDetailsGeneration || incidentIdFromLocation() !== Number(incidentId)
+            || scope !== incidentWorkspaceScope()) { return; }
         incidentDetailsRequestedId = null;
-        currentIncident = null;
         if (window.AppLoading) { AppLoading.clear("#incidents-loading-indicator"); }
+        if ([401, 403, 404].includes(xhr.status)) incidentDrafts.delete(incidentDraftKey(incidentId));
+        if (!newVisit && ![401, 403, 404].includes(xhr.status)) {
+            requireIncidentReload(incidentInlineErrorMessage(xhr));
+            return;
+        }
         showApiError(xhr);
-        $("#incident-details-modal").addClass("is-hidden");
-        $("#incidents-list-view").removeClass("is-hidden");
+        const path = incidentPageUrl("/incidents");
+        history.replaceState({path}, "", path);
+        navigate(path, false);
     });
 }
 
 function incidentIsCurrent(incident) {
-    return currentIncident === incident && incidentIdFromLocation() === Number(incident.id);
+    return currentIncident === incident && incidentDetailsScope === incidentWorkspaceScope()
+        && incidentIdFromLocation() === Number(incident.id);
 }
 
 function loadIncidentDetailCollections(incident) {
@@ -644,46 +790,106 @@ function loadIncidentDetailCollections(incident) {
         title: incident.title, canManage: canRespond,
         isCurrent: () => incidentIsCurrent(incident), onSaved: refreshCurrentIncident,
     });
-    const encodedIncidentId = encodeURIComponent(incidentId);
-    currentIncidentLinks = [];
-    currentIncidentEvents = [];
-
-    $("#incident-linked-alert-groups")
-        .empty()
-        .append($("<div>").addClass("overview-empty").text(i18n.t("common.loading")));
-    $("#incident-events")
-        .empty()
-        .append($("<div>").addClass("overview-empty").text(i18n.t("common.loading")));
-
-    apiGet(
-        "/api/incidents/" + encodedIncidentId + "/alert-groups",
-        function (links) {
-            if (!incidentIsCurrent(incident)) {
-                return;
-            }
-            currentIncidentLinks = Array.isArray(links) ? links : [];
-            OpenP1.updateLinked(Array.isArray(links) ? links : null);
-            renderIncidentLinks(currentIncidentLinks, canRespond);
-            // Link metadata may arrive after events. Re-render so the source
-            // navigation is only shown for a currently visible linked group.
-            if (currentIncidentEvents.length) { renderIncidentEvents(currentIncidentEvents); }
-        },
-        function (xhr) {
-            if (!incidentIsCurrent(incident)) {
-                return;
-            }
-            OpenP1.updateLinked(null);
-            $("#incident-linked-alert-groups")
-                .empty()
-                .append($("<div>").addClass("overview-empty").text(getApiErrorMessage(xhr)));
-        }
-    );
-
-    loadIncidentEvents(incident, true);
+    loadIncidentLinks(incident);
+    loadIncidentEvents(incident, !currentIncidentEvents.length);
     loadIncidentCollaboration(incident);
 }
 
+function incidentLinksMessage(key) {
+    currentIncidentLinks = [];
+    OpenP1.updateLinked(null);
+    $(".incident-critical").toggleClass("is-hidden", key === "common.loading");
+    $("#incident-linked-alert-groups-count, #incident-critical-count").empty();
+    incidentCollectionMessage("#incident-linked-alert-groups", i18n.t(key));
+    incidentCollectionMessage("#incident-critical-links", i18n.t(key));
+    if (key !== "common.loading") {
+        $(".incident-critical").prop("open", true);
+        $("#incident-linked-alert-groups").append($("<button>").attr("type", "button")
+            .addClass("btn btn-small btn-reload").text(i18n.t("common.reload"))
+            .on("click", () => loadIncidentLinks(currentIncident)));
+    }
+    $("#incident-link-controls").addClass("is-hidden");
+    renderIncidentSplitChoices("groups", []);
+}
+
+function loadIncidentLinks(incident, background = false) {
+    const generation = ++incidentLinksGeneration;
+    const current = () => generation === incidentLinksGeneration && incidentIsCurrent(incident);
+    if (!background) incidentLinksMessage("common.loading");
+
+    function failed(xhr) {
+        if (!current()) return;
+        incidentLinksMessage([401, 403].includes(xhr?.status) ? "shared.api.access_denied" : "incidents.links.unavailable");
+        if (currentIncidentEvents.length) renderIncidentEvents(currentIncidentEvents);
+    }
+
+    apiGet("/api/incidents/" + encodeURIComponent(incident.id) + "/alert-groups", function (links) {
+        if (!current()) return;
+        if (!Array.isArray(links) || links.some(link => !link || typeof link.active !== "boolean"
+            || !Number.isSafeInteger(link.alert_group_id) || link.alert_group?.id !== link.alert_group_id
+            || link.incident_id !== incident.id)) {
+            failed();
+            return;
+        }
+        const visible = links.filter(link => link.active);
+        if (background && currentIncidentLinks.length && JSON.stringify(visible) === JSON.stringify(currentIncidentLinks)) {
+            OpenP1.updateLinked(visible);
+            return;
+        }
+        currentIncidentLinks = visible;
+        renderIncidentLinks(currentIncidentLinks, incidentCanRespond(incident));
+        // Reopened events only offer navigation to a currently visible source.
+        if (currentIncidentEvents.length) renderIncidentEvents(currentIncidentEvents);
+    }, failed);
+}
+
+$(document).on("click", ".open-p1-refresh", function () {
+    if (currentIncident && incidentIsCurrent(currentIncident)) loadIncidentLinks(currentIncident, true);
+});
+
+function incidentGroupLink(group) {
+    const href = appUrlWithGlobalTeamScope("/alerts/" + encodeURIComponent(group.id));
+    return $("<a>").attr("href", href).on("click", function (event) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        navigate(href, true);
+    });
+}
+
+function incidentRecipient(group) {
+    return $("<span>").addClass("incident-recipient").append(
+        document.createTextNode(i18n.t("alerts.drawer.recipient") + " "),
+        $("<strong>").attr("data-recipient-id", group.assignee_id || "")
+    );
+}
+
+function updateIncidentRecipients() {
+    // The link resource only includes assignee_id. Reuse authorized names already on the page.
+    const options = currentIncident.assignmentOptions;
+    const people = [currentIncident.assignee, ...(options?.members || []), ...(options?.on_call?.assignee || [])];
+    const byId = new Map(people.filter(Boolean).map(person => [person.id, person]));
+    $("#incident-details-modal [data-recipient-id]").each(function () {
+        const id = Number(this.dataset.recipientId);
+        this.textContent = id ? incidentUserLabel(byId.get(id), id) : i18n.t("incidents.labels.unassigned");
+    });
+}
+
+function renderIncidentCriticalLinks(links) {
+    const groups = OpenP1.updateLinked(links);
+    const target = $("#incident-critical-links").empty();
+    $(".incident-critical").toggleClass("is-hidden", !groups?.length);
+    $("#incident-critical-count").text(groups?.length || "");
+    for (const group of groups || []) {
+        target.append(incidentGroupLink(group).addClass("incident-critical-link").append(
+            $("<strong>").text("#" + group.id + " " + group.title),
+            alertHandlingPill(group),
+            incidentRecipient(group)
+        ));
+    }
+}
+
 function loadIncidentEvents(incident, showLoading) {
+    const generation = ++incidentEventsGeneration;
     const incidentId = Number(incident && incident.id);
     if (!incidentId) {
         return;
@@ -698,14 +904,14 @@ function loadIncidentEvents(incident, showLoading) {
     apiGet(
         "/api/incidents/" + encodeURIComponent(incidentId) + "/activity",
         function (events) {
-            if (!incidentIsCurrent(incident)) {
+            if (generation !== incidentEventsGeneration || !incidentIsCurrent(incident)) {
                 return;
             }
             currentIncidentEvents = Array.isArray(events) ? events : [];
             renderIncidentEvents(currentIncidentEvents);
         },
         function (xhr) {
-            if (!incidentIsCurrent(incident)) {
+            if (generation !== incidentEventsGeneration || !incidentIsCurrent(incident)) {
                 return;
             }
             currentIncidentEvents = [];
@@ -724,12 +930,13 @@ function incidentDetailItem(label, value) {
 }
 
 function renderIncidentDetails(incident) {
+    $("#incident-back").attr("href", incidentPageUrl("/incidents"));
+    $("#incident-details-priority").empty().append(incident.priority ? incidentPriorityBadge(incident.priority) : null);
     $("#incident-details-title").text("#" + incident.id + " " + (incident.title || i18n.t("incidents.details.title")));
-    $("#incident-details-subtitle").text(
-        (incident.team_name || incident.team_slug || "-") + " · " + incidentStatusLabel(incident.workflow_status)
-    );
+    $("#incident-details-subtitle").text(i18n.t("incidents.details.declared_at") + " · " + formatDateTimeMinutes(incident.declared_at));
+    $("#incident-description").text(incident.description || "");
 
-    const summary = $("#incident-details-summary").empty();
+    const summary = $("#incident-context").empty();
     if (incident.merged_into_id) {
         summary.append($("<a>").addClass("incidents-service-link")
             .attr("href", buildIncidentDetailsUrl(incident.merged_into_id))
@@ -737,8 +944,6 @@ function renderIncidentDetails(incident) {
     }
     renderIncidentMergeControls(incident);
     renderIncidentSplitControls(incident);
-    summary.append(incidentDetailItem(i18n.t("incidents.form.status"), incidentStatusLabel(incident.workflow_status)));
-    summary.append(incidentDetailItem(i18n.t("incidents.form.priority"), String(incident.priority || "p3").toUpperCase()));
     summary.append(incidentDetailItem(i18n.t("incidents.form.team"), incident.team_name || incident.team_slug || "-"));
     if (incident.coordinator) {
         const duty = incident.coordinator;
@@ -747,27 +952,18 @@ function renderIncidentDetails(incident) {
             [duty.team_name, duty.role_name, source].filter(Boolean).join(" · ")));
     }
     summary.append(incidentDetailItem(i18n.t("incidents.form.service"), incident.service_name || incident.service_slug || "-"));
-    const assigneeCard = incidentDetailItem(i18n.t("incidents.form.assignee"), "");
-    assigneeCard.find(".details-value").empty().append(UserAppearance.label(incident.assignee,
-        incident.assignee ? incidentUserLabel(incident.assignee) : i18n.t("incidents.labels.unassigned")));
-    summary.append(assigneeCard);
-    summary.append(incidentDetailItem(i18n.t("incidents.details.declared_at"), formatDateTimeMinutes(incident.declared_at)));
-    if (incident.description) {
-        summary.append(incidentDetailItem(i18n.t("incidents.form.description"), incident.description));
-    }
-
     const canRespond = incidentCanRespond(incident);
-    $("#incident-root-cause").val(incident.root_cause || "").prop("disabled", !canRespond);
-    $("#incident-resolution-summary").val(incident.resolution_summary || "").prop("disabled", !canRespond);
+    renderIncidentWorkspaceDraft(incident, canRespond);
     $("#incident-resolution-save").toggleClass("is-hidden", !canRespond).prop("disabled", false);
-    ["#incident-participants-controls", "#incident-stakeholders-controls", "#incident-services-controls", "#incident-comments-controls"]
+    ["#incident-participants-controls", "#incident-stakeholders-controls", "#incident-services-controls",
+        ".incidents-operation-actions"]
         .forEach(function (selector) { $(selector).toggleClass("is-hidden", !canRespond); });
+    $("#incident-comments-controls").toggleClass("is-hidden",
+        !canRespond || $("#incident-tab-links").attr("aria-selected") === "true");
     renderIncidentStatusControl(incident, canRespond);
     renderIncidentAssignmentControl(incident, canRespond);
 
-    const canLink = canRespond && !["closed", "cancelled"].includes(incident.workflow_status);
-    $("#incident-link-controls").toggleClass("is-hidden", !canLink);
-    if (canLink) {
+    if (canRespond && !["closed", "cancelled"].includes(incident.workflow_status)) {
         const picker = initIncidentAlertGroupLinkPicker();
         if (picker) {
             picker.clear(true);
@@ -775,8 +971,8 @@ function renderIncidentDetails(incident) {
             picker.loadedSearches = {};
         }
     }
-    $("#incident-close-action").toggle(canRespond && incident.workflow_status !== "closed" && incident.workflow_status !== "cancelled");
-    $("#incident-reopen-action").toggle(canRespond && (incident.workflow_status === "closed" || incident.workflow_status === "resolved"));
+    $("#incident-close-action").prop("disabled", false).toggle(canRespond && incident.workflow_status !== "closed" && incident.workflow_status !== "cancelled");
+    $("#incident-reopen-action").prop("disabled", false).toggle(canRespond && (incident.workflow_status === "closed" || incident.workflow_status === "resolved"));
 }
 
 function renderIncidentStatusControl(incident, canRespond) {
@@ -788,7 +984,14 @@ function renderIncidentStatusControl(incident, canRespond) {
 }
 
 function renderIncidentAssignmentControl(incident, canRespond) {
-    const select = $("#incident-details-assignee");
+    const name = incident.assignee ? incidentUserLabel(incident.assignee) : i18n.t("incidents.labels.unassigned");
+    const owner = $("#incident-owner-name").empty();
+    if (canRespond) {
+        if (incident.assignee) owner.append(UserAppearance.avatar(incident.assignee, "user-avatar", name));
+    } else {
+        owner.append(UserAppearance.label(incident.assignee, name));
+    }
+    const select = $("#incident-details-assignee").toggleClass("is-hidden", !canRespond).attr("title", name);
     fillIncidentAssignees(select, [], [incident.assignee]);
     select.val(incident.assignee_id || "").prop("disabled", true);
     $("#incident-participant-user").empty();
@@ -803,8 +1006,9 @@ function renderIncidentAssignmentControl(incident, canRespond) {
     apiGet("/api/incidents/" + incident.id + "/assignment-options", function (options) {
         if (!incidentIsCurrent(incident)) { return; }
         incident.assignmentOptions = options;
+        updateIncidentRecipients();
         fillIncidentAssignees(select, options.on_call.assignee, options.members.concat([incident.assignee]));
-        select.val(incident.assignee_id || "").prop("disabled", false);
+        select.val(incident.assignee_id || "").prop("disabled", Boolean(incident.reloadRequired));
         renderParticipantOptions(incident);
     }, function (xhr) {
         if (incidentIsCurrent(incident)) { showIncidentDetailsError(xhr); }
@@ -812,6 +1016,11 @@ function renderIncidentAssignmentControl(incident, canRespond) {
 }
 
 function renderIncidentLinks(links, canRespond) {
+    ++incidentLinksGeneration;
+    renderIncidentCriticalLinks(links);
+    canRespond = canRespond && !currentIncident.reloadRequired;
+    $("#incident-link-controls").toggleClass("is-hidden",
+        !canRespond || ["closed", "cancelled"].includes(currentIncident.workflow_status));
     renderIncidentSplitChoices("groups", links.filter(link => link.permissions?.can_change_relation_type
         && link.alert_group && link.alert_group.status !== "merged").map(link => ({
         id: link.alert_group_id, title: link.alert_group.title, relation_type: link.relation_type,
@@ -825,22 +1034,23 @@ function renderIncidentLinks(links, canRespond) {
     }
     const hasPrimary = links.some(link => link.relation_type === "primary");
     links.forEach(function (link) {
-        const group = link.alert_group || {};
+        const group = link.alert_group;
         const item = $("<div>").addClass("incident-linked-group");
         item.append(
             $("<div>")
                 .addClass("incident-linked-group-main")
                 .append($("<div>").addClass("incident-linked-group-title").text("#" + link.alert_group_id + " " + (group.title || "")))
-                .append($("<div>").addClass("incident-linked-group-meta").text(
-                    i18n.t("incidents.links." + (link.relation_type || "related")) + " · " + statusLabel(group.status) + " · " + (group.source || "-")
+                .append($("<div>").addClass("incident-linked-group-meta").append(
+                    group.priority ? incidentPriorityBadge(group.priority) : null,
+                    alertHandlingPill(group),
+                    $("<span>").text(i18n.t("incidents.links." + link.relation_type) + " · " + (group.source || "-")),
+                    incidentRecipient(group)
                 ))
         );
         item.append(
-            $("<button>")
-                .attr("type", "button")
+            incidentGroupLink(group)
                 .addClass("btn btn-small")
                 .text(i18n.t("incidents.actions.open_alert"))
-                .on("click", function () { navigate("/alerts/" + link.alert_group_id, true); })
         );
         if (canRespond && link.permissions && link.permissions.can_change_relation_type) {
             const select = $("#incident-link-relation").clone().removeAttr("id")
@@ -864,6 +1074,7 @@ function renderIncidentLinks(links, canRespond) {
         }
         target.append(item);
     });
+    updateIncidentRecipients();
 }
 
 function renderIncidentEvents(events) {
@@ -923,7 +1134,7 @@ function renderIncidentEvents(events) {
                 .text("#" + otherIncident));
         }
         if (event.source_type === "AlertGroup") {
-            detail.append($("<a>").attr("href", "/alerts/" + encodeURIComponent(event.source_id))
+            detail.append(incidentGroupLink({id: event.source_id})
                 .text(i18n.t("incidents.actions.open_alert")));
         }
         if (reopened) {
@@ -937,14 +1148,16 @@ function renderIncidentEvents(events) {
                         .addClass("btn btn-secondary btn-small")
                         .text(i18n.t("incidents.activity.open_reopened_alert", {id: data.alert_group_id}))
                         .on("click", function () {
-                            navigate("/alerts/" + encodeURIComponent(data.alert_group_id), true);
+                            navigate(appUrlWithGlobalTeamScope("/alerts/" + encodeURIComponent(data.alert_group_id)), true);
                         })
                 );
             }
         }
         target.append(
-            $("<div>").addClass("event-item")
-                .append($("<div>").addClass("event-dot"))
+            $("<div>").addClass("event-item").toggleClass("incident-event-comment", event.record_type === "comment")
+                .append($("<div>").addClass("event-dot").attr("aria-hidden", "true")
+                    .append($("<i>").addClass("fa-solid " + (event.record_type === "comment"
+                        ? "fa-comment" : automated ? "fa-gears" : "fa-circle"))))
                 .append(detail)
         );
     });
@@ -961,7 +1174,7 @@ function incidentUserLabel(user, fallbackId) {
 
 function loadIncidentStakeholderUsers(incident) {
     const select = $("#incident-stakeholder-user");
-    if (select[0] && select[0].tomselect) { select[0].tomselect.destroy(); }
+    destroyTomSelectIfExists(select[0]);
     select.empty().append($("<option>").val("").text(i18n.t("incidents.workspace.picker_placeholder")));
     if (!incident.team_id) { return; }
     apiGet("/api/teams/" + encodeURIComponent(incident.team_id) + "/users", function (memberships) {
@@ -982,7 +1195,7 @@ function loadIncidentStakeholderUsers(incident) {
         });
         // Tom Select supports searching names and email within option text.
         if (select[0] && typeof TomSelect !== "undefined") {
-            if (select[0].tomselect) { select[0].tomselect.destroy(); }
+            destroyTomSelectIfExists(select[0]);
             new TomSelect(select[0], {create: false, allowEmptyOption: true, maxOptions: 1000,
                 placeholder: i18n.t("incidents.workspace.picker_search"), searchField: ["text"],
                 render: {
@@ -1025,8 +1238,59 @@ function incidentListRows(selector, items, title, canDelete, onDelete) {
         target.append(row);
     });
 }
+function confirmIncidentComment(key, body) {
+    const draft = incidentDrafts.get(key);
+    if (draft?.comment?.trim() === body) delete draft.comment;
+    if (!currentIncident || incidentDraftKey(currentIncident.id) !== key || !incidentIsCurrent(currentIncident)) return;
+    const input = $("#incident-comment-input");
+    if (input.val().trim() === body) input.val("");
+}
+
+function loadIncidentComments(incident) {
+    const key = incidentDraftKey(incident.id);
+    const draft = incidentDrafts.get(key);
+    // Only a read started after a lost reply can settle that attempt.
+    const attempt = draft?.unconfirmed;
+    const submit = $("#incident-comment-add").prop("disabled", true);
+    $("#incident-comments-count").empty();
+    incidentCollectionMessage("#incident-comments-list", i18n.t("common.loading"));
+
+    function failed(xhr) {
+        if (!incidentIsCurrent(incident)) return;
+        incidentCollectionMessage("#incident-comments-list", getApiErrorMessage(xhr));
+        if (attempt) {
+            requireIncidentReload();
+        } else {
+            $("#incident-comments-list").append($("<button>").attr("type", "button")
+                .addClass("btn btn-small btn-reload").text(i18n.t("common.reload"))
+                .on("click", refreshCurrentIncident));
+        }
+    }
+
+    apiGet("/api/incidents/" + incident.id + "/comments", function (items) {
+        if (!incidentIsCurrent(incident)) return;
+        if (!Array.isArray(items) || items.some(item => !Number.isSafeInteger(item?.id)
+            || item.incident_id !== incident.id)) {
+            failed();
+            return;
+        }
+        incident.lastCommentId = items.reduce((last, item) => Math.max(last, item.id), 0);
+        if (attempt && draft.unconfirmed === attempt) {
+            if (items.some(item => item.id > attempt.afterId && item.author_id === currentUser.id
+                && item.body === attempt.body)) {
+                confirmIncidentComment(key, attempt.body);
+            }
+            delete draft.unconfirmed;
+        }
+        renderIncidentComments(items);
+        submit.prop("disabled", !incidentCanRespond(incident) || Boolean(incident.reloadRequired
+            || draft?.posting || draft?.unconfirmed));
+    }, failed);
+}
+
 function renderIncidentComments(items) {
     const target = $("#incident-comments-list").empty();
+    $("#incident-comments-count").text(items.length);
     if (!items.length) { incidentCollectionMessage("#incident-comments-list", i18n.t("incidents.workspace.empty_comments")); return; }
     items.forEach(function (item) {
         const author = incidentUserLabel(item.author, item.author_id);
@@ -1115,7 +1379,7 @@ function loadIncidentCollaboration(incident) {
             target.append(row);
         });
     });
-    incidentCollaborationGet(incident, "/comments", "#incident-comments-list", renderIncidentComments);
+    loadIncidentComments(incident);
     if (canWrite) {
         loadIncidentStakeholderUsers(incident);
         const select = $("#incident-service-select").empty().append($("<option>").val("").text(i18n.t("incidents.workspace.choose_service")));
@@ -1272,22 +1536,36 @@ $(document).on("click", "#incident-resolution-save", function () {
     });
 });
 $(document).on("click", "#incident-comment-add", function () {
-    if (!currentIncident || !incidentCanRespond(currentIncident)) { return; }
+    if (!currentIncident || !incidentIsCurrent(currentIncident) || !incidentCanRespond(currentIncident)) return;
     const body = String($("#incident-comment-input").val() || "").trim();
     if (!body) { return; }
-    const input = $("#incident-comment-input");
     const submit = $("#incident-comment-add");
     if (submit.prop("disabled")) { return; }
+    const id = currentIncident.id;
+    const key = incidentDraftKey(id);
+    const draft = incidentDrafts.get(key) || {comment: body};
+    const afterId = currentIncident.lastCommentId;
+    if (draft.posting || draft.unconfirmed || afterId === undefined) return;
+    draft.posting = true;
+    incidentDrafts.set(key, draft);
     submit.prop("disabled", true);
-    const id = Number(currentIncident && currentIncident.id);
-    apiPost("/api/incidents/" + encodeURIComponent(id) + "/comments", {body: body}, function () {
-        submit.prop("disabled", false);
-        if (!currentIncident || Number(currentIncident.id) !== id) { return; }
-        if (String(input.val() || "").trim() === body) { input.val(""); }
-        refreshCurrentIncident();
+    const active = () => currentIncident && incidentDraftKey(currentIncident.id) === key
+        && incidentIsCurrent(currentIncident) && incidentDrafts.get(key) === draft;
+    apiPost("/api/incidents/" + id + "/comments", {body}, function () {
+        delete draft.posting;
+        if (incidentDrafts.get(key) !== draft) return;
+        confirmIncidentComment(key, body);
+        if (active()) refreshCurrentIncident();
     }, function (xhr) {
-        submit.prop("disabled", false);
-        if (currentIncident && Number(currentIncident.id) === id) { showIncidentDetailsError(xhr); }
+        delete draft.posting;
+        if (incidentWriteUnconfirmed(xhr)) draft.unconfirmed = {body, afterId};
+        if (!active()) return;
+        if (draft.unconfirmed) {
+            requireIncidentReload();
+        } else {
+            submit.prop("disabled", Boolean(currentIncident.reloadRequired));
+            showIncidentDetailsError(xhr);
+        }
     });
 });
 
@@ -1313,6 +1591,22 @@ function incidentInlineErrorMessage(xhr) {
     return message;
 }
 
+function incidentWriteUnconfirmed(xhr) {
+    return xhr.status === 0 || xhr.status === 408 || xhr.status >= 500;
+}
+
+function requireIncidentReload(message = i18n.t("incidents.workspace.unconfirmed")) {
+    currentIncident.reloadRequired = true;
+    $("#incident-link-controls").addClass("is-hidden");
+    $("#incident-comment-add, #incident-resolution-save, #incident-assign-me, #incident-unassign, "
+        + "#incident-linked-alert-groups button, #incident-linked-alert-groups .incident-relation-editor, "
+        + "#incident-details-assignee, #incident-details-status, #incident-close-action, #incident-reopen-action")
+        .prop("disabled", true);
+    $("#incident-details-error").text(message).removeClass("is-hidden");
+    $("#incident-details-reload").removeClass("is-hidden");
+    document.getElementById("incident-details-error").scrollIntoView({block: "nearest"});
+}
+
 function clearIncidentDetailsErrors() {
     $("#incident-details-error").addClass("is-hidden").text("");
     $("#incident-status-error").addClass("is-hidden").text("");
@@ -1320,6 +1614,7 @@ function clearIncidentDetailsErrors() {
 }
 
 function showIncidentDetailsError(xhr, conflictKey = "incidents.workspace.conflict", conflictParams = {}) {
+    if (currentIncident?.reloadRequired) return;
     $("#incident-details-error")
         .removeClass("is-hidden")
         .text(xhr && xhr.status === 409 ? i18n.t(conflictKey, conflictParams) : incidentInlineErrorMessage(xhr));
@@ -1343,17 +1638,21 @@ function mutateIncident(method, suffix, payload) {
     apiRequest(method, "/api/incidents/" + encodeURIComponent(incident.id) + suffix, payload,
         function () {
             if (!incidentIsCurrent(incident)) { return; }
-            save.prop("disabled", false);
             refreshCurrentIncident();
         }, function (xhr) {
             if (!incidentIsCurrent(incident)) { return; }
-            save.prop("disabled", false);
+            if (method === "PUT") $("#incident-details-assignee").val(incident.assignee_id || "");
+            if (incidentWriteUnconfirmed(xhr)) return requireIncidentReload();
+            save.prop("disabled", Boolean(incident.reloadRequired));
             showIncidentDetailsError(xhr);
         });
 }
 
 function transitionIncident(suffix, payload) {
     if (!currentIncident || !incidentCanRespond(currentIncident)) { return; }
+    const controls = $("#incident-details-status, #incident-close-action, #incident-reopen-action");
+    if (controls.prop("disabled")) return;
+    controls.prop("disabled", true);
     const incident = currentIncident;
     const statusBeforeRequest = currentIncident.workflow_status;
     clearIncidentDetailsErrors();
@@ -1366,6 +1665,8 @@ function transitionIncident(suffix, payload) {
         function (xhr) {
             if (!incidentIsCurrent(incident)) { return; }
             $("#incident-details-status").val(statusBeforeRequest);
+            if (incidentWriteUnconfirmed(xhr)) return requireIncidentReload();
+            controls.prop("disabled", Boolean(incident.reloadRequired));
             showIncidentStatusError(xhr);
         }
     );
@@ -1374,7 +1675,7 @@ function transitionIncident(suffix, payload) {
 function changeIncidentRelation(link, select) {
     const incident = currentIncident;
     const relationType = select.val();
-    if (!incident || relationType === link.relation_type) { return; }
+    if (!incident || incident.reloadRequired || relationType === link.relation_type) { return; }
     select.prop("disabled", true);
     clearIncidentDetailsErrors();
     apiRequest("PATCH", "/api/incidents/" + incident.id + "/alert-groups/" + link.alert_group_id,
@@ -1387,7 +1688,8 @@ function changeIncidentRelation(link, select) {
             loadIncidentEvents(incident, false);
         }, function (xhr) {
             if (!incidentIsCurrent(incident)) { return; }
-            select.val(link.relation_type).prop("disabled", false);
+            select.val(link.relation_type).prop("disabled", Boolean(incident.reloadRequired));
+            if (incidentWriteUnconfirmed(xhr)) return requireIncidentReload();
             showIncidentDetailsError(xhr, "incidents.links.conflict");
         });
 }
@@ -1515,13 +1817,14 @@ function previewIncidentLinkChange(button, group, relationType, existingLink) {
         type: existingLink ? "warning" : "info",
         confirmClass: existingLink ? "btn-danger" : "btn-primary",
     }).done(function () {
-        if (!incidentIsCurrent(incident)) { return; }
+        if (!incidentIsCurrent(incident) || incident.reloadRequired) return;
         clearIncidentDetailsErrors();
         window.AppLoading?.setButtonLoading(button, true);
         const url = "/api/incidents/" + incident.id + "/alert-groups";
         const saved = response => {
             window.AppLoading?.setButtonLoading(button, false);
             if (!incidentIsCurrent(incident)) return;
+            incident.row_version = (existingLink ? response.link : response).incident_row_version;
             if (existingLink) {
                 currentIncidentLinks = currentIncidentLinks.filter(item => item.id !== existingLink.id);
             } else {
@@ -1540,6 +1843,7 @@ function previewIncidentLinkChange(button, group, relationType, existingLink) {
         const failed = xhr => {
             window.AppLoading?.setButtonLoading(button, false);
             if (!incidentIsCurrent(incident)) return;
+            if (incidentWriteUnconfirmed(xhr)) return requireIncidentReload();
             const reason = translateKnownApiMessage(xhr.responseJSON?.message) || i18n.t("shared.api.request_failed");
             showIncidentDetailsError(xhr, "incidents.links.preview_conflict", {reason});
             if (xhr.status === 404) $("#incident-details-reload").removeClass("is-hidden");
