@@ -54,6 +54,20 @@ Read the status text and icon separately from the red P1 badge. **Firing** is am
 - **Order held** means that moving rows would interrupt your work. Existing rows can still change status. Finish scrolling, close expanded details or the preview, and move the pointer and keyboard focus away from the table to let pending changes settle.
 - The **Alert recipient** handles the technical group. The **Incident owner** coordinates the response. Confirm which record you are editing before changing an assignment.
 
+### Alert drawer and bulk actions
+
+Open a group by ID. Its drawer opens on the right on wide screens and fills the screen on phones. Read-only users do not see response buttons or bulk selection checkboxes.
+
+For example, select three groups and choose **Acknowledge**. If two requests conflict, check the IDs in the result. The successful group is no longer selected. Refresh and retry only the groups that still need action. Recheck the selection if permissions or statuses change before confirmation. Switching filters mid-operation stops the remaining requests without undoing completed ones.
+
+### Cross-check open P1 groups via the API
+
+```http
+GET /api/alert-groups?priority=p1&status=firing&status=acknowledged&status=silenced&team_id=5&page=1&page_size=25&sort=activity&order=desc
+```
+
+Replace 5 with the selected team ID. Omit `team_id` for all accessible teams. Compare `summary.total` with the open count, not the length of `items` on the first page.
+
 ## Searching alerts
 
 The search field matches text in group and child alert fields, including label values.

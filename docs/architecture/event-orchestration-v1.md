@@ -1,6 +1,6 @@
 # Event Orchestration v1
 
-**Status:** Done  
+**Status:** Implemented. This is a design document; see the [operator guide](../usage/event-orchestration.md) for working examples.
 **Target:** Production-ready first release  
 **Project:** IncidentRelay  
 **Document path:** `docs/architecture/event-orchestration-v1.md`
@@ -30,7 +30,7 @@ IncidentRelay already has many orchestration building blocks:
 - dependency correlation;
 - Explain traces.
 
-These mechanisms are configured separately and execute in a mostly fixed order. A user cannot currently describe one complete decision flow such as:
+Before orchestration, these mechanisms were configured separately. An orchestration can express a decision flow such as:
 
 > If the event comes from production, extract the service name, route it to the owning team, increase severity, select a critical escalation policy, group by service and environment, pause transient failures for two minutes, and run a diagnostics webhook.
 
@@ -226,21 +226,9 @@ evaluate_children
 children_then_continue
 ```
 
-### 7.4 OrchestrationIntakeToken
+### 7.4 Intake authorization
 
-```text
-id
-orchestration_id
-name
-token_hash
-enabled
-last_used_at
-created_by
-created_at
-revoked_at
-```
-
-Global intake tokens are not tied to one existing route. They authorize the global orchestration, which then chooses the target route/team/service.
+Global orchestration uses the credentials of the original integration. There is no separate token to create for an orchestration.
 
 ### 7.5 PendingOrchestratedEvent
 
@@ -650,41 +638,15 @@ Required worker behavior:
 - avoid double activation;
 - expose failed activations for retry.
 
-## 13. Global intake
+## 13. How global orchestration runs
 
-New endpoint:
+Keep the integration URL, for example `POST /api/integrations/alertmanager`. After normalization, IncidentRelay determines the group and checks the sender’s permissions. It evaluates that group’s published global rules first. If processing continues and a service is selected, the service rules run next.
 
-```text
-POST /api/integrations/orchestration
-```
+- A route token restricts intake to that route. Neither `set_team` nor `set_route` grants additional access.
+- For one Alertmanager receiver serving multiple teams, configure a [personal token and team labels](../integrations/alertmanager.md#one-receiver-for-multiple-teams). The token needs `alerts:write` and its owner needs access to the relevant teams. Supply the starting team in `labels.team` or `labels.oncall_team` to identify the group.
+- Use the [orchestration API](../api/event-orchestration.md) to manage rules, not to submit alerts.
 
-Authentication:
-
-```http
-Authorization: Bearer GLOBAL_ORCHESTRATION_TOKEN
-```
-
-The endpoint must:
-
-1. authenticate the orchestration token;
-2. accept a documented generic event envelope;
-3. optionally select a normalizer;
-4. run global orchestration;
-5. run selected service orchestration;
-6. pass the final result into the existing lifecycle;
-7. return a trace ID.
-
-If no route/service is selected:
-
-```text
-catch-all route
-unrouted event
-explicit drop
-```
-
-must be configurable.
-
-A future UI page should expose Unrouted Events with replay capability.
+Check execution history to see the decision. In `shadow` mode, rules record the result without changing routing.
 
 ## 14. Webhook actions and security
 
@@ -1076,7 +1038,7 @@ Recommended rollout:
 4. Test against copied production events.
 5. Add hybrid mode.
 6. Enable for selected groups.
-7. Add global intake.
+7. Evaluate global rules during integration intake.
 8. Add pause and webhook actions after core evaluation is stable.
 9. Keep legacy mode available during the entire v1 rollout.
 

@@ -21,35 +21,14 @@ Example:
 https://incidentrelay.example.com/api/integrations/voice/rule-callback/1234
 ```
 
-Providers must use the `request.callback_url` supplied by IncidentRelay instead
-of constructing callback URLs themselves. The callback credential is never part
-of the URL. Send `request.callback_secret` in one of these headers:
+Use the supplied `request.callback_url`. The number identifies the delivery, not a channel. Send `request.callback_secret` in one of these two headers, never in the URL:
 
-```http
-Authorization: Bearer <callback_secret>
-```
-
-or:
-
-```http
-X-IncidentRelay-Callback-Secret: <callback_secret>
-```
+- `Authorization: Bearer <callback_secret>`
+- `X-IncidentRelay-Callback-Secret: <callback_secret>`
 
 ## Callback flow
 
-The provider should send call events to the callback URL.
-
-IncidentRelay will:
-
-```text
-1. Validate the callback secret from the request header.
-2. Load the globally configured voice provider.
-3. Pass raw callback payload to provider.parse_callback().
-4. Find notification by provider call_id.
-5. Store callback status and payload.
-6. Write callback event history.
-7. Apply DTMF action if configured.
-```
+IncidentRelay verifies the header and looks up the `voice_call` delivery by ID. The global provider parses the request with `parse_callback()`. IncidentRelay records the status and event. It applies `acknowledge` or `resolve` to the alert group only if the recipient is active and can respond on its team.
 
 ## Status callback
 

@@ -14,8 +14,8 @@ IncidentRelay читает настройки голосового провай�
 ```ini
 [voice]
 provider = stub
-providers_dir = /usr/local/lib/incidentrelay/voice_providers
-callback_secret = change-me
+; Для реальных звонков замените stub именем установленного модуля
+callback_secret =
 text_template = IncidentRelay alert {alert_id}. {title}. Severity {severity}. {message}. Press 1 to acknowledge. Press 2 to resolve.
 dtmf_actions = {"1": "acknowledge", "2": "resolve"}
 
@@ -29,37 +29,11 @@ timeout = 10
 
 ### provider
 
-Имя провайдера по умолчанию.
-
-Канал уведомлений может переопределить это значение в своей собственной конфигурации:
-
-```json
-{
-  "provider": "mango"
-}
-```
-
-### providers_dir
-
-Каталог, в котором хранятся пользовательские модули провайдеров.
-
-Рекомендуемое значение:
-
-```text
-/usr/local/lib/incidentrelay/voice_providers
-```
+Укажите имя провайдера без `.py`. `stub` не совершает реальных звонков. Установите собственный модуль в `/usr/local/lib/incidentrelay/voice_providers` на всех узлах, обрабатывающих звонки и колбэки.
 
 ### callback_secret
 
-Глобальный резервный секрет для голосовых колбэков.
-
-URL колбэков провайдера используют такой формат:
-
-```text
-/api/integrations/voice/callback/{channel_id}/{secret}
-```
-
-Если конфигурация канала содержит `callback_secret`, IncidentRelay использует секрет канала вместо глобального.
+Задайте отдельный случайный секрет, иначе используется секрет приложения. Провайдер должен передавать `request.callback_secret` в [заголовке запроса](callbacks.md), не в URL.
 
 ## Имена файлов провайдеров
 
@@ -82,155 +56,13 @@ my.provider.py
 provider backup.py
 ```
 
-Имя провайдера, используемое в конфигурации канала, — это имя файла без `.py`.
+Например, для файла `mango.py` укажите `provider = mango` в секции `[voice]`. Параметры из `[voice_provider]` передаются провайдеру как словарь. Значение вида `${VOICE_API_TOKEN}` читается из окружения процесса.
 
-Пример файла:
+## Текст и клавиши
 
-```text
-/usr/local/lib/incidentrelay/voice_providers/mango.py
-```
+Задайте `text_template` и `dtmf_actions` в `[voice]`. Доступны подстановки `{alert_id}`, `{title}`, `{message}`, `{severity}`, `{team}` и `{assignee}`. Провайдер получает подсказки в `request.action_hints`. Для нестандартной раскладки возвращайте явное действие из `parse_callback()`; если пришла только цифра, 1 подтверждает алерт, 2 закрывает его.
 
-Имя провайдера:
-
-```json
-"provider": "mango"
-```
-
-## Конфигурация канала
-
-Пример конфигурации голосового канала:
-
-```json
-{
-  "provider": "example_http",
-  "call_on_severities": ["critical", "high"],
-  "test_phone": "+77001234567",
-  "callback_secret": "change-me-channel-secret",
-  "text_template": "IncidentRelay alert {alert_id}. {title}. Severity {severity}. {message}. Press 1 to acknowledge. Press 2 to resolve.",
-  "dtmf_actions": {
-    "1": "acknowledge",
-    "2": "resolve"
-  },
-  "provider_config": {
-    "api_url": "https://voice.example.com/api",
-    "api_token": "${VOICE_API_TOKEN}",
-    "from": "+77000000000",
-    "timeout": 10
-  }
-}
-```
-
-## Поля конфигурации канала
-
-### provider
-
-Имя модуля провайдера.
-
-```json
-"provider": "mango"
-```
-
-### call_on_severities
-
-Список уровней важности, которые должны инициировать телефонный вызов.
-
-```json
-"call_on_severities": ["critical", "high"]
-```
-
-Если этот список пуст, IncidentRelay не будет звонить никому по реальным алертам.
-
-### phone
-
-Необязательный резервный номер телефона.
-
-Для реальных алертов IncidentRelay обычно использует номер телефона назначенного пользователя.
-
-```json
-"phone": "+77001234567"
-```
-
-### test_phone
-
-Номер телефона, используемый для тестовых вызовов.
-
-```json
-"test_phone": "+77001234567"
-```
-
-### callback_secret
-
-Необязательный секрет колбэка на уровне канала.
-
-Если он опущен, IncidentRelay использует глобальную конфигурацию:
-
-```ini
-[voice]
-callback_secret = change-me
-```
-
-### text_template
-
-Шаблон произносимого сообщения.
-
-Поддерживаемые плейсхолдеры:
-
-```text
-{alert_id}
-{event_type}
-{title}
-{message}
-{severity}
-{status}
-{team}
-{assignee}
-{source}
-```
-
-Пример:
-
-```json
-"text_template": "Alert {alert_id}. {title}. Severity {severity}. Press 1 to acknowledge. Press 2 to resolve."
-```
-
-### dtmf_actions
-
-Сопоставляет цифры телефонной клавиатуры с действиями IncidentRelay.
-
-```json
-"dtmf_actions": {
-  "1": "acknowledge",
-  "2": "resolve"
-}
-```
-
-Поддерживаемые действия:
-
-```text
-acknowledge
-resolve
-```
-
-### provider_config
-
-Настройки, специфичные для провайдера.
-
-IncidentRelay передаёт этот объект в конструктор провайдера.
-
-```json
-"provider_config": {
-  "api_url": "https://voice.example.com/api",
-  "api_token": "${VOICE_API_TOKEN}",
-  "from": "+77000000000",
-  "timeout": 10
-}
-```
-
-Секреты следует хранить в переменных окружения и ссылаться на них как `${ENV_NAME}`.
-
-```json
-"api_token": "${VOICE_API_TOKEN}"
-```
+В [личном правиле](../api/voice-call-openapi.md) задаются события, важность и задержка. Провайдер и секрет общие для всей установки.
 
 ## Проверка конфигурации
 
@@ -262,4 +94,4 @@ class Provider(BaseVoiceProvider):
 
 Используйте этот метод для ранней проверки обязательных полей.
 
-Хорошие сообщения об ошибках валидации важны, потому что они отображаются в логах и помогают пользователям быстрее исправить конфигурацию канала.
+Указывайте в ошибке имена недостающих параметров, но не значения секретов.

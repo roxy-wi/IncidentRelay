@@ -194,12 +194,12 @@ Example `action_hints`:
 }
 ```
 
-Example `metadata`:
+In `metadata`, `channel_id` is the personal rule delivery ID, not a route channel ID:
 
 ```python
 {
     "channel_id": 1,
-    "channel_name": "infra-voice-critical",
+    "channel_name": "Notification rule #7",
     "channel_type": "voice_call",
 }
 ```

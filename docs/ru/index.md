@@ -71,7 +71,7 @@ export INCIDENTRELAY_CONFIG_FILE=/etc/incidentrelay/incidentrelay.conf
 | Team | Операционная единица внутри группы |
 | Rotation | Расписание дежурств для команды |
 | Route | Правило маршрутизации алертов с собственным токеном приёма |
-| Channel | Цель исходящих уведомлений, например Mattermost, Telegram, email, вебхук или голосовой вызов |
+| Channel | Канал исходящих уведомлений, например Mattermost, Telegram, MAX, email или вебхук |
 | Browser push | Доставка браузерных/PWA-уведомлений на уровне профиля для назначенных пользователей |
 | Alert | Алерт IncidentRelay, созданный из входящей интеграции |
 | Silence | Правило, подавляющее уведомления для совпадающих новых алертов |
@@ -124,18 +124,26 @@ Team roles:  viewer, responder, manager
 
 | Источник            | Эндпоинт                                   | Документация                                              |
 |---------------------|--------------------------------------------|-----------------------------------------------------------|
+| Alertmanager | `POST /api/integrations/alertmanager` | [Alertmanager](integrations/alertmanager.md) |
+| AWS SNS / CloudWatch | `POST /api/integrations/aws-sns/{route_id}` | [AWS SNS / CloudWatch](integrations/aws-sns-cloudwatch.md) |
+| Grafana | `POST /api/integrations/grafana` | [Grafana](integrations/grafana.md) |
+| OpenSearch Alerting | `POST /api/integrations/opensearch` | [OpenSearch](integrations/opensearch.md) |
+| Kibana Alerting | `POST /api/integrations/kibana` | [Kibana](integrations/kibana.md) |
+| Datadog | `POST /api/integrations/datadog` | [Datadog](integrations/datadog.md) |
+| New Relic | `POST /api/integrations/new-relic` | [New Relic](integrations/new-relic.md) |
 | Google Cloud Monitoring | `POST /api/integrations/google-cloud-monitoring` | [Google Cloud Monitoring](integrations/google-cloud-monitoring.md) |
 | Yandex Monium (Cloud Functions) | `POST /api/integrations/yandex-monium` | [Yandex Monium](integrations/yandex-monium.md) |
-| Alertmanager        | `POST /api/integrations/alertmanager`      | [Alertmanager](integrations/alertmanager.md)              |
-| AWS SNS/Cloud watch | `POST /api/integrations/aws-sns`           | [AWS SNS/Cloud watch](integrations/aws-sns-cloudwatch.md) |
-| Grafana             | `POST /api/integrations/grafana`           | [Grafana](integrations/grafana.md)                        |
-| RMON                | `POST /api/integrations/rmon`              | [Grafana](integrations/rmon.md)                           |
-| Zabbix              | `POST /api/integrations/zabbix`            | [Zabbix](integrations/zabbix.md)                          |
-| Sentry              | `POST /api/integrations/sentry/<route_id>` | [Sentry](integrations/sentry.md)                          |
-| LibreNMS            | `POST /api/integrations/librenms`          | [LibreNMS](integrations/librenms.md)                      |
-| Generic webhook     | `POST /api/integrations/webhook`           | [Generic webhook](integrations/generic-webhook.md)        |
+| Azure Monitor | `POST /api/integrations/azure-monitor` | [Azure Monitor](integrations/azure-monitor.md) |
+| Cloud.ru Cloud Eye / SMN | `POST /api/integrations/cloud-ru/{route_id}` | [Cloud.ru](integrations/cloud-ru.md) |
+| Nagios | `POST /api/integrations/nagios` | [Nagios](integrations/nagios.md) |
+| Uptime Kuma | `POST /api/integrations/uptime-kuma` | [Uptime Kuma](integrations/uptime-kuma.md) |
+| RMON | `POST /api/integrations/rmon` | [RMON](integrations/rmon.md) |
+| Zabbix | `POST /api/integrations/zabbix` | [Zabbix](integrations/zabbix.md) |
+| Sentry | `POST /api/integrations/sentry/{route_id}` | [Sentry](integrations/sentry.md) |
+| LibreNMS | `POST /api/integrations/librenms` | [LibreNMS](integrations/librenms.md) |
+| Универсальный вебхук / PagerDuty Events API v2 / Slack Incoming Webhooks | `POST /api/integrations/webhook` | [Универсальный вебхук](integrations/generic-webhook.md) |
 
-Входящие интеграции используют токены приёма маршрутов (route intake token).
+Для одного маршрута обычно нужен его токен приёма. AWS SNS, Cloud.ru SMN и Sentry вместо него проверяют подпись сообщения. В их URL замените `{route_id}` числовым ID маршрута. Для нескольких команд за одним получателем Alertmanager используйте [персональный токен с ограниченными правами](integrations/alertmanager.md#alertmanager-pat).
 
 ### Доставка уведомлений
 
@@ -144,10 +152,12 @@ Team roles:  viewer, responder, manager
 | Общее поведение каналов                  | [Каналы уведомлений](integrations/channels.md)          |
 | Mattermost                               | [Mattermost](integrations/mattermost.md)                   |
 | Telegram                                 | [Telegram](integrations/telegram.md)                       |
+| MAX | [MAX ChatOps](integrations/max.md) |
+| Feishu / Lark | [Feishu / Lark](integrations/lark.md) |
 | Email                                    | [Email](integrations/email.md)                             |
 | Slack                                    | [Slack](integrations/slack.md)                             |
 | Discord, Microsoft Teams, кастомный вебхук | [Каналы на основе вебхуков](integrations/webhook-channels.md) |
-| Голосовой вызов                          | [Голосовой вызов](integrations/voice-call.md)                   |
+| Голосовые вызовы (личное правило) | [Настройка звонков](integrations/voice-call.md) |
 | Браузерные/PWA push                      | [Браузерные push-уведомления](usage/browser-push.md)        |
 
 У каналов уведомлений нет токенов приёма. Маршруты получают алерты, а затем отправляют уведомления в прикреплённые каналы. Браузерные push-уведомления действуют на уровне профиля и отправляются на активные браузерные устройства назначенного пользователя.

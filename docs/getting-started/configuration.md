@@ -85,7 +85,7 @@ then `python -m app.check_encryption_key` with the same configuration and enviro
 as the services. Start the services only after the check succeeds. Concurrent
 starts of the new version serialize initialization in the database; mixing old
 writers into the initial bootstrap is not supported. See the
-[Kubernetes upgrade procedure](kubernetes.md#encryption-key-verification-in-251).
+[Kubernetes upgrade procedure](kubernetes.md#encryption-key-verification-in-2-5-1).
 Do not delete/reset the verification record to bypass a failure. Restore the
 original key or investigate damaged data using a backup; this is not key rotation.
 
@@ -402,14 +402,12 @@ Use the same config file for the web process and the Telegram worker. `shelve_du
 ```ini
 [voice]
 provider = stub
-providers_dir = /usr/local/lib/incidentrelay/voice_providers
 callback_secret =
 ```
 
 | Option | Description |
 |---|---|
 | `provider` | Voice provider name |
-| `providers_dir` | Directory with custom provider modules |
 | `callback_secret` | Secret used for callback validation |
 
 Voice call notifications are sent to the assigned user's profile phone number.

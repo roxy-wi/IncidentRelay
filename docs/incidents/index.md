@@ -32,6 +32,12 @@ Open **Incidents**, choose the incident by ID and confirm its team and service i
 2. Confirm the **Incident owner** in **Incident details**. Irene Reed coordinates the incident. Alex Parker is the **Alert recipient** for group #1, `HighErrorRate`. Reassigning the incident leaves that technical assignment in place.
 3. Review **Timeline** for events and **Comments** for the operational discussion. Record the next action and who will take it. Use **Alerts** to follow a group ID for technical work. Check affected services and participants before changing the workflow status or closing the incident.
 
+### Recover from an interrupted update
+
+If a comment submission loses its connection, the text stays in the editor. The draft lives only in this page, so do not reload the browser tab. Use the workspace to refresh the **comments**, not just the incident details. If the comment already appears in the discussion, do not send it again. Otherwise review the text and retry.
+
+If another responder edited the incident and the server returned `409`, compare the refreshed fields with your edits before saving. If a status change lost its response, check the current status and timeline first.
+
 ## Workspace and APIs
 
 The workspace at `/incidents/<id>` brings together the workflow, assignments,

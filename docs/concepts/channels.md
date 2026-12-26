@@ -17,7 +17,8 @@ webhook
 discord
 teams
 email
-voice_call
+max
+lark
 ```
 
 Browser push is intentionally not listed here. It is profile-level: users enable it in Profile, and IncidentRelay sends push notifications to active browser/PWA devices of the assigned user.
@@ -53,16 +54,9 @@ low
 info
 ```
 
-## Channels that require user contact fields
+## Notification recipients
 
-Some channels send notifications directly to the assigned user.
-
-| Channel | Required user profile field |
-|---|---|
-| `email` | `email` in assignee-only mode; optional with channel fallback/fixed recipient |
-| `voice_call` | `phone` |
-
-For channel tests, IncidentRelay should use the current user's matching profile field.
+[Email](../integrations/email.md) supports assignee, fallback and fixed recipients. [Voice calls](../integrations/voice-call.md) use the profile `phone` and a personal `voice_call` rule, not a route channel.
 
 ## Channels that support actions
 
@@ -73,9 +67,9 @@ Some channels can support ACK/Resolve/Shelve actions from the message itself.
 | Mattermost Bot API | ACK/Resolve/Shelve buttons and message updates |
 | Slack Bot API | ACK/Resolve/Shelve buttons and message updates through HTTP actions or Socket Mode |
 | Telegram | Inline actions and message updates |
-| Voice call | DTMF actions if provider supports callbacks |
+| MAX | ACK/Resolve/Shelve/Unshelve with a linked account and a running MAX worker |
 | Email | No interactive actions |
-| Slack incoming webhook, Discord, Teams, generic webhook | One-way notification only |
+| Feishu/Lark, Slack incoming webhook, Discord, Teams, generic webhook | One-way notification only |
 
 Browser push notifications can also include ACK/Resolve/Shelve actions, but browser push is profile-level and is not configured as a channel.
 

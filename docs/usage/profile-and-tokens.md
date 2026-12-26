@@ -62,12 +62,13 @@ Fill contact fields used by notification channels.
 | Field | Used by |
 |---|---|
 | Email | Email channel |
-| Phone | Voice call channel |
+| Phone | Personal voice call rule |
 | Mattermost user ID | Mattermost action attribution |
 | Telegram user ID | Telegram actions |
 | Slack user ID | Attribution of Slack ACK/Resolve/Shelve actions; also used by Slack usergroup admin sync |
+| MAX user ID | Personal messages, shift reminders and actions in MAX. Set by bot verification. |
 
-Email and voice call channels send to the assigned user's profile contact data, not to channel-level recipient lists.
+An [email channel](../integrations/email.md) in `assignee` mode uses the assignee’s email. `fallback` uses `recipient_email` if no assignee email is available; `fixed` always uses `recipient_email`. For [voice calls](../integrations/voice-call.md), add a phone number and a personal notification rule.
 
 ## Browser push notifications
 
@@ -209,8 +210,10 @@ API endpoints from silently becoming available to existing tokens.
 
 In System settings, an administrator selects an existing bot channel per messenger. The legacy `[mattermost]` bot settings are deprecated and used until a channel is selected. Reselect the channel after changing the bot or server address. Its token stays in the channel settings.
 
-Enter your messenger user ID in your profile. Create a Telegram, Mattermost, Slack or MAX rule and select priorities, events and a delay. Select the responder request event for incident help requests. Private messages use your profile timezone. Shared messages use the installation timezone. After upgrading, move the Telegram priorities you need into profile rules. Start the bot first in Telegram and MAX. Slack bots need `im:write` and `chat:write`.
+Enter your Telegram, Mattermost or Slack user ID in your profile. For [MAX](../integrations/max.md), select **Link MAX** and send the one-time command to the bot in a private message within ten minutes. Refresh your profile to see the verified, read-only ID.
 
-Under On-call, choose any combination of Telegram, Mattermost, Slack and MAX for shift starts. The same messengers receive advance reminders when you set a lead time. Add the corresponding user IDs to your profile. Reminders default to off. Shift-end email is independently configurable.
+Create a Telegram, Mattermost, Slack or MAX rule and select priorities, events and a delay. Select the responder request event for incident help requests. Private messages use your profile timezone. Shared messages use the installation timezone. After upgrading, move the Telegram priorities you need into profile rules. Start the bot first in Telegram and MAX. Slack bots need `im:write` and `chat:write`.
+
+Under On-call, choose any combination of Telegram, Mattermost, Slack and MAX for shift starts. The same messengers receive advance reminders when you set a lead time. Check that each selected account is linked. Reminders default to off. Shift-end email is independently configurable.
 
 The 2.6 migration transfers each user's existing Mattermost choice into `shift_messengers`. New users start with an empty selection. Clients that used `notify_oncall_shift_start_mattermost` should read and update `shift_messengers` through `/api/profile`.

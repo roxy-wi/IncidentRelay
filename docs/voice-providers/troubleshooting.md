@@ -17,7 +17,7 @@ Check:
 
 ```text
 - File exists: /usr/local/lib/incidentrelay/voice_providers/mango.py
-- Channel config has: "provider": "mango"
+- [voice] provider = mango
 - File name contains only letters, numbers and underscore
 - IncidentRelay was restarted after adding the file
 ```
@@ -51,72 +51,16 @@ Error example:
 mango config requires: api_url, api_token
 ```
 
-Check `provider_config` in channel config.
+Verify required fields in `[voice_provider]` and make sure referenced environment variables are available to both the web application and scheduler. Do not log tokens.
 
-## API token is empty
+## Calls are not sent
 
-If you use:
+Check the assignee’s phone number and [personal rule](../integrations/voice-call.md). Match its event, priority and severity filters. Verify the scheduler is running, the delay has elapsed, the group is still firing and the selected provider is not `stub`.
 
-```json
-"api_token": "${VOICE_API_TOKEN}"
-```
+## Callback rejected or DTMF ignored
 
-Check that the environment variable exists for the IncidentRelay process.
+Check that the provider posts to the original `request.callback_url` with its delivery ID and sends the secret in a [header](callbacks.md). Verify `public_base_url`, provider settings and `[voice]` on all nodes. Check the output of `parse_callback()` and the recipient’s responder permissions. Do not substitute the provider call ID for the delivery ID.
 
-For systemd:
-
-```bash
-sudo systemctl show incidentrelay --property=Environment
-```
-
-Or check your service unit / environment file.
-
-## Calls are not sent for real alerts
-
-Check:
-
-```text
-- Alert status is firing.
-- Alert severity is listed in notify_on_severities.
-- Alert has an assignee with phone number.
-- Channel is enabled.
-- Route points to the voice channel.
-```
-
-## Callback is rejected
-
-Check:
-
-```text
-- Callback URL contains the correct channel_id.
-- Callback URL contains the correct callback secret.
-- Channel type is voice_call.
-- Channel config has the expected provider.
-- Provider sends JSON or form data supported by parse_callback().
-```
-
-## DTMF does not acknowledge or resolve the alert
-
-Check:
-
-```text
-- Provider sends event_type=dtmf or equivalent data that parse_callback() maps to dtmf.
-- Provider sends digit.
-- Channel config dtmf_actions contains this digit.
-- The digit maps to acknowledge or resolve.
-- call_id matches the original VoiceCallResult.call_id.
-```
-
-## Notification not found for callback
-
-Check:
-
-```text
-- Provider returned call_id from place_call().
-- Provider sends the same call_id in callbacks.
-- IncidentRelay stored external_message_id for the notification.
-- Callback is sent to the same channel_id that created the call.
-```
 
 ## Provider request hangs
 
@@ -146,10 +90,10 @@ requests.post(url, json=payload)
 Before enabling a provider in production:
 
 ```text
-1. Create a test voice channel.
-2. Set test_phone.
-3. Configure only one test severity, for example critical.
-4. Trigger a test notification.
+1. Set the phone number on a test profile.
+2. Create a personal voice_call rule.
+3. Restrict it to one severity.
+4. Assign a matching firing test alert to this user.
 5. Check IncidentRelay logs.
 6. Check provider-side logs or dashboard.
 7. Confirm that call_id is returned.
@@ -158,5 +102,5 @@ Before enabling a provider in production:
 10. Confirm that DTMF callback with digit 2 resolves the alert.
 11. Confirm that provider errors are visible in IncidentRelay logs.
 12. Confirm that secrets and full phone numbers are not logged.
-13. Enable the provider for real alert routes.
+13. Configure personal rules for production alerts.
 ```

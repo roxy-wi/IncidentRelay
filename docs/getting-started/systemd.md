@@ -16,6 +16,14 @@ incidentrelay-scheduler.service  # reminders, escalations, periodic jobs
 
 The scheduler must run as a separate service. Do not start it inside every web worker.
 
+For [MAX actions and comment sync](../integrations/max.md), also install `etc/systemd/incidentrelay-max-worker.service`. Check `ExecStart` and the environment, then enable the worker on one node only. Both polling and webhook mode require it.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now incidentrelay-max-worker.service
+sudo systemctl status incidentrelay-max-worker.service
+```
+
 ## Recommended paths
 
 ```text

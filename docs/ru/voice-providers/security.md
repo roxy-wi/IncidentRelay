@@ -38,10 +38,9 @@ api_token = "secret-token"
 
 Хорошо:
 
-```json
-"provider_config": {
-  "api_token": "${VOICE_API_TOKEN}"
-}
+```ini
+[voice_provider]
+api_token = ${VOICE_API_TOKEN}
 ```
 
 Затем настройте переменную окружения для сервиса IncidentRelay:
@@ -103,24 +102,7 @@ logger.info(f"calling {request.phone} with token {self.config['api_token']}")
 
 ## Секреты колбэков
 
-Секреты колбэков должны быть уникальными и трудно угадываемыми.
-
-Используйте секреты на уровне канала, когда это возможно:
-
-```json
-{
-  "callback_secret": "long-random-secret"
-}
-```
-
-Избегайте коротких секретов:
-
-```text
-test
-123
-secret
-change-me
-```
+Задайте отдельный случайный `callback_secret` в секции `[voice]`. Используйте [заголовок колбэка](callbacks.md). Не записывайте секрет в URL, логи или исходный код.
 
 ## Подписи вебхуков провайдера
 

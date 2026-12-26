@@ -36,6 +36,7 @@ Shelving специально не является новым статусом 
 ## Кнопки в уведомлениях
 
 - Telegram: **Shelve 1h** / **Unshelve**;
+- [MAX](../integrations/max.md): **Shelve 1h** / **Unshelve**;
 - Slack Bot API: **Shelve 1h** / **Unshelve**;
 - Mattermost Bot API: **Shelve 1h** / **Unshelve**;
 - Browser Push: **Shelve 1h**; после Shelve подтверждающее уведомление предоставляет **Unshelve** и **Resolve**.

@@ -71,7 +71,7 @@ For browser/PWA notifications, configure `[browser_push]` and VAPID keys. Read m
 | Team | Operational unit inside a group |
 | Rotation | On-call schedule for a team |
 | Route | Alert routing rule with its own intake token |
-| Channel | Outgoing notification target such as Mattermost, Telegram, email, webhook or voice call |
+| Channel | Outgoing notification target such as Mattermost, Telegram, MAX, email or a webhook |
 | Browser push | Profile-level browser/PWA notification delivery for assigned users |
 | Alert | IncidentRelay alert created from an incoming integration |
 | Silence | Rule that suppresses notifications for matching new alerts |
@@ -124,18 +124,26 @@ IncidentRelay has two integration layers.
 
 | Source              | Endpoint                                   | Documentation                                             |
 |---------------------|--------------------------------------------|-----------------------------------------------------------|
+| Alertmanager | `POST /api/integrations/alertmanager` | [Alertmanager](integrations/alertmanager.md) |
+| AWS SNS / CloudWatch | `POST /api/integrations/aws-sns/{route_id}` | [AWS SNS / CloudWatch](integrations/aws-sns-cloudwatch.md) |
+| Grafana | `POST /api/integrations/grafana` | [Grafana](integrations/grafana.md) |
+| OpenSearch Alerting | `POST /api/integrations/opensearch` | [OpenSearch](integrations/opensearch.md) |
+| Kibana Alerting | `POST /api/integrations/kibana` | [Kibana](integrations/kibana.md) |
+| Datadog | `POST /api/integrations/datadog` | [Datadog](integrations/datadog.md) |
+| New Relic | `POST /api/integrations/new-relic` | [New Relic](integrations/new-relic.md) |
 | Google Cloud Monitoring | `POST /api/integrations/google-cloud-monitoring` | [Google Cloud Monitoring](integrations/google-cloud-monitoring.md) |
 | Yandex Monium (Cloud Functions) | `POST /api/integrations/yandex-monium` | [Yandex Monium](integrations/yandex-monium.md) |
-| Alertmanager        | `POST /api/integrations/alertmanager`      | [Alertmanager](integrations/alertmanager.md)              |
-| AWS SNS/Cloud watch | `POST /api/integrations/aws-sns`           | [AWS SNS/Cloud watch](integrations/aws-sns-cloudwatch.md) |
-| Grafana             | `POST /api/integrations/grafana`           | [Grafana](integrations/grafana.md)                        |
-| RMON                | `POST /api/integrations/rmon`              | [Grafana](integrations/rmon.md)                           |
-| Zabbix              | `POST /api/integrations/zabbix`            | [Zabbix](integrations/zabbix.md)                          |
-| Sentry              | `POST /api/integrations/sentry/<route_id>` | [Sentry](integrations/sentry.md)                          |
-| LibreNMS            | `POST /api/integrations/librenms`          | [LibreNMS](integrations/librenms.md)                      |
-| Generic webhook     | `POST /api/integrations/webhook`           | [Generic webhook](integrations/generic-webhook.md)        |
+| Azure Monitor | `POST /api/integrations/azure-monitor` | [Azure Monitor](integrations/azure-monitor.md) |
+| Cloud.ru Cloud Eye / SMN | `POST /api/integrations/cloud-ru/{route_id}` | [Cloud.ru](integrations/cloud-ru.md) |
+| Nagios | `POST /api/integrations/nagios` | [Nagios](integrations/nagios.md) |
+| Uptime Kuma | `POST /api/integrations/uptime-kuma` | [Uptime Kuma](integrations/uptime-kuma.md) |
+| RMON | `POST /api/integrations/rmon` | [RMON](integrations/rmon.md) |
+| Zabbix | `POST /api/integrations/zabbix` | [Zabbix](integrations/zabbix.md) |
+| Sentry | `POST /api/integrations/sentry/{route_id}` | [Sentry](integrations/sentry.md) |
+| LibreNMS | `POST /api/integrations/librenms` | [LibreNMS](integrations/librenms.md) |
+| Generic webhook / PagerDuty Events API v2 / Slack Incoming Webhooks | `POST /api/integrations/webhook` | [Generic webhook](integrations/generic-webhook.md) |
 
-Incoming integrations use route intake tokens.
+Most senders use a route intake token for one route. AWS SNS, Cloud.ru SMN and Sentry verify signed messages instead. Replace `{route_id}` in their URLs with the numeric route ID. For one Alertmanager receiver serving multiple teams, use a [scoped personal token](integrations/alertmanager.md#one-receiver-for-multiple-teams).
 
 ### Notification delivery
 
@@ -144,10 +152,12 @@ Incoming integrations use route intake tokens.
 | Common channel behavior                  | [Notification channels](integrations/channels.md)          |
 | Mattermost                               | [Mattermost](integrations/mattermost.md)                   |
 | Telegram                                 | [Telegram](integrations/telegram.md)                       |
+| MAX | [MAX ChatOps](integrations/max.md) |
+| Feishu / Lark | [Feishu / Lark](integrations/lark.md) |
 | Email                                    | [Email](integrations/email.md)                             |
 | Slack                                    | [Slack integration](integrations/slack.md)               |
 | Discord, Microsoft Teams, custom webhook | [Webhook-based channels](integrations/webhook-channels.md) |
-| Voice call                               | [Voice call](integrations/voice-call.md)                   |
+| Voice calls (personal rule) | [Voice calls](integrations/voice-call.md) |
 | Browser/PWA push                         | [Browser Push Notifications](usage/browser-push.md)        |
 
 Notification channels do not have intake tokens. Routes receive alerts, then send notifications to attached channels. Browser push is profile-level and is sent to the assigned user's active browser devices.

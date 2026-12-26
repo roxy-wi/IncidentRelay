@@ -382,14 +382,12 @@ shelve_durations = 1h
 ```ini
 [voice]
 provider = stub
-providers_dir = /usr/local/lib/incidentrelay/voice_providers
 callback_secret = change-me
 ```
 
 | Параметр | Описание |
 |---|---|
 | `provider` | Имя голосового провайдера |
-| `providers_dir` | Каталог с модулями пользовательских провайдеров |
 | `callback_secret` | Секрет, используемый для проверки колбэков |
 
 Уведомления голосовым вызовом отправляются на номер телефона из профиля назначенного пользователя.

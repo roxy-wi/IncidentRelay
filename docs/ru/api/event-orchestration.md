@@ -66,6 +66,14 @@ GET    /api/event-orchestrations/{orchestration_id}/executions
 GET    /api/event-orchestrations/{orchestration_id}/shadow-metrics
 ```
 
+### История выполнения
+
+```http
+GET /api/event-orchestrations/42/executions?page=1&page_size=25&include_trace=1
+```
+
+Вместо `limit` используйте `page` (с 1) и `page_size` (1–100, по умолчанию 25). Читайте записи из `items` и увеличивайте `page`, пока `pagination.page` меньше `pagination.total_pages`. Параметр `include_trace=1` запрашивает подробные трассировки. Для истории вебхук-действий и `shadow-metrics` по-прежнему используется `limit`.
+
 Эндпоинт каталога редактора возвращает сервисы, команды, маршруты, политики, источники нормализаторов и webhook-действия в пределах группы, а также фактические разрешения:
 
 ```text

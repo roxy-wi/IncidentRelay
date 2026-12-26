@@ -5,8 +5,19 @@ description: Заметки OpenAPI по эндпоинтам голосовых
 
 # Заметки по Voice Call OpenAPI
 
-Каналы голосовых вызовов используют тот же API каналов уведомлений, что и другие типы каналов.
+Создавайте звонки через API личных правил, а не через `/api/channels`. Для входа используйте учётную запись получателя. Пример звонка для критического алерта через минуту:
 
-Сам голосовой провайдер настраивается глобально и описан в разделе Voice Providers.
+```http
+POST /api/profile/notification-rules
+Content-Type: application/json
 
-Для доставки голосового вызова у назначенного пользователя должен быть указан номер телефона в профиле.
+{
+  "method": "voice_call",
+  "severities": ["critical"],
+  "event_types": ["notification"],
+  "delay_seconds": 60,
+  "enabled": true
+}
+```
+
+Проверьте правило через `GET /api/profile/notification-rules`. Для звонка нужен номер в профиле. [Голосовой провайдер](../voice-providers/configuration.md) настраивается для всей установки.
