@@ -59,7 +59,11 @@
 }
 
 html body.md-theme, body.api-docs { background: var(--md-bg); }
-html body.md-theme .sidebar { background: var(--md-sidebar-bg); box-shadow: none; }
+html body.md-theme .sidebar {
+    padding-inline: 8px;
+    background: var(--md-sidebar-bg);
+    box-shadow: none;
+}
 html body.md-theme .brand-logo-full { max-width: 100%; filter: var(--console-logo); }
 html body.md-theme .sidebar :is(.menu-link, .menu-group-toggle) {
     min-height: 34px;
@@ -78,14 +82,15 @@ html body.md-theme .sidebar .menu-group-toggle:hover {
     color: var(--console-section-text);
 }
 html body.md-theme .sidebar .menu-group-toggle {
+    padding-inline: 6px;
+    gap: 5px;
     font-size: 14px;
     font-weight: 650;
     color: var(--console-section-text);
 }
 html body.md-theme .sidebar .menu-link:hover { color: var(--md-sidebar-text); }
-html body.md-theme .sidebar .menu-group-chevron { color: currentColor; }
-html body.md-theme .sidebar :is(.menu-icon, .menu-group-chevron) { width: 16px; }
-html body.md-theme .sidebar .menu-icon { flex-basis: 16px; }
+html body.md-theme .sidebar .menu-group-chevron { width: 12px; color: currentColor; }
+html body.md-theme .sidebar .menu-icon { width: 16px; flex-basis: 16px; }
 html body.md-theme .sidebar :is(.card, select, input, .btn:not(.btn-primary)) {
     background: var(--md-surface);
     border-color: var(--md-border);

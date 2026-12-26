@@ -80,8 +80,20 @@ async function checkConsoleAndEditors(page) {
     await label.waitFor();
     assert.equal(await label.innerText(), "Администрирование");
     await page.evaluate(() => document.fonts.ready);
-    assert.ok(await label.evaluate(el => el.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))
-        && el.scrollWidth <= el.clientWidth), "Console must fit the full heading on one line");
+    async function checkHeading() {
+        const size = await label.evaluate(el => ({
+            height: el.offsetHeight,
+            lineHeight: Math.ceil(parseFloat(getComputedStyle(el).lineHeight)),
+            width: el.clientWidth,
+            scrollWidth: el.scrollWidth,
+        }));
+        assert.ok(size.height <= size.lineHeight && size.scrollWidth <= size.width,
+            "Console must fit the full heading on one line: " + JSON.stringify(size));
+    }
+    await checkHeading();
+    await page.setViewportSize({width: 1440, height: 540});
+    assert.ok(await page.locator("#app-sidebar").evaluate(el => el.scrollHeight > el.clientHeight));
+    await checkHeading();
 
     await page.setViewportSize({width: 320, height: 844});
     const bell = page.locator(".notification-center-button");
@@ -90,7 +102,7 @@ async function checkConsoleAndEditors(page) {
     await panel.waitFor();
     assert.ok(await panel.evaluate(el => {
         const bounds = el.getBoundingClientRect();
-        return bounds.left >= 16 && bounds.right <= innerWidth - 16;
+        return bounds.left >= 16 && bounds.right <= document.documentElement.clientWidth - 16;
     }));
     await page.keyboard.press("Escape");
     await panel.waitFor({state: "hidden"});
@@ -159,7 +171,11 @@ async function checkNavigation(page) {
 }
 
 (async () => {
-    const browser = await chromium.launch({channel: process.env.PLAYWRIGHT_CHANNEL || undefined});
+    const browser = await chromium.launch({
+        channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+        // A native scrollbar takes space away from long navigation labels.
+        ignoreDefaultArgs: ["--hide-scrollbars"],
+    });
     try {
         const context = await browser.newContext({baseURL: fixture.baseUrl, colorScheme: "light"});
         await context.addCookies([{name: "incidentrelay_jwt", value: fixture.token, url: fixture.baseUrl}]);

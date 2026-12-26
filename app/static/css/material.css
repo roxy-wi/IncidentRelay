@@ -3628,7 +3628,7 @@ body.md-theme .notification-center-actions { flex-wrap: wrap; }
   body.md-theme .notification-center-panel {
     top: 54px;
     right: 16px;
-    width: min(420px, calc(100vw - 32px));
+    width: min(420px, calc(100% - 32px));
     max-height: min(560px, calc(100dvh - 128px));
   }
   body.md-theme .mobile-nav {
