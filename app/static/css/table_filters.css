@@ -12,7 +12,7 @@
     min-height: 1.75rem;
     padding: 0.25rem 0.65rem;
     border: 1px solid var(--border-color);
-    border-radius: 999px;
+    border-radius: var(--md-radius-sm, 8px);
     background: var(--surface-elevated);
     color: var(--text-secondary);
     font-size: 0.8125rem;
@@ -109,14 +109,14 @@ body.md-theme :is(.table-filter-control, .searchable-select) .ts-control,
 body.md-theme :is(.table-filter-control, .searchable-select).single.input-active .ts-control,
 body.md-theme :is(.table-filter-control, .searchable-select).multi.has-items .ts-control {
     --ts-pr-min: 30px;
-    min-height: 35px;
+    min-height: var(--ir-control-height, 36px);
     align-items: center;
     gap: 4px;
     padding: 4px 30px 4px 10px;
     border: 1px solid var(--md-border);
-    border-radius: 8px;
-    background: var(--md-input-bg);
-    color: var(--md-text);
+    border-radius: var(--md-radius-sm, 8px);
+    background: var(--md-input-bg, Canvas);
+    color: var(--md-text, CanvasText);
     line-height: 24px;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
@@ -200,4 +200,15 @@ body.md-theme :is(.table-filter-control .ts-dropdown, .searchable-select-dropdow
 body.md-theme .ts-dropdown.searchable-select-modal-dropdown {
     position: absolute;
     margin: 0;
+}
+
+body.md-theme .ts-wrapper.focus .ts-control,
+body.md-theme .select2-container--focus .select2-selection {
+    outline: 2px solid var(--ir-focus, Highlight);
+    outline-offset: 2px;
+}
+
+body.md-theme .ts-wrapper.disabled .ts-control {
+    background: var(--md-disabled-bg, Canvas);
+    color: var(--ir-secondary-text, GrayText);
 }

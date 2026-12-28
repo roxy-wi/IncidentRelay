@@ -12,7 +12,6 @@
   "matcher_presets.list.of": "из",
   "matcher_presets.list.presets": "наборов",
   "matcher_presets.actions.new": "Новый набор",
-  "matcher_presets.actions.reload": "Обновить",
   "matcher_presets.actions.edit": "Изменить",
   "matcher_presets.actions.enable": "Включить",
   "matcher_presets.actions.disable": "Отключить",
@@ -38,8 +37,6 @@
   "matcher_presets.empty.loaded": "Наборы условий не загружены",
   "matcher_presets.empty.found": "Наборы условий не найдены",
   "matcher_presets.details.title": "Детали набора",
-  "matcher_presets.details.select": "Выберите набор условий",
-  "matcher_presets.details.select_help": "Нажмите на название набора, чтобы посмотреть его конфигурацию.",
   "matcher_presets.details.name": "Название",
   "matcher_presets.details.team": "Команда",
   "matcher_presets.details.description": "Описание",
@@ -86,6 +83,5 @@
   "matcher_presets.errors.access_denied": "Доступ запрещён",
   "matcher_presets.confirm.title": "Удалить этот набор условий?",
   "matcher_presets.confirm.message": "Удалить набор «{name}»? Наборы, используемые активными правилами, удалить нельзя.",
-  "matcher_presets.confirm.remove": "Удалить набор",
-  "common.close": "Закрыть"
+  "matcher_presets.confirm.remove": "Удалить набор"
 }

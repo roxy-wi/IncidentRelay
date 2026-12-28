@@ -103,7 +103,8 @@ For each channel IncidentRelay checks:
 | `discord` | `webhook_url` | None | None |
 | `teams` | `webhook_url` | None | None |
 | `webhook` | `webhook_url` | None | None |
-| `voice_call` | Optional notification policy | Assigned user must have `phone` | Voice provider settings |
+
+Configure [voice calls](voice-call.md) using personal notification rules, not route channels.
 
 ## Severity filter
 
@@ -151,7 +152,7 @@ Some channels can update an existing notification after ACK, Resolve, Shelve or 
 | Slack Bot API | Yes | Requires stored Slack channel/message metadata |
 | Telegram | Yes | Requires stored Telegram message metadata and polling for actions |
 | Email | No | New email can be sent for notification events |
-| Voice call | No | Calls are one-way notifications |
+| MAX | Yes | Actions require the MAX worker, a verified account link and responder access to the team |
 | Feishu/Lark, Slack incoming webhook, Discord, Teams, generic webhook | No | Webhook delivery creates new messages and cannot update the original notification |
 
 ## Channel-specific pages
@@ -164,7 +165,6 @@ Some channels can update an existing notification after ACK, Resolve, Shelve or 
 - [Email](email.md)
 - [Email templates](email-channel-templates.md)
 - [Webhook-based channels](webhook-channels.md)
-- [Voice call](voice-call.md)
 
 ## Troubleshooting
 
@@ -202,5 +202,7 @@ Browser push test sends to the current profile user. Real alert push sends to th
 `notification sent` means IncidentRelay handed the message to the external provider or SMTP relay without an exception. It does not guarantee final mailbox, chat or phone delivery. Check the downstream provider logs as well.
 
 ## MAX
+
+To acknowledge, resolve or shelve alerts and sync comments, start the [MAX worker](max.md) and link your account. Chat membership alone is not enough.
 
 Create a MAX channel with its bot token and chat ID. The bot publishes alert cards and updates earlier posts. A custom message template is sent as plain text. If your deployment needs a private CA bundle for the MAX API, set `[max] ca_bundle` to a mounted PEM file. Only the MAX client uses it.

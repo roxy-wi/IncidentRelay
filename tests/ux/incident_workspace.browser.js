@@ -15,7 +15,7 @@ async function main() {
         await context.addCookies([{name: "incidentrelay_jwt", value: fixture.token, url: fixture.baseUrl},
             {name: "incidentrelay_locale", value: "en", url: fixture.baseUrl}]);
         page = await context.newPage();
-        page.on("pageerror", error => errors.push(error.message));
+        page.on("pageerror", error => errors.push(error.stack || error.message));
         page.on("response", response => {
             const path = new URL(response.url()).pathname;
             if (path.startsWith("/static/") && response.status() >= 400) {
@@ -29,7 +29,7 @@ async function main() {
         async function ready(locale = "en") {
             const common = JSON.parse(fs.readFileSync(`app/static/i18n/${locale}/common.json`, "utf8"));
             await page.locator("#incident-details-modal").waitFor({state: "visible"});
-            await page.locator("#incident-events .event-item").first().waitFor({state: "visible"});
+            await page.locator("#incident-events .event-item").first().waitFor({state: "attached"});
             await page.waitForFunction(loading => !Array.from(document.querySelectorAll("#incident-details-modal .overview-empty"))
                 .some(element => element.textContent === loading), common["common.loading"]);
         }
@@ -39,14 +39,28 @@ async function main() {
         await page.goto(url.replace("/" + fixture.incidentId + "?", "?"));
         await page.locator(".incident-title-button").first().click();
         await ready();
+        const pickerLabel = "incident-stakeholder-user-label";
+        const stakeholder = page.locator("#incident-stakeholder-user");
+        await page.locator("#incident-stakeholder-user-ts-control").waitFor({state: "attached"});
+        assert.equal(await stakeholder.getAttribute("aria-labelledby"), pickerLabel);
+        assert.equal(await page.locator("#incident-stakeholder-user-ts-control").getAttribute("aria-labelledby"), pickerLabel);
         assert.equal(await page.locator("#close-incident-details").count(), 0);
         const relationEditor = page.locator("#incident-linked-alert-groups .incident-relation-editor");
+        const alertsTab = page.locator("#incident-tab-links");
+        const historyTab = page.locator("#incident-tab-history");
+        const commentsTab = page.locator("#incident-tab-comments");
+        assert.equal(await historyTab.getAttribute("aria-selected"), "true");
+        await historyTab.focus();
+        await page.keyboard.press("ArrowLeft");
+        assert.equal(await alertsTab.getAttribute("aria-selected"), "true");
         assert.deepEqual(await relationEditor.locator("option").evaluateAll(options => options.map(o => o.value)),
             ["related", "primary", "symptom", "duplicate"]);
         await relationEditor.selectOption("symptom");
+        await historyTab.click();
         await waitForText("#incident-events", "Related → Symptom");
         await page.reload();
         await ready();
+        await alertsTab.click();
         assert.equal(await relationEditor.inputValue(), "symptom");
         const linksUrl = `/api/incidents/${fixture.incidentId}/alert-groups`;
         const [link] = await (await context.request.get(linksUrl)).json();
@@ -66,7 +80,9 @@ async function main() {
         await page.locator("#incident-details-reload").click();
         await page.waitForFunction(() => document.querySelector(".incident-relation-editor")?.value === "primary");
         await relationEditor.selectOption("duplicate");
+        await historyTab.click();
         await waitForText("#incident-events", "Primary → Duplicate");
+        await alertsTab.click();
         const cancel = page.locator("#app-dialog-cancel");
         const readLinks = async () => (await context.request.get(linksUrl)).json();
         await unlink.click();
@@ -144,6 +160,7 @@ async function main() {
             assert(green > red && green > blue, scheme + " reload text must stay green");
         }
         await page.evaluate(() => window.AppTheme.apply("light"));
+        await historyTab.click();
         const activity = page.locator("#incident-events");
         await waitForText("#incident-events", "Resolved → Investigating");
         assert.match(await activity.innerText(), /04:30/);
@@ -151,7 +168,11 @@ async function main() {
         assert.equal(await activity.getByText(`Open AlertGroup #${fixture.groupId}`, {exact: true}).count(), 1);
         await activity.getByText(`Open AlertGroup #${fixture.groupId}`, {exact: true}).click();
         await page.waitForURL(new RegExp(`/alerts/${fixture.groupId}`));
+        assert.deepEqual(errors, []);
         const review = page.locator("#alert-review");
+        await review.waitFor({state: "visible"});
+        // Wait for the drawer sections above the picker to finish sizing.
+        await page.waitForFunction(() => !window.jQuery.active);
         const outcomePicker = review.locator("#alert-review-outcome + .ts-wrapper");
         const outcomeMenu = page.locator("#alert-review-outcome-ts-dropdown");
         async function selectOutcome(value) {
@@ -169,6 +190,7 @@ async function main() {
             assert.equal(badgeColors.length, 8);
             assert.equal(new Set(badgeColors).size, 8);
         }
+        if (!await outcomeMenu.isVisible()) await outcomePicker.locator(".ts-control").click();
         await outcomeMenu.locator('.option[data-value="duplicate"]').click();
         await review.locator("[name=mode]").selectOption("incident_target");
         const targetPicker = review.locator("[data-review-picker]");
@@ -373,7 +395,12 @@ async function main() {
         await waitForText("#incident-services-list", "Current service impact");
         await page.locator("#incident-comment-input").fill("Operational <script>window.bad=1</script>\nSecond line");
         await page.locator("#incident-comment-add").click();
+        await commentsTab.click();
         await waitForText("#incident-comments-list", "Second line");
+        assert.equal(await commentsTab.getAttribute("aria-selected"), "true");
+        await historyTab.click();
+        await waitForText("#incident-events", "Second line");
+        assert.equal(await page.getByText("Second line").filter({visible: true}).count(), 1);
         assert.equal(await page.evaluate(() => window.bad), undefined);
         await page.locator("#incident-root-cause").fill("Failed dependency");
         await page.locator("#incident-resolution-summary").fill("Dependency restored");
@@ -400,8 +427,11 @@ async function main() {
         assert.match(await page.locator("#incident-details-error").innerText(), /text is preserved/);
         await page.locator("#incident-details-reload").click();
         await page.waitForFunction(() => document.querySelector("#incident-root-cause").value === "Concurrent update");
+        await waitForText("#incident-resolution-draft", "Unsaved draft");
+        await page.locator("#incident-restore-draft").click();
+        assert.equal(await page.locator("#incident-root-cause").inputValue(), "Unsaved draft");
 
-        // Browser history still returns to the filtered list without a page Back button.
+        // Browser history and the breadcrumb both return to the filtered list.
         await page.goBack();
         await page.waitForURL(/\/incidents\?/);
         assert.equal(new URL(page.url()).searchParams.get("search"), "Workspace");
@@ -410,7 +440,16 @@ async function main() {
         await ready();
         await page.goBack();
         await page.locator("#incidents-list-view").waitFor({state: "visible"});
+        await page.locator(".incident-title-button").first().waitFor();
+        assert.equal(await page.locator("#incidents-status-filter").inputValue(), "declared");
+        assert.equal(await page.locator("#incidents-page-size").inputValue(), "10");
+        assert.ok(await page.locator(".incident-title-button").first().evaluate(node => document.activeElement === node));
         await page.goto(url);
+        await ready();
+        await page.locator("#incident-back").click();
+        await page.locator(".incident-title-button").first().waitFor();
+        assert.equal(new URL(page.url()).search, new URL(url, fixture.baseUrl).search);
+        await page.locator(".incident-title-button").first().click();
         await ready();
         await page.reload();
         await ready();
@@ -516,6 +555,7 @@ async function main() {
         await resultLink.click();
         await page.waitForURL(fixture.baseUrl + destination);
         const linkedGroups = page.locator("#incident-linked-alert-groups .incident-relation-editor");
+        await alertsTab.click();
         await linkedGroups.nth(1).waitFor();
         assert.deepEqual((await linkedGroups.evaluateAll(selects => selects.map(select => select.value))).sort(),
             ["primary", "related"]);

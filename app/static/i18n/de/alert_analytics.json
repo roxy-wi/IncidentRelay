@@ -26,7 +26,6 @@
   "alerts.analytics.toggle": "Analyse",
   "alerts.analytics.title": "Alert-Analyse",
   "alerts.analytics.subtitle": "Rauschen, Bestätigungsqualität und ungelöste Alert-Gruppen im ausgewählten Zeitraum.",
-  "alerts.analytics.refresh": "Analyse aktualisieren",
   "alerts.analytics.loading": "Analyse wird geladen...",
   "alerts.analytics.load_failed": "Alert-Analyse konnte nicht geladen werden.",
   "alerts.analytics.empty": "Keine Daten für diese Auswahl.",

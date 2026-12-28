@@ -38,10 +38,9 @@ api_token = "secret-token"
 
 Good:
 
-```json
-"provider_config": {
-  "api_token": "${VOICE_API_TOKEN}"
-}
+```ini
+[voice_provider]
+api_token = ${VOICE_API_TOKEN}
 ```
 
 Then configure the environment variable for the IncidentRelay service:
@@ -103,24 +102,7 @@ logger.info(f"calling {request.phone} with token {self.config['api_token']}")
 
 ## Callback secrets
 
-Callback secrets should be unique and hard to guess.
-
-Use channel-level secrets when possible:
-
-```json
-{
-  "callback_secret": "long-random-secret"
-}
-```
-
-Avoid short secrets:
-
-```text
-test
-123
-secret
-change-me
-```
+Set a dedicated random `callback_secret` in `[voice]`. Send it in a [callback header](callbacks.md). Keep it out of URLs, logs and provider source code.
 
 ## Provider webhook signatures
 

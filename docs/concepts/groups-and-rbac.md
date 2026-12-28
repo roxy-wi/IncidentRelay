@@ -81,6 +81,20 @@ A group `editor` does not automatically become manager of every team in the grou
 
 When a non-admin group `editor` creates a new team, IncidentRelay should add that creator as `manager` of the created team.
 
+## Missing create buttons in 2.7.1
+
+Check the active group and wait for team permissions to load. Different controls have different requirements:
+
+| Action | Permission the UI checks |
+|---|---|
+| Create a team or business service | Write access to the active group. A team manager role alone is insufficient. |
+| Create a service | Permission to write local objects in at least one active team. |
+| Create a heartbeat, route, channel or silence | Team resource write permission (`can_write_resources`). |
+| Create a maintenance window | Group write access or permission to write local team objects. |
+| Run the overdue heartbeat check | Global admin or permission to write local team objects. |
+
+For example, the synchronized fields of a directory-managed team can be read-only while you can still create a local service. The UI checks `can_write_team_objects` for this distinction. Choose a permitted team in the form. The server checks authorization again on save.
+
 ## Permission matrix
 
 | Action | Required permission |

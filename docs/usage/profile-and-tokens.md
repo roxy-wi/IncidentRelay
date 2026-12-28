@@ -15,9 +15,17 @@ The profile page contains user identity, contact fields, active group context an
 
 ## Interface themes
 
-Choose a style in **Profile → Interface → Appearance** and save your profile. The color mode (light, dark or system) is a separate preference.
+Choose a style in **Profile → Interface → Appearance** and save your profile. The color mode (light, dark or system) is a separate preference. You can also change it in the user menu next to your avatar. This shortcut saves only the color mode and leaves other edits in the form untouched.
 
-Set **Default group appearance** when creating or editing a group. Members who choose **Use active group’s theme** follow that setting when they switch groups. With no active group or available group style, IncidentRelay uses Classic. Choosing a specific style in the profile applies it across groups. Console provides compact tables and green navigation accents in both color modes.
+Choose **Table density** in the same profile section. **Normal** uses the style’s usual spacing. **Compact** reduces the vertical spacing in tables. The choice follows your account across groups and styles. On a phone, use the bottom bar for Overview, Alerts and Incidents. Open the navigation menu for the full list of pages.
+
+Set **Default group appearance** when creating or editing a group. Members who choose **Use active group’s theme** follow that setting when they switch groups. With no active group or available group style, IncidentRelay uses Classic. Choosing a specific style in the profile applies it across groups.
+
+![Profile interface settings with Classic, system colors and normal table spacing](../images/ui-2.7.1/profile.png)
+
+Classic uses blue accents. Console uses green accents and tighter rows. Journal uses serif headings and expandable alert titles. The same pages and actions are available in all three styles, subject to your permissions. Try [Overview and Alerts](alerts.md) and the [incident workspace](../incidents/index.md) before choosing a style for a group.
+
+For API clients, `GET /api/profile` returns the effective `interface_density`. In `PUT /api/profile`, send `"interface_density": "compact"` for tighter tables, `"normal"` for normal spacing or `null` to reset. Omit the field to keep its value. Set `interface_style` to `null` to follow the group. The separate `theme` field accepts `system`, `light` and `dark`.
 
 ### Install a theme
 
@@ -37,7 +45,9 @@ Create `app/static/themes/north-sea/theme.css` on the server. The directory name
 
 Reload the profile. **North sea** now appears in the selector. For a custom display name, add an optional `names.json` beside the CSS, for example `{"en": "North Sea", "ru": "Северное море"}`. The profile uses the current language, then English, then the directory name.
 
-For layout changes, copy the `journal` directory under a new name. It includes table spacing, navigation and expandable alert titles (`--ir-alert-title-layout: expandable`). Only the selected theme is loaded over Classic. Use relative paths for accompanying assets. Deploy the same directory to each web instance and its static file server. For containers, include it in the image or mount the individual theme directory. Changes take effect on the next page load. Removing a selected theme restores Classic for the affected users.
+For layout changes, copy the `journal` directory under a new name. It includes table spacing, navigation and expandable alert titles (`--ir-alert-title-layout: expandable`). Only the selected theme is loaded over Classic. Use relative paths for accompanying assets. Deploy the same directory to each web instance and its static file server. For containers, include it in the image or mount the individual theme directory. Changes take effect on the next page load. If a personal style disappears, IncidentRelay tries the accessible active group’s installed default, then Classic.
+
+After upgrading, check both color modes and densities. Use `--ir-cell-space` for row spacing and `--ir-focus` for keyboard focus. Avoid global overrides of `.ui-pill` or `.ir-handling` that hide the status icon or make it look like the P1 badge. At 320 px and at 200% zoom, check that the group ID, priority, status and actions remain reachable by keyboard.
 
 ## User color
 
@@ -52,12 +62,13 @@ Fill contact fields used by notification channels.
 | Field | Used by |
 |---|---|
 | Email | Email channel |
-| Phone | Voice call channel |
+| Phone | Personal voice call rule |
 | Mattermost user ID | Mattermost action attribution |
 | Telegram user ID | Telegram actions |
 | Slack user ID | Attribution of Slack ACK/Resolve/Shelve actions; also used by Slack usergroup admin sync |
+| MAX user ID | Personal messages, shift reminders and actions in MAX. Set by bot verification. |
 
-Email and voice call channels send to the assigned user's profile contact data, not to channel-level recipient lists.
+An [email channel](../integrations/email.md) in `assignee` mode uses the assignee’s email. `fallback` uses `recipient_email` if no assignee email is available; `fixed` always uses `recipient_email`. For [voice calls](../integrations/voice-call.md), add a phone number and a personal notification rule.
 
 ## Browser push notifications
 
@@ -199,8 +210,10 @@ API endpoints from silently becoming available to existing tokens.
 
 In System settings, an administrator selects an existing bot channel per messenger. The legacy `[mattermost]` bot settings are deprecated and used until a channel is selected. Reselect the channel after changing the bot or server address. Its token stays in the channel settings.
 
-Enter your messenger user ID in your profile. Create a Telegram, Mattermost, Slack or MAX rule and select priorities, events and a delay. Select the responder request event for incident help requests. Private messages use your profile timezone. Shared messages use the installation timezone. After upgrading, move the Telegram priorities you need into profile rules. Start the bot first in Telegram and MAX. Slack bots need `im:write` and `chat:write`.
+Enter your Telegram, Mattermost or Slack user ID in your profile. For [MAX](../integrations/max.md), select **Link MAX** and send the one-time command to the bot in a private message within ten minutes. Refresh your profile to see the verified, read-only ID.
 
-Under On-call, choose any combination of Telegram, Mattermost, Slack and MAX for shift starts. The same messengers receive advance reminders when you set a lead time. Add the corresponding user IDs to your profile. Reminders default to off. Shift-end email is independently configurable.
+Create a Telegram, Mattermost, Slack or MAX rule and select priorities, events and a delay. Select the responder request event for incident help requests. Private messages use your profile timezone. Shared messages use the installation timezone. After upgrading, move the Telegram priorities you need into profile rules. Start the bot first in Telegram and MAX. Slack bots need `im:write` and `chat:write`.
+
+Under On-call, choose any combination of Telegram, Mattermost, Slack and MAX for shift starts. The same messengers receive advance reminders when you set a lead time. Check that each selected account is linked. Reminders default to off. Shift-end email is independently configurable.
 
 The 2.6 migration transfers each user's existing Mattermost choice into `shift_messengers`. New users start with an empty selection. Clients that used `notify_oncall_shift_start_mattermost` should read and update `shift_messengers` through `/api/profile`.

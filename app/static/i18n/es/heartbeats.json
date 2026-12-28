@@ -13,7 +13,6 @@
   "heartbeats.list.checks": "comprobaciones",
   "heartbeats.actions.new": "Nuevo heartbeat",
   "heartbeats.actions.check_overdue": "Comprobar vencidos",
-  "heartbeats.actions.reload": "Recargar",
   "heartbeats.actions.details": "Detalles",
   "heartbeats.actions.edit": "Editar",
   "heartbeats.actions.pause": "Pausar",

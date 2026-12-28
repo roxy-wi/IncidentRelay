@@ -1,0 +1,20 @@
+<div class="open-p1" data-enabled="{{ 'true' if open_p1_enabled else 'false' }}" hidden>
+    <a class="open-p1-total" target="_blank" rel="noopener"></a>
+    <div class="open-p1-context">
+        <span class="open-p1-scope"></span>
+        <small class="inbox-order-note" role="status" hidden>{{ _('alerts.inbox.order_held') }}</small>
+    </div>
+    <details class="open-p1-preview">
+        <summary></summary>
+        <div class="open-p1-panel">
+            <div class="open-p1-changes"></div>
+            <button type="button" class="open-p1-viewed">{{ _("alerts.p1.viewed") }}</button>
+            <div class="open-p1-list"></div>
+        </div>
+    </details>
+    <span class="open-p1-freshness"></span>
+    <button class="open-p1-refresh" type="button" aria-label="{{ _('common.reload') }}" title="{{ _('common.reload') }}">
+        <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+    </button>
+    <span class="open-p1-announcement" role="status" aria-atomic="true"></span>
+</div>

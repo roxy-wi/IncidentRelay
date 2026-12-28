@@ -1,59 +1,19 @@
 ---
-title: Voice Call Channel
-description: Voice call notification channel setup and DTMF actions.
+title: Voice calls
+description: Set up personal voice notification rules, select recipients and respond using DTMF.
 ---
 
-# Voice call channel
+# Voice calls
 
-Voice call is an outgoing notification channel. It calls the assigned user's profile phone number through the globally configured voice provider.
+A voice call is a **personal notification rule**, not a channel attached to a route. The number comes from the assigned user’s profile.
 
-## Delivery model
+1. Have an administrator configure a [voice provider](../voice-providers/configuration.md). The built-in `stub` does not place real calls.
+2. Save your profile `phone` number. Add a notification rule with method `voice_call`.
+3. Choose events, priorities, severities and a delay. For a first test, select `notification`, use zero delay and assign a firing test alert to yourself.
+4. Check delivery with the provider. Calls also support `reminder` and `escalation`. If the group is no longer `firing` at delivery time, no call is placed.
 
-```text
-Alert assignee -> assignee.phone -> configured voice provider
-```
+## In-call actions
 
-Required data:
+With a provider that supports [DTMF callbacks](../voice-providers/callbacks.md), you can acknowledge or resolve an alert from the keypad. The recipient must still have responder access to the team.
 
-| Location | Required value |
-|---|---|
-| User profile | `phone` |
-| Global config | `[voice]` provider settings |
-| Voice channel config | optional channel policy and severity filter |
-
-## Global voice config
-
-```ini
-[voice]
-provider = stub
-providers_dir = /usr/local/lib/incidentrelay/voice_providers
-callback_secret =
-```
-
-Custom providers are documented in [Voice Providers](../voice-providers/index.md).
-
-## Severity filter
-
-Use the common channel severity filter:
-
-```json
-{
-  "notify_on_severities": ["critical"]
-}
-```
-
-Do not use channel-specific severity keys.
-
-## DTMF actions
-
-A custom provider can support DTMF actions for ACK/Resolve flows. See:
-
-- [Provider API](../voice-providers/provider-api.md)
-- [Callbacks and DTMF](../voice-providers/callbacks.md)
-- [Security](../voice-providers/security.md)
-
-## Test button
-
-The channel test uses the current user's profile phone number.
-
-Real alert delivery uses the assigned user's profile phone number.
+[Example API rule](../api/voice-call-openapi.md).

@@ -12,8 +12,6 @@
   "oncall_health.indicator.open_team": "Abrir detalles de salud de guardia del equipo. {label}",
   "oncall_health.errors.summary_failed": "No se pudo cargar el resumen de salud.",
   "oncall_health.errors.summary_missing_rotation": "No se devolvió el resumen de salud para esta rotación.",
-  "oncall_health.errors.summary_missing_team": "No se devolvió el resumen de salud del equipo.",
-  "oncall_health.errors.team_summary_failed": "No se pudo cargar el resumen de salud del equipo.",
   "oncall_health.errors.rotation_id_missing": "No se encontró el ID de rotación para este indicador de salud.",
   "oncall_health.errors.team_id_missing": "No se encontró el ID de equipo para este indicador de salud.",
   "oncall_health.errors.rotation_details_failed": "No se pudieron cargar los detalles de salud.",

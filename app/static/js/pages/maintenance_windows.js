@@ -34,6 +34,10 @@ function getMaintenanceCreateParamsFromUrl() {
 
 
 function openMaintenanceCreateModalFromUrl() {
+    if ($("#open-maintenance-create-modal").prop("disabled")) {
+        return;
+    }
+
     const params = getMaintenanceCreateParamsFromUrl();
 
     if (!params.serviceId && !params.teamId && !params.routeId && !params.groupId) {

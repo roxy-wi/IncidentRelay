@@ -9,7 +9,6 @@
   "groups.summary.inactive_hint": "Groupes désactivés",
   "groups.list.title": "Groupes",
   "groups.list.subtitle": "Périmètres d’accès pour les équipes, les utilisateurs et les routes.",
-  "groups.actions.reload": "Recharger",
   "groups.actions.new": "Nouveau groupe",
   "groups.actions.edit": "Modifier",
   "groups.actions.details": "Détails",
@@ -21,7 +20,6 @@
   "groups.actions.clear": "Effacer",
   "groups.actions.save_membership": "Enregistrer l’appartenance",
   "groups.actions.reset": "Réinitialiser",
-  "groups.actions.reload_members": "Recharger les membres",
   "groups.actions.close": "Fermer",
   "groups.table.id": "ID",
   "groups.table.group": "Groupe",
@@ -90,8 +88,5 @@
   "groups.create_user.disabled_help": "Enregistrez ou sélectionnez un groupe avant de créer des utilisateurs.",
   "rbac.group.viewer": "Lecteur du groupe",
   "rbac.group.editor": "Éditeur du groupe",
-  "rbac.group.admin": "Administrateur du groupe",
-  "rbac.team.viewer": "Lecteur de l’équipe",
-  "rbac.team.responder": "Intervenant de l’équipe",
-  "rbac.team.manager": "Responsable de l’équipe"
+  "rbac.group.admin": "Administrateur du groupe"
 }

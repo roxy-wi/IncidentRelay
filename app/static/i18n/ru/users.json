@@ -14,7 +14,6 @@
   "users.list.title": "Пользователи",
   "users.list.subtitle": "Управление локальными пользователями, идентификаторами уведомлений и правами администратора.",
   "users.search.placeholder": "Поиск пользователей...",
-  "users.actions.reload": "Обновить",
   "users.actions.new": "Новый пользователь",
   "users.actions.edit": "Изменить",
   "users.actions.enable": "Включить",
@@ -91,11 +90,5 @@
   "users.confirm.disable": "отключить",
   "users.confirm.remove_title": "Удалить пользователя?",
   "users.confirm.remove_message": "Удалить пользователя «{user}»?\n\nПерсональные API-токены будут отозваны, а пользователь будет удалён из групп,\nкоманд, ротаций и замен.\n\nИстория алертов сохранится.\n\nПродолжить?",
-  "users.confirm.remove": "Удалить пользователя",
-  "rbac.group.viewer": "Наблюдатель группы",
-  "rbac.group.editor": "Редактор группы",
-  "rbac.group.admin": "Администратор группы",
-  "rbac.team.viewer": "Наблюдатель команды",
-  "rbac.team.responder": "Участник реагирования",
-  "rbac.team.manager": "Менеджер команды"
+  "users.confirm.remove": "Удалить пользователя"
 }

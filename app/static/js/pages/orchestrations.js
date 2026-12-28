@@ -108,11 +108,16 @@ function updateOrchestrationLocation(id, options) {
 }
 
 function orchestrationOpenModal(id) {
-    $("#" + id).css("display", "flex");
+    const trigger = document.activeElement;
+    const modal = openAppModal("#" + id);
+    modal.one("appmodal:closed", function () {
+        if (trigger?.isConnected) trigger.focus({preventScroll: true});
+    });
+    modal.find(".app-modal-close").first().trigger("focus");
 }
 
 function orchestrationCloseModal(id) {
-    $("#" + id).hide();
+    closeAppModal("#" + id);
 }
 
 function orchestrationPermissions() {

@@ -14,7 +14,7 @@ IncidentRelay — это self-hosted сервис для планировани�
 - каталог сервисов с затронутыми системами, ссылками, runbook’ами, зависимостями и аналитикой влияния;
 - токены приёма алертов на основе маршрутов;
 - приём из Alertmanager, Zabbix, [Google Cloud Monitoring](integrations/google-cloud-monitoring.md) и обобщённых вебхуков;
-- каналы уведомлений Mattermost, Telegram, email, на основе вебхуков и голосовых вызовов;
+- каналы Mattermost, Telegram, Slack, MAX, Feishu/Lark, email и вебхуки, а также личные правила голосовых вызовов;
 - рабочие процессы ACK, Resolve и Alert Shelving;
 - временный Shelve отдельных AlertGroup с автоматическим expiry и resume;
 - напоминания и эскалацию;

@@ -12,8 +12,6 @@
   "oncall_health.indicator.open_team": "Offenes Team On-Call Gesundheitsdetails. {label}",
   "oncall_health.errors.summary_failed": "Gesundheit Zusammenfassung konnte nicht geladen werden.",
   "oncall_health.errors.summary_missing_rotation": "Die Gesundheitszusammenfassung wurde für diese Rotation nicht zurückgegeben.",
-  "oncall_health.errors.summary_missing_team": "Die Gesundheitszusammenfassung des Teams wurde nicht zurückgegeben.",
-  "oncall_health.errors.team_summary_failed": "Die Gesundheitszusammenfassung des Teams konnte nicht geladen werden.",
   "oncall_health.errors.rotation_id_missing": "Rotation id wurde für diesen Gesundheitsindikator nicht gefunden.",
   "oncall_health.errors.team_id_missing": "Die Team-ID wurde für diesen Gesundheitsindikator nicht gefunden.",
   "oncall_health.errors.rotation_details_failed": "Es ist nicht gelungen, Gesundheitsdetails zu laden.",

@@ -9,7 +9,6 @@
   "groups.summary.inactive_hint": "已禁用用户组",
   "groups.list.title": "用户组",
   "groups.list.subtitle": "团队、用户和路由的访问边界。",
-  "groups.actions.reload": "重新加载",
   "groups.actions.new": "新建用户组",
   "groups.actions.edit": "编辑",
   "groups.actions.details": "详情",
@@ -21,7 +20,6 @@
   "groups.actions.clear": "清除",
   "groups.actions.save_membership": "保存成员关系",
   "groups.actions.reset": "重置",
-  "groups.actions.reload_members": "重新加载成员",
   "groups.actions.close": "关闭",
   "groups.table.id": "ID",
   "groups.table.group": "用户组",
@@ -90,8 +88,5 @@
   "groups.create_user.disabled_help": "请先保存或选择用户组，再创建用户。",
   "rbac.group.viewer": "用户组只读成员",
   "rbac.group.editor": "用户组编辑者",
-  "rbac.group.admin": "用户组管理员",
-  "rbac.team.viewer": "团队只读成员",
-  "rbac.team.responder": "团队响应人员",
-  "rbac.team.manager": "团队管理员"
+  "rbac.group.admin": "用户组管理员"
 }

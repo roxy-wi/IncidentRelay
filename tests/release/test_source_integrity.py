@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import re
 from collections import Counter
 from pathlib import Path
@@ -11,6 +12,21 @@ from pathlib import Path
 APP_ROOT = Path("app")
 JS_ROOT = APP_ROOT / "static" / "js"
 JS_FUNCTION_RE = re.compile(r"^function\s+([A-Za-z_$][\w$]*)\s*\(")
+
+
+def test_versioned_assets_match_packaged_content():
+    """Keep literal asset versions consistent across login, the app and partials."""
+    reference = re.compile(
+        r"""(?:/static/|filename=['"])([\w./-]+\.(?:css|js))"""
+        r"""(?:\?v=|['"],\s*v=['"])([0-9a-f]{12})\b"""
+    )
+    checked = set()
+    for template in (APP_ROOT / "templates").rglob("*.html"):
+        for name, version in reference.findall(template.read_text(encoding="utf-8")):
+            data = (APP_ROOT / "static" / name).read_bytes().replace(b"\r\n", b"\n")
+            assert version == hashlib.sha256(data).hexdigest()[:12], (template, name)
+            checked.add(name)
+    assert {"css/alerts.css", "css/material.css", "js/pages/alerts.js", "js/core/auth.js"} <= checked
 
 
 def _python_top_level_declarations(path: Path) -> list[str]:

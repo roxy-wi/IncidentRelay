@@ -33,6 +33,7 @@ class ProfileUpdateSchema(ApiModel):
     locale: Optional[str] = Field(default=None, max_length=16)
     theme: Optional[str] = Field(default=None, max_length=16)
     interface_style: str | None = Field(default=None, max_length=32)
+    interface_density: Literal["normal", "compact"] | None = None
     color: str | None = Field(
         default=None, min_length=7, max_length=7, pattern=r"^#[0-9a-fA-F]{6}$",
     )

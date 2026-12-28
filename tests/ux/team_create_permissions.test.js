@@ -46,51 +46,69 @@ function load(teams) {
 }
 
 function button(name, allowed) {
-    const element = elements.get("#open-" + name + "-create-modal");
+    const selector = name === "check-overdue" ? "#run-heartbeat-overdue-check" : "#open-" + name + "-create-modal";
+    const element = elements.get(selector);
+    assert.ok(element, selector + " is managed by the shared permission handler");
     assert.equal(element.hidden, !allowed, name + " visibility");
     assert.equal(element.disabled, !allowed, name + " enabled");
 }
 
 const strictObjects = ["rotation", "escalation-policy", "notification-policy", "priority-policy", "matcher-preset"];
-const resources = ["route", "channel", "silence"];
+const resources = ["route", "channel", "silence", "heartbeat"];
+const operations = ["service", "maintenance", "check-overdue"];
+const groupObjects = ["team", "business-service"];
+context.applyCreateButtonsVisibility();
+for (const name of [...operations, ...groupObjects, "heartbeat"]) button(name, false);
 context.currentUser = user();
 assert.equal(context.currentUserCanCreateUiObjects(), false, "wait for authoritative permissions");
 load([team(false), team(true)]);
-for (const name of [...strictObjects, ...resources]) button(name, true);
-button("team", false);
+for (const name of [...strictObjects, ...resources, ...operations]) button(name, true);
+for (const name of groupObjects) button(name, false);
 assert.equal(context.canWriteObject({permissions: {can_write: true}}), true, "editing remains permitted");
 
 for (const role of ["viewer", "responder"]) {
     load([team(false, false, {current_user_role: role})]);
-    for (const name of [...strictObjects, ...resources, "team"]) button(name, false);
+    for (const name of [...strictObjects, ...resources, ...operations, ...groupObjects]) button(name, false);
 }
 
 context.currentUser = user("editor");
 load([team(false, true)]);
 for (const name of strictObjects) button(name, false);
-for (const name of [...resources, "team"]) button(name, true);
+for (const name of [...resources, ...groupObjects, "maintenance"]) button(name, true);
+button("service", false);
+button("check-overdue", false);
+load([]);
+button("maintenance", true);
+button("business-service", true);
+button("heartbeat", false);
 
 context.currentUser = user("user_admin");
 load([team(true)]);
-for (const name of [...strictObjects, ...resources, "team"]) button(name, true);
+for (const name of [...strictObjects, ...resources, ...operations, ...groupObjects]) button(name, true);
 context.currentUser = {...user(), is_admin: true};
 load([team(true)]);
-for (const name of [...strictObjects, ...resources, "team"]) button(name, true);
+for (const name of [...strictObjects, ...resources, ...operations, ...groupObjects]) button(name, true);
+load([]);
+button("check-overdue", true);
 
 context.currentUser = user();
 load([team(false, true, {
     sync: {editable: false},
-    permissions: {can_write: false, can_manage_policies: true, can_write_resources: true},
+    permissions: {can_write: false, can_write_team_objects: true, can_manage_policies: true, can_write_resources: true},
 })]);
 for (const name of ["escalation-policy", "notification-policy", "priority-policy", ...resources]) button(name, true);
 for (const name of ["rotation", "matcher-preset", "team"]) button(name, false);
+for (const name of operations) button(name, true);
+button("business-service", false);
 assert.equal(context.currentUserCanCreateUiObjects("can_manage_policies"), true,
     "local policies stay writable when imported team fields are read-only");
 
 load([team(true, true, {active: false})]);
+for (const name of [...operations, "heartbeat"]) button(name, false);
 assert.equal(context.currentUserCanCreateUiObjects(), false, "inactive teams cannot enable creation");
 assert.equal(context.currentUserCanCreateUiObjects("can_manage_policies"), false);
 load([team(false, false, {current_user_role: "manager"}), {id: 21, role: "manager"}]);
+for (const name of [...operations, "heartbeat"]) button(name, false);
 assert.equal(context.currentUserCanCreateUiObjects(), false, "missing or denied capabilities stay denied");
 assert.equal(context.currentUserCanCreateUiObjects("can_manage_policies"), false);
 load([]);
@@ -103,9 +121,11 @@ context.loadUiTeams(() => oldCallbacks++);
 const stale = requests.pop();
 assert.equal(stale.url, "/api/teams");
 context.currentUser = user("viewer", 11);
+context.currentUser.groups.push({group_id: 10, active: true, role: "editor"});
 context.applyCreateButtonsVisibility();
-for (const name of [...strictObjects, ...resources]) button(name, false);
+for (const name of [...strictObjects, ...resources, ...operations, ...groupObjects]) button(name, false);
 stale.success([team(true)]);
+for (const name of [...operations, "heartbeat"]) button(name, false);
 assert.equal(oldCallbacks, 0);
 assert.equal(context.currentUserCanCreateUiObjects(), false);
 context.currentUser = user();
@@ -117,11 +137,16 @@ requests.pop().success([team(true)]);
 assert.equal(context.currentUserCanCreateUiObjects(), true);
 context.currentUser.active_group_id = 11;
 assert.equal(context.currentUserCanCreateUiObjects(), false, "scope changes invalidate cached permissions");
+context.currentUser = user("editor");
+context.currentUser.active_group_id = 11;
+context.applyCreateButtonsVisibility();
+for (const name of [...groupObjects, "maintenance"]) button(name, false);
 context.currentUser = user();
 
 let received;
 context.loadUiTeams(teams => { received = teams; });
 requests.pop().failure({status: 503});
+for (const name of [...operations, "heartbeat"]) button(name, false);
 assert.equal(received.length, 0);
 assert.equal(errors.length, 1, "load errors must remain visible");
 assert.equal(context.currentUserCanCreateUiObjects(), false);
@@ -129,6 +154,7 @@ context.loadUiTeams(teams => { received = teams; });
 requests.pop().success([team(true)]);
 assert.equal(received.length, 1);
 assert.equal(context.currentUserCanCreateUiObjects(), true, "retry restores creation");
+for (const name of [...operations, "heartbeat"]) button(name, true);
 stale.failure({status: 403});
 assert.equal(errors.length, 1, "ignore errors belonging to an old user scope");
 assert.equal(context.currentUserCanCreateUiObjects(), true);

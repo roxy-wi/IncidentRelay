@@ -68,7 +68,6 @@
   "orchestrations.list.title": "Orquestaciones de eventos",
   "orchestrations.list.items": "orquestaciones",
   "orchestrations.actions.create": "Nueva orquestación",
-  "orchestrations.actions.reload": "Recargar",
   "orchestrations.actions.open": "Abrir",
   "orchestrations.actions.back": "Volver",
   "orchestrations.actions.save_draft": "Guardar borrador",

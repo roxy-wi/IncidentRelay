@@ -14,7 +14,6 @@
   "users.list.title": "Utilisateurs",
   "users.list.subtitle": "Gérez les utilisateurs locaux, les identifiants de notification et les accès administrateur.",
   "users.search.placeholder": "Rechercher des utilisateurs...",
-  "users.actions.reload": "Recharger",
   "users.actions.new": "Nouvel utilisateur",
   "users.actions.edit": "Modifier",
   "users.actions.enable": "Activer",
@@ -91,11 +90,5 @@
   "users.confirm.disable": "désactiver",
   "users.confirm.remove_title": "Supprimer l’utilisateur ?",
   "users.confirm.remove_message": "Supprimer l’utilisateur « {user} » ?\n\nCette opération révoquera ses jetons API personnels et le retirera des groupes,\ndes équipes, des rotations et des remplacements.\n\nLes alertes historiques seront conservées.\n\nContinuer ?",
-  "users.confirm.remove": "Supprimer l’utilisateur",
-  "rbac.group.viewer": "Lecteur du groupe",
-  "rbac.group.editor": "Éditeur du groupe",
-  "rbac.group.admin": "Administrateur du groupe",
-  "rbac.team.viewer": "Lecteur de l’équipe",
-  "rbac.team.responder": "Intervenant de l’équipe",
-  "rbac.team.manager": "Responsable de l’équipe"
+  "users.confirm.remove": "Supprimer l’utilisateur"
 }

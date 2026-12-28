@@ -11,6 +11,10 @@ def test_profile_openapi_documents_ui_preferences():
     assert profile_properties["theme"]["enum"] == ["system", "light", "dark"]
     assert update_properties["locale"]["enum"] == list(SUPPORTED_LOCALES)
     assert update_properties["theme"]["enum"] == ["system", "light", "dark"]
+    assert profile_properties["interface_density"]["enum"] == ["normal", "compact"]
+    assert profile_properties["interface_density"]["default"] == "normal"
+    assert update_properties["interface_density"]["enum"] == ["normal", "compact", None]
+    assert update_properties["interface_density"]["nullable"] is True
     styles = profile_properties["interface_style"]["enum"]
     assert styles[0] == "classic" and "journal" in styles
     assert update_properties["interface_style"]["enum"] == [*styles, None]

@@ -44,6 +44,8 @@ function showAppDialog(options) {
 
     resetAppDialog();
 
+    // Let a caller dismiss its own confirmation without closing a newer dialog.
+    dialog.data("appDialogResult", deferred.promise());
     dialog.addClass("app-dialog-" + type);
     openAppModal(dialog);
 

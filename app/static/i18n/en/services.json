@@ -28,7 +28,6 @@
   "services.actions.new_link": "New link",
   "services.actions.new_runbook": "New runbook",
   "services.actions.new_dependency": "New dependency",
-  "services.actions.reload": "Reload",
   "services.actions.details": "Details",
   "services.actions.edit": "Edit",
   "services.actions.enable": "Enable",

@@ -380,8 +380,12 @@ function setCurrentUserUiTeams(teams, user, groupId) {
 }
 
 function canCreateTeamObject(team, permission) {
-    return !!currentUser && team.active !== false
-        && getObjectPermissions(team)[permission || "can_write"] === true;
+    if (!currentUser || team.active === false) return false;
+    const permissions = getObjectPermissions(team);
+    if (permission === "can_write_team_objects") {
+        return (permissions.can_write_team_objects ?? permissions.can_write) === true;
+    }
+    return permissions[permission || "can_write"] === true;
 }
 
 function currentUserCanCreateUiObjects(permission) {
@@ -411,9 +415,9 @@ function currentUserCanCreateTeams() {
         return false;
     }
 
-    const activeRole = getCurrentUserActiveGroupRole();
-    if (activeRole) {
-        return activeRole !== GROUP_VIEWER_ROLE && activeRole !== "viewer";
+    if (getCurrentUserActiveGroupId()) {
+        const role = getCurrentUserActiveGroupRole();
+        return role === GROUP_EDITOR_ROLE || role === GROUP_USER_ADMIN_ROLE;
     }
 
     return hasCurrentUserGroupWriteAccess();
@@ -435,6 +439,8 @@ function applyCreateButtonsVisibility() {
      * Hide top-level New/Create buttons according to current user role.
      */
     const canCreateTeamObjects = currentUserCanCreateUiObjects();
+    const canWriteLocalObjects = currentUserCanCreateUiObjects("can_write_team_objects");
+    const canWriteGroup = currentUserCanCreateTeams();
     const canManagePolicies = currentUserCanCreateUiObjects("can_manage_policies");
     const canCreateResources = currentUserCanCreateUiObjects("can_write_resources");
     const isGlobalAdmin = !!(currentUser && currentUser.is_admin);
@@ -461,11 +467,16 @@ function applyCreateButtonsVisibility() {
         "#open-route-create-modal",
         "#open-channel-create-modal",
         "#open-silence-create-modal",
+        "#open-heartbeat-create-modal",
     ].forEach(function (selector) {
         setElementAllowed(selector, canCreateResources);
     });
 
-    setElementAllowed("#open-team-create-modal", currentUserCanCreateTeams());
+    setElementAllowed("#open-team-create-modal", canWriteGroup);
+    setElementAllowed("#open-business-service-create-modal", canWriteGroup);
+    setElementAllowed("#open-service-create-modal", canWriteLocalObjects);
+    setElementAllowed("#open-maintenance-create-modal", canWriteGroup || canWriteLocalObjects);
+    setElementAllowed("#run-heartbeat-overdue-check", isGlobalAdmin || canWriteLocalObjects);
     setElementAllowed("#new-admin-user", canManageUsers);
     setElementAllowed("#new-group", isGlobalAdmin);
     setElementAllowed("#open-sso-provider-create-modal", isGlobalAdmin);

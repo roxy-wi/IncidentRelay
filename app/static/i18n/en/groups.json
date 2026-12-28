@@ -9,7 +9,6 @@
   "groups.summary.inactive_hint": "Disabled groups",
   "groups.list.title": "Groups",
   "groups.list.subtitle": "Access boundaries for teams, users and routes.",
-  "groups.actions.reload": "Reload",
   "groups.actions.new": "New group",
   "groups.actions.edit": "Edit",
   "groups.actions.details": "Details",
@@ -21,7 +20,6 @@
   "groups.actions.clear": "Clear",
   "groups.actions.save_membership": "Save membership",
   "groups.actions.reset": "Reset",
-  "groups.actions.reload_members": "Reload members",
   "groups.actions.close": "Close",
   "groups.table.id": "ID",
   "groups.table.group": "Group",
@@ -90,8 +88,5 @@
   "groups.create_user.disabled_help": "Save or select a group before creating users.",
   "rbac.group.viewer": "Group Viewer",
   "rbac.group.editor": "Group Editor",
-  "rbac.group.admin": "Group Admin",
-  "rbac.team.viewer": "Team Viewer",
-  "rbac.team.responder": "Team Responder",
-  "rbac.team.manager": "Team Manager"
+  "rbac.group.admin": "Group Admin"
 }

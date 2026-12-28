@@ -14,7 +14,6 @@
   "users.list.title": "用户",
   "users.list.subtitle": "管理本地用户、通知标识和管理员权限。",
   "users.search.placeholder": "搜索用户...",
-  "users.actions.reload": "重新加载",
   "users.actions.new": "新建用户",
   "users.actions.edit": "编辑",
   "users.actions.enable": "启用",
@@ -91,11 +90,5 @@
   "users.confirm.disable": "禁用",
   "users.confirm.remove_title": "移除用户？",
   "users.confirm.remove_message": "确定移除用户“{user}”吗？\n\n此操作会吊销个人 API 令牌，并将该用户从用户组、\n团队、轮班和临时替班中移除。\n\n历史告警会保留。\n\n是否继续？",
-  "users.confirm.remove": "移除用户",
-  "rbac.group.viewer": "用户组只读成员",
-  "rbac.group.editor": "用户组编辑者",
-  "rbac.group.admin": "用户组管理员",
-  "rbac.team.viewer": "团队只读成员",
-  "rbac.team.responder": "团队响应人员",
-  "rbac.team.manager": "团队管理员"
+  "users.confirm.remove": "移除用户"
 }

@@ -26,7 +26,6 @@
   "alerts.analytics.toggle": "分析",
   "alerts.analytics.title": "告警分析",
   "alerts.analytics.subtitle": "所选时间段内的告警噪声、确认质量和未解决告警组。",
-  "alerts.analytics.refresh": "刷新分析",
   "alerts.analytics.loading": "正在加载分析...",
   "alerts.analytics.load_failed": "无法加载告警分析。",
   "alerts.analytics.empty": "当前选择没有数据。",

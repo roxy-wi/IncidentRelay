@@ -1,41 +1,29 @@
 <div class="first-div-page-layout page-stack incidents-page">
   <div id="incidents-loading-indicator" role="status" aria-live="polite"></div>
   <div id="incidents-list-view">
-  <div class="summary-grid incidents-summary-grid">
-    <div class="summary-card summary-primary">
-      <div class="summary-icon">#</div>
-      <div>
+  <div class="incidents-summary-grid card">
+    <div class="incident-count">
         <div class="summary-title">{{ _('incidents.summary.total') }}</div>
-        <div id="incidents-summary-total" class="summary-value">0</div>
-        <div class="summary-hint">{{ _('incidents.summary.total_hint') }}</div>
-      </div>
+        <div id="incidents-summary-total" class="summary-value">—</div>
+        <div class="sr-only">{{ _('incidents.summary.total_hint') }}</div>
     </div>
 
-    <div class="summary-card summary-warning">
-      <div class="summary-icon">!</div>
-      <div>
+    <div class="incident-count">
         <div class="summary-title">{{ _('incidents.summary.active') }}</div>
-        <div id="incidents-summary-active" class="summary-value">0</div>
-        <div class="summary-hint">{{ _('incidents.summary.active_hint') }}</div>
-      </div>
+        <div id="incidents-summary-active" class="summary-value">—</div>
+        <div class="sr-only">{{ _('incidents.summary.active_hint') }}</div>
     </div>
 
-    <div class="summary-card summary-success">
-      <div class="summary-icon">✓</div>
-      <div>
+    <div class="incident-count">
         <div class="summary-title">{{ _('incidents.summary.resolved') }}</div>
-        <div id="incidents-summary-resolved" class="summary-value">0</div>
-        <div class="summary-hint">{{ _('incidents.summary.resolved_hint') }}</div>
-      </div>
+        <div id="incidents-summary-resolved" class="summary-value">—</div>
+        <div class="sr-only">{{ _('incidents.summary.resolved_hint') }}</div>
     </div>
 
-    <div class="summary-card summary-muted">
-      <div class="summary-icon">×</div>
-      <div>
+    <div class="incident-count">
         <div class="summary-title">{{ _('incidents.summary.closed') }}</div>
-        <div id="incidents-summary-closed" class="summary-value">0</div>
-        <div class="summary-hint">{{ _('incidents.summary.closed_hint') }}</div>
-      </div>
+        <div id="incidents-summary-closed" class="summary-value">—</div>
+        <div class="sr-only">{{ _('incidents.summary.closed_hint') }}</div>
     </div>
   </div>
 
@@ -57,11 +45,11 @@
 
     <div class="page-toolbar is-flush-top incidents-toolbar">
       <div class="page-toolbar-search">
-        <span class="page-toolbar-search-icon">⌕</span>
-        <input id="incidents-search" class="input" type="search" placeholder="{{ _('incidents.filters.search') }}" autocomplete="off">
+        <i class="page-toolbar-search-icon fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input id="incidents-search" aria-label="{{ _('incidents.filters.search') }}" class="input" type="search" placeholder="{{ _('incidents.filters.search') }}" autocomplete="off">
       </div>
 
-      <select id="incidents-status-filter" class="input page-toolbar-filter">
+      <select id="incidents-status-filter" aria-label="{{ _('incidents.filters.all_statuses') }}" class="input page-toolbar-filter">
         <option value="">{{ _('incidents.filters.all_statuses') }}</option>
         <option value="declared">{{ _('incidents.status.declared') }}</option>
         <option value="investigating">{{ _('incidents.status.investigating') }}</option>
@@ -160,100 +148,68 @@
 
   </div>
   <section id="incident-details-modal" class="incidents-workspace is-hidden" aria-labelledby="incident-details-title">
-    <div class="incidents-details-dialog">
-      <header class="incidents-workspace-header">
-        <div class="incidents-workspace-heading">
-        <div>
-          <h2 id="incident-details-title">{{ _('incidents.details.title') }}</h2>
-          <div id="incident-details-subtitle" class="card-subtitle"></div>
+    <header class="incidents-workspace-header">
+      <div class="incident-breadcrumb">
+        <a id="incident-back" href="/incidents"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ _('nav.incidents') }}</a>
+        <span id="incident-details-subtitle"></span>
+      </div>
+      <div class="incidents-workspace-heading">
+        <div id="incident-details-priority"></div>
+        <h2 id="incident-details-title" tabindex="-1">{{ _('incidents.details.title') }}</h2>
+        <div class="incidents-workspace-actions" role="group" aria-label="{{ _('incidents.details.operations') }}">
+          <label for="incident-details-status" class="sr-only">{{ _('incidents.form.status') }}</label>
+          <select id="incident-details-status" class="input"></select>
+          <button id="incident-close-action" type="button" class="btn btn-small">{{ _('incidents.actions.close_incident') }}</button>
+          <button id="incident-reopen-action" type="button" class="btn btn-primary btn-small">{{ _('incidents.actions.reopen') }}</button>
         </div>
-        </div>
-      </header>
+      </div>
+      <div id="incident-description"></div>
+      <div id="incident-status-error" role="alert" class="incidents-field-error is-hidden"></div>
+      <div id="incident-details-error" class="alert alert-danger is-hidden" role="alert"></div>
+      <button id="incident-details-reload" type="button" class="btn is-hidden btn-reload">{{ _('common.reload') }}</button>
+    </header>
 
-      <div class="incidents-details-body">
-        <div class="incidents-workspace-grid"><main class="incidents-workspace-main">
-        <div id="incident-details-error" class="alert alert-danger is-hidden" role="alert"></div>
-        <button id="incident-details-reload" type="button" class="btn is-hidden btn-reload">{{ _('common.reload') }}</button>
-        <div id="incident-details-summary" class="details-grid"></div>
-
+    <div class="incidents-workspace-grid">
+      <div class="incidents-workspace-side">
         <section class="card incidents-operation-card workspace-section" data-section="operations">
           <div class="card-header">
             <div class="section-heading">
               <span class="section-icon" aria-hidden="true"><i class="fas fa-sliders-h"></i></span>
-              <div><h3>{{ _('incidents.details.operations') }}</h3><div class="card-subtitle">{{ _('incidents.details.operations_help') }}</div></div>
+              <div><h3>{{ _('incidents.details.title') }}</h3><div class="card-subtitle">{{ _('incidents.details.operations_help') }}</div></div>
             </div>
           </div>
           <div class="incidents-operation-grid">
-            <div>
-              <label for="incident-details-status">{{ _('incidents.form.status') }}</label>
-              <select id="incident-details-status" class="input"></select>
-              <div id="incident-status-error" class="incidents-field-error is-hidden"></div>
-            </div>
-            <div>
-              <label for="incident-details-assignee">{{ _('incidents.form.assignee') }}</label>
-              <select id="incident-details-assignee" class="input"></select>
+            <div id="incident-details-summary">
+              <div id="incident-context"></div>
+              <div id="incident-assignment">
+                <label class="details-label" for="incident-details-assignee">{{ _('alerts.drawer.owner') }}</label>
+                <div class="incident-owner">
+                  <span id="incident-owner-name"></span>
+                  <select id="incident-details-assignee" class="input"></select>
+                </div>
+              </div>
             </div>
             <div class="incidents-operation-actions">
               <button id="incident-assign-me" type="button" class="btn btn-small">{{ _('incidents.actions.assign_me') }}</button>
               <button id="incident-unassign" type="button" class="btn btn-small">{{ _('incidents.actions.unassign') }}</button>
             </div>
           </div>
-          <details id="incident-merge" class="form-body is-hidden">
-            <summary>{{ _('incidents.merge.action') }}</summary>
-            <div class="incidents-inline-form">
-              <div class="incidents-form-field">
-                <label for="incident-merge-target">{{ _('incidents.merge.target') }}</label>
-                <select id="incident-merge-target" class="input"><option value=""></option></select>
-              </div>
-              <button type="button" id="incident-merge-preview" class="btn btn-secondary" disabled>{{ _('incidents.merge.preview') }}</button>
-            </div>
-            <div id="incident-merge-result" aria-live="polite"></div>
-          </details>
-          <details id="incident-split" class="form-body is-hidden">
-            <summary>{{ _('incidents.split.action') }}</summary>
-            <div class="incidents-inline-form">
-              <div class="incidents-form-field">
-                <label for="incident-split-title">{{ _('incidents.split.title') }}</label>
-                <input id="incident-split-title" class="input" type="text" maxlength="255" autocomplete="off">
-              </div>
-              <div class="table-subtitle">{{ _('incidents.split.hint') }}</div>
-              <fieldset class="is-hidden">
-                <legend>{{ _('incidents.links.title') }}</legend>
-                <div id="incident-split-groups"></div>
-              </fieldset>
-              <fieldset class="is-hidden">
-                <legend>{{ _('incidents.workspace.affected_services') }}</legend>
-                <div id="incident-split-services"></div>
-              </fieldset>
-              <button type="button" id="incident-split-preview" class="btn btn-secondary" disabled>{{ _('incidents.split.preview') }}</button>
-            </div>
-            <div id="incident-split-result" aria-live="polite"></div>
-          </details>
         </section>
-
-        <section class="card incidents-links-card workspace-section" data-section="alerts">
-          <div class="card-header">
-            <div class="section-heading">
-              <span class="section-icon" aria-hidden="true"><i class="fas fa-bell"></i></span>
-              <div><h3>{{ _('incidents.links.title') }}</h3><div class="card-subtitle">{{ _('incidents.links.subtitle') }} <span id="incident-linked-alert-groups-count" class="overview-count-badge">0</span></div></div>
-            </div>
-          </div>
-          <div id="incident-linked-alert-groups" class="incidents-linked-groups"></div>
-
-          <div id="incident-link-controls" class="incidents-link-controls">
-            <select id="incident-link-alert-group-id" aria-label="{{ _('incidents.links.search_alert_group') }}"><option value=""></option></select>
-            <select id="incident-link-relation" class="input" aria-label="{{ _('incidents.links.relation_type') }}">
-              <option value="related">{{ _('incidents.links.related') }}</option>
-              <option value="primary">{{ _('incidents.links.primary') }}</option>
-              <option value="symptom">{{ _('incidents.links.symptom') }}</option>
-              <option value="duplicate">{{ _('incidents.links.duplicate') }}</option>
-            </select>
-            <button id="incident-link-alert-group" type="button" class="btn btn-primary btn-small">{{ _('incidents.actions.link') }}</button>
+        <details class="card incident-critical" open>
+          <summary>
+            <span>{{ _('incidents.links.open_p1') }}</span>
+            <span id="incident-critical-count" class="incident-count-badge"></span>
+          </summary>
+          <div id="incident-critical-links"></div>
+        </details>
+        <section class="card incidents-collaboration-card workspace-section" data-section="services" id="incident-services-section">
+          <div class="card-header"><div class="section-heading"><span class="section-icon" aria-hidden="true"><i class="fas fa-server"></i></span><h3>{{ _('incidents.workspace.affected_services') }}</h3></div></div>
+          <div id="incident-services-list" class="incidents-collection"></div>
+          <div class="incidents-inline-form" id="incident-services-controls">
+            <div class="incidents-form-field"><label for="incident-service-select">{{ _('incidents.workspace.service') }}</label><select id="incident-service-select" class="input"></select></div>
+            <button id="incident-service-add" type="button" class="btn btn-primary btn-small">{{ _('incidents.workspace.add_service') }}</button>
           </div>
         </section>
-
-        {% with related_kind='incident' %}{% include 'pages/include/related_changes.html' %}{% endwith %}
-        </main><aside class="incidents-workspace-side">
         <section class="card incidents-collaboration-card workspace-section" data-section="people" id="incident-participants-section">
           <div class="card-header"><div class="section-heading"><span class="section-icon" aria-hidden="true"><i class="fas fa-user-friends"></i></span><h3>{{ _('incidents.workspace.participants') }}</h3></div></div>
           <div id="incident-participants-list" class="incidents-collection"></div>
@@ -291,8 +247,8 @@
           <div id="incident-stakeholders-list" class="incidents-collection"></div>
           <div class="incidents-inline-form" id="incident-stakeholders-controls">
             <div class="incidents-form-field incidents-stakeholder-picker">
-                <label for="incident-stakeholder-user">{{ _('incidents.workspace.user_search') }}</label>
-                <select id="incident-stakeholder-user">
+                <label id="incident-stakeholder-user-label" for="incident-stakeholder-user">{{ _('incidents.workspace.user_search') }}</label>
+                <select id="incident-stakeholder-user" aria-labelledby="incident-stakeholder-user-label">
                     <option value="">{{ _('incidents.workspace.picker_placeholder') }}</option>
                 </select>
             </div>
@@ -302,35 +258,35 @@
             <button id="incident-stakeholder-add" type="button" class="btn btn-primary btn-small">{{ _('incidents.workspace.add_stakeholder') }}</button>
           </div>
         </section>
-        <section class="card incidents-collaboration-card workspace-section" data-section="services" id="incident-services-section">
-          <div class="card-header"><div class="section-heading"><span class="section-icon" aria-hidden="true"><i class="fas fa-server"></i></span><h3>{{ _('incidents.workspace.affected_services') }}</h3></div></div>
-          <div id="incident-services-list" class="incidents-collection"></div>
-          <div class="incidents-inline-form" id="incident-services-controls">
-            <div class="incidents-form-field"><label for="incident-service-select">{{ _('incidents.workspace.service') }}</label><select id="incident-service-select" class="input"></select></div>
-            <button id="incident-service-add" type="button" class="btn btn-primary btn-small">{{ _('incidents.workspace.add_service') }}</button>
-          </div>
-        </section>
-        </aside></div>
-        <div class="incidents-workspace-lower-grid">
         <section class="card incidents-collaboration-card workspace-section" data-section="resolution" id="incident-resolution-section">
           <div class="card-header"><div class="section-heading"><span class="section-icon" aria-hidden="true"><i class="fas fa-check-circle"></i></span><h3>{{ _('incidents.workspace.resolution') }}</h3></div></div>
-          <div class="form-body"><label for="incident-root-cause">{{ _('incidents.workspace.root_cause') }}</label>
+          <div class="form-body">
+            <div id="incident-resolution-draft" class="is-hidden" role="status">
+              <p>{{ _('incidents.workspace.draft_conflict') }}</p>
+              <button id="incident-restore-draft" class="btn btn-small" type="button">{{ _('incidents.workspace.restore') }}</button>
+            </div>
+            <label for="incident-root-cause">{{ _('incidents.workspace.root_cause') }}</label>
             <textarea id="incident-root-cause" class="input" rows="3" maxlength="10000"></textarea>
             <label for="incident-resolution-summary">{{ _('incidents.workspace.resolution_summary') }}</label>
             <textarea id="incident-resolution-summary" class="input" rows="3" maxlength="10000"></textarea>
             <button id="incident-resolution-save" type="button" class="btn btn-primary btn-small">{{ _('incidents.workspace.save_resolution') }}</button>
           </div>
         </section>
-        <section class="card incidents-collaboration-card workspace-section" data-section="comments" id="incident-comments-section">
-          <div class="card-header"><div class="section-heading"><span class="section-icon" aria-hidden="true"><i class="fas fa-comments"></i></span><h3>{{ _('incidents.workspace.comments') }}</h3></div></div>
-          <div id="incident-comments-list" class="incidents-collection" aria-live="polite"></div>
-          <div id="incident-comments-controls"><label for="incident-comment-input">{{ _('incidents.workspace.comment') }}</label>
-            <textarea id="incident-comment-input" class="input" maxlength="10000" rows="3"></textarea>
-            <button id="incident-comment-add" type="button" class="btn btn-primary btn-small">{{ _('incidents.workspace.post_comment') }}</button>
+      </div>
+
+      <div class="incidents-workspace-main">
+        <div class="card incident-investigation">
+          <div role="tablist" aria-label="{{ _('incidents.details.title') }}" class="incident-tabs">
+            <button type="button" role="tab" id="incident-tab-history" aria-controls="incident-panel-history" aria-selected="true">{{ _('incidents.tabs.timeline') }}</button>
+            <button type="button" role="tab" id="incident-tab-comments" aria-controls="incident-comments-section" aria-selected="false" tabindex="-1">{{ _('incidents.tabs.comments') }} <span id="incident-comments-count" class="incident-count-badge"></span></button>
+            <button type="button" role="tab" id="incident-tab-links" aria-controls="incident-panel-links" aria-selected="false" tabindex="-1">{{ _('nav.alerts') }} <span id="incident-linked-alert-groups-count" class="incident-count-badge"></span></button>
           </div>
-        </section>
-        </div>
-        <section class="card incidents-events-card workspace-section" data-section="history">
+          <div id="incident-comments-controls">
+            <label class="sr-only" for="incident-comment-input">{{ _('incidents.workspace.comment') }}</label>
+            <textarea id="incident-comment-input" class="input" placeholder="{{ _('incidents.workspace.comment') }}" maxlength="10000" rows="2"></textarea>
+            <button id="incident-comment-add" type="button" class="btn btn-primary btn-small" title="{{ _('incidents.workspace.post_comment') }}" aria-label="{{ _('incidents.workspace.post_comment') }}"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i></button>
+          </div>
+        <section role="tabpanel" tabindex="0" id="incident-panel-history" aria-labelledby="incident-tab-history" class="incidents-events-card workspace-section" data-section="history">
           <div class="card-header">
             <div class="section-heading">
               <span class="section-icon" aria-hidden="true"><i class="fas fa-history"></i></span>
@@ -339,11 +295,65 @@
           </div>
           <div id="incident-events" class="event-list" aria-live="polite"></div>
         </section>
-      </div>
+        <section role="tabpanel" tabindex="0" aria-labelledby="incident-tab-comments" hidden class="incidents-collaboration-card workspace-section" data-section="comments" id="incident-comments-section">
+          <div class="card-header"><div class="section-heading"><span class="section-icon" aria-hidden="true"><i class="fas fa-comments"></i></span><h3>{{ _('incidents.workspace.comments') }}</h3></div></div>
+          <div id="incident-comments-list" class="incidents-collection" aria-live="polite"></div>
+        </section>
+        <section role="tabpanel" tabindex="0" aria-labelledby="incident-tab-links" id="incident-panel-links" hidden class="incidents-links-card workspace-section" data-section="alerts">
+          <div class="card-header">
+            <div class="section-heading">
+              <span class="section-icon" aria-hidden="true"><i class="fas fa-bell"></i></span>
+              <div><h3>{{ _('incidents.links.title') }}</h3><div class="card-subtitle">{{ _('incidents.links.subtitle') }}</div></div>
+            </div>
+          </div>
+          <div id="incident-linked-alert-groups" class="incidents-linked-groups"></div>
 
-      <div class="incidents-workspace-actions">
-        <button id="incident-close-action" type="button" class="btn btn-danger btn-small">{{ _('incidents.actions.close_incident') }}</button>
-        <button id="incident-reopen-action" type="button" class="btn btn-primary btn-small">{{ _('incidents.actions.reopen') }}</button>
+          <div id="incident-link-controls" class="incidents-link-controls">
+            <select id="incident-link-alert-group-id" aria-label="{{ _('incidents.links.search_alert_group') }}"><option value=""></option></select>
+            <select id="incident-link-relation" class="input" aria-label="{{ _('incidents.links.relation_type') }}">
+              <option value="related">{{ _('incidents.links.related') }}</option>
+              <option value="primary">{{ _('incidents.links.primary') }}</option>
+              <option value="symptom">{{ _('incidents.links.symptom') }}</option>
+              <option value="duplicate">{{ _('incidents.links.duplicate') }}</option>
+            </select>
+            <button id="incident-link-alert-group" type="button" class="btn btn-primary btn-small">{{ _('incidents.actions.link') }}</button>
+          </div>
+        </section>
+        </div>
+        {% with related_kind='incident' %}{% include 'pages/include/related_changes.html' %}{% endwith %}
+        <div class="incident-advanced">
+          <details id="incident-merge" class="form-body is-hidden">
+            <summary>{{ _('incidents.merge.action') }}</summary>
+            <div class="incidents-inline-form">
+              <div class="incidents-form-field">
+                <label for="incident-merge-target">{{ _('incidents.merge.target') }}</label>
+                <select id="incident-merge-target" class="input"><option value=""></option></select>
+              </div>
+              <button type="button" id="incident-merge-preview" class="btn btn-secondary" disabled>{{ _('incidents.merge.preview') }}</button>
+            </div>
+            <div id="incident-merge-result" aria-live="polite"></div>
+          </details>
+          <details id="incident-split" class="form-body is-hidden">
+            <summary>{{ _('incidents.split.action') }}</summary>
+            <div class="incidents-inline-form">
+              <div class="incidents-form-field">
+                <label for="incident-split-title">{{ _('incidents.split.title') }}</label>
+                <input id="incident-split-title" class="input" type="text" maxlength="255" autocomplete="off">
+              </div>
+              <div class="table-subtitle">{{ _('incidents.split.hint') }}</div>
+              <fieldset class="is-hidden">
+                <legend>{{ _('incidents.links.title') }}</legend>
+                <div id="incident-split-groups"></div>
+              </fieldset>
+              <fieldset class="is-hidden">
+                <legend>{{ _('incidents.workspace.affected_services') }}</legend>
+                <div id="incident-split-services"></div>
+              </fieldset>
+              <button type="button" id="incident-split-preview" class="btn btn-secondary" disabled>{{ _('incidents.split.preview') }}</button>
+            </div>
+            <div id="incident-split-result" aria-live="polite"></div>
+          </details>
+        </div>
       </div>
     </div>
   </section>

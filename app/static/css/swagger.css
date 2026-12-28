@@ -1,0 +1,72 @@
+body.api-docs {
+    margin: 0;
+    background: var(--md-bg);
+    color: var(--md-text);
+}
+
+.api-docs .swagger-ui :is(.scheme-container, section.models, .opblock-section-header, .dialog-ux .modal-ux) {
+    background: var(--md-surface);
+    color: var(--md-text);
+    box-shadow: none;
+}
+
+.api-docs .swagger-ui :is(.info, .opblock-tag, .opblock-summary, .opblock-section-header,
+    .parameter__name, .parameter__type, .model-title, .model, .responses-inner, label, .btn),
+.api-docs .swagger-ui :is(.info, .opblock-tag, .opblock-summary, .opblock-section-header,
+    .responses-inner, .parameters-container, .opblock-description-wrapper, .modal-ux)
+    :is(h1, h2, h3, h4, p, a, small, th, td, .opblock-summary-path, .opblock-summary-description) {
+    color: var(--md-text);
+}
+
+.api-docs .swagger-ui :is(input, select, textarea, .model-box, .model-container) {
+    color: var(--md-text);
+    background: var(--md-surface-soft);
+    border-color: var(--md-border);
+}
+
+.api-docs .swagger-ui :is(.expand-operation, .opblock-control-arrow, .authorization__btn, .close-modal) svg {
+    color: var(--md-text);
+    fill: currentColor;
+}
+
+.api-docs .swagger-ui .authorization__btn .unlocked {
+    opacity: 0.75;
+}
+
+@media (max-width: 720px) {
+    .api-docs .swagger-ui .wrapper { padding-inline: 12px; }
+    .api-docs .swagger-ui .info { margin-block: 20px; }
+    .api-docs .swagger-ui .info .title { font-size: 26px; }
+
+    .api-docs .swagger-ui .opblock-tag {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        padding-inline: 4px;
+        gap: 6px;
+        font-size: 20px;
+        overflow-wrap: anywhere;
+    }
+
+    .api-docs .swagger-ui .opblock-tag small {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        padding: 0;
+    }
+
+    .api-docs .swagger-ui .opblock-summary-control {
+        min-width: 0;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .api-docs .swagger-ui .opblock .opblock-summary-path-description-wrapper {
+        flex-basis: 100%;
+        min-width: 0;
+        padding-inline: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .api-docs .swagger-ui :is(.parameters-container, .responses-inner, .model-container) {
+        overflow-x: auto;
+    }
+}

@@ -13,7 +13,6 @@
   "heartbeats.list.checks": "проверок",
   "heartbeats.actions.new": "Новый heartbeat",
   "heartbeats.actions.check_overdue": "Проверить просроченные",
-  "heartbeats.actions.reload": "Обновить",
   "heartbeats.actions.details": "Подробнее",
   "heartbeats.actions.edit": "Изменить",
   "heartbeats.actions.pause": "Приостановить",

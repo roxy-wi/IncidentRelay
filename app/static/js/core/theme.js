@@ -61,6 +61,11 @@
         const colorScheme = resolveColorScheme(preference);
 
         root.dataset.theme = preference;
+        if (root.dataset.interfaceStyle) {
+            const appearance = root.dataset.interfaceStyle + "." + preference;
+            document.cookie = "incidentrelay_appearance=" + encodeURIComponent(appearance) +
+                "; Path=/; Max-Age=31536000; SameSite=Lax";
+        }
         root.dataset.colorScheme = colorScheme;
         root.style.colorScheme = colorScheme;
         updateThemeColor(colorScheme);
@@ -108,10 +113,4 @@
     });
 
     applyTheme(preference);
-    // Login and the static offline page can restore the look without account data.
-    if (root.dataset.interfaceStyle) {
-        const appearance = root.dataset.interfaceStyle + "." + preference;
-        document.cookie = "incidentrelay_appearance=" + encodeURIComponent(appearance) +
-            "; Path=/; Max-Age=31536000; SameSite=Lax";
-    }
 })(window, document);

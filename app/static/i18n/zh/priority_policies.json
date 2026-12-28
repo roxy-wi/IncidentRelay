@@ -12,7 +12,6 @@
   "priority_policies.list.of": "/",
   "priority_policies.list.policies": "条策略",
   "priority_policies.actions.new": "新建策略",
-  "priority_policies.actions.reload": "重新加载",
   "priority_policies.actions.edit": "编辑",
   "priority_policies.actions.rules": "规则",
   "priority_policies.actions.enable": "启用",
@@ -134,6 +133,5 @@
   "priority_policies.confirm.remove": "移除策略",
   "priority_policies.confirm.delete_rule_title": "删除此优先级规则？",
   "priority_policies.confirm.delete_rule_message": "确定删除优先级策略规则 #{id}？",
-  "priority_policies.confirm.delete_rule": "删除规则",
-  "common.close": "关闭"
+  "priority_policies.confirm.delete_rule": "删除规则"
 }

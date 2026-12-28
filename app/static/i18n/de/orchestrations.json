@@ -68,7 +68,6 @@
   "orchestrations.list.title": "Ereignis-Orchestrierungen",
   "orchestrations.list.items": "orchestrations",
   "orchestrations.actions.create": "Neue Orchestrierung",
-  "orchestrations.actions.reload": "Neu laden",
   "orchestrations.actions.open": "Öffnen",
   "orchestrations.actions.back": "Zurück",
   "orchestrations.actions.save_draft": "Entwurf speichern",

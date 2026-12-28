@@ -18,6 +18,15 @@ incidentrelay-slack       # Slack Socket Mode worker
 
 The Telegram and Slack workers are harmless when the corresponding integrations are not configured. PostgreSQL is optional. SQLite is suitable for small installations and quick starts.
 
+For [MAX ChatOps](../integrations/max.md), enable the optional `max` profile. From the `docker` directory run the following instead of the default `docker compose up -d`:
+
+```bash
+docker compose --profile max up -d
+docker compose --profile max logs --tail=50 incidentrelay-max
+```
+
+Run one `incidentrelay-max` instance per installation. Actions and comment sync need it in both polling and webhook modes.
+
 ## Default architecture
 
 ```text

@@ -13,7 +13,6 @@
   "heartbeats.list.checks": "项检测",
   "heartbeats.actions.new": "新建心跳检测",
   "heartbeats.actions.check_overdue": "检查超时",
-  "heartbeats.actions.reload": "重新加载",
   "heartbeats.actions.details": "详情",
   "heartbeats.actions.edit": "编辑",
   "heartbeats.actions.pause": "暂停",

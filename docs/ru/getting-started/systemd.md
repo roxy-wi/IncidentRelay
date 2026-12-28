@@ -16,6 +16,14 @@ incidentrelay-scheduler.service  # reminders, escalations, periodic jobs
 
 Планировщик должен работать как отдельный сервис. Не запускайте его внутри каждого веб-воркера.
 
+Для [действий и синхронизации комментариев в MAX](../integrations/max.md) установите также `etc/systemd/incidentrelay-max-worker.service`. Проверьте путь `ExecStart` и настройки окружения, затем запустите воркер на одном узле. Он нужен и для polling, и для webhook.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now incidentrelay-max-worker.service
+sudo systemctl status incidentrelay-max-worker.service
+```
+
 ## Рекомендуемые пути
 
 ```text

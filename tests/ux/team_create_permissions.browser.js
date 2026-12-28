@@ -151,14 +151,59 @@ async function main() {
             assert.equal(response.status(), 200);
             await page.waitForFunction(group => currentUser.active_group_id === group, groupId);
             // Stay in the same SPA session to exercise cached permission invalidation.
+            const onCall = page.locator("#on-call-menu-toggle");
+            if (await onCall.getAttribute("aria-expanded") === "false") await onCall.click();
             await page.locator("a.menu-link[href='/escalation-policies']").click();
             await page.locator("#escalation-policy-team").waitFor({state: "attached"});
         }
+        async function checkCreateControls(groupId, teamWrite, groupWrite) {
+            await page.waitForFunction(id => currentUserUiTeams?.user === currentUser
+                && currentUserUiTeams.groupId === id, groupId);
+            for (const [id, allowed] of [
+                ["open-service-create-modal", teamWrite],
+                ["open-business-service-create-modal", groupWrite],
+                ["open-heartbeat-create-modal", teamWrite || groupWrite],
+                ["run-heartbeat-overdue-check", teamWrite],
+                ["open-maintenance-create-modal", groupWrite || teamWrite],
+            ]) {
+                const control = page.locator("#" + id);
+                assert.equal(await control.isDisabled(), !allowed, id + " disabled");
+                assert.equal(await control.evaluate(el => el.classList.contains("is-hidden")), !allowed, id);
+            }
+        }
+
+        await checkCreateControls(fixture.groupId, true, false);
         await switchGroup(fixture.otherGroupId);
+        await checkCreateControls(fixture.otherGroupId, false, false);
         await page.waitForFunction(groupId => currentUser.active_group_id === groupId &&
             document.querySelector("#open-escalation-policy-create-modal").disabled, fixture.otherGroupId);
         assert.equal(await page.locator("#open-escalation-policy-create-modal").isVisible(), false);
+        // Check the actual pages as well as the controls in the inactive SPA panels.
+        if (!fixture.imported) {
+            for (const [path, name] of [
+                ["services", "service"], ["business-services", "business-service"],
+                ["heartbeats", "heartbeat"], ["maintenance-windows", "maintenance"],
+            ]) {
+                const query = name === "maintenance" ? "?team_id=" + fixture.otherTeamId : "";
+                await Promise.all([
+                    page.waitForResponse(r => new URL(r.url()).pathname === "/api/" + path && r.ok()),
+                    page.goto("/" + path + query),
+                ]);
+                await page.locator("#reload-" + path).waitFor({state: "visible"});
+                assert.equal(await page.locator("#open-" + name + "-create-modal").isVisible(), false, name);
+                if (name === "heartbeat") {
+                    assert.equal(await page.locator("#run-heartbeat-overdue-check").isVisible(), false);
+                }
+                if (name === "maintenance") {
+                    assert.equal(await page.locator("#maintenance-window-modal").isVisible(), false,
+                        "URL parameters must not open the create form for a viewer");
+                }
+            }
+        }
+        await switchGroup(fixture.editorGroupId);
+        await checkCreateControls(fixture.editorGroupId, false, true);
         await switchGroup(fixture.groupId);
+        await checkCreateControls(fixture.groupId, true, false);
         await page.locator("#open-escalation-policy-create-modal").waitFor({state: "visible"});
         await page.locator("#open-escalation-policy-create-modal").click();
         assert.equal(await page.locator("#escalation-policy-team").inputValue(), String(fixture.teamId));

@@ -12,8 +12,6 @@
   "oncall_health.indicator.open_team": "打开团队值班健康诊断。{label}",
   "oncall_health.errors.summary_failed": "加载健康状态摘要失败。",
   "oncall_health.errors.summary_missing_rotation": "未返回此轮班的健康状态摘要。",
-  "oncall_health.errors.summary_missing_team": "未返回团队健康状态摘要。",
-  "oncall_health.errors.team_summary_failed": "加载团队健康状态摘要失败。",
   "oncall_health.errors.rotation_id_missing": "未找到此健康状态指示器对应的轮班 ID。",
   "oncall_health.errors.team_id_missing": "未找到此健康状态指示器对应的团队 ID。",
   "oncall_health.errors.rotation_details_failed": "加载健康状态详情失败。",

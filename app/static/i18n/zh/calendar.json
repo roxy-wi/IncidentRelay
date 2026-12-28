@@ -13,7 +13,6 @@
   "calendar.actions.previous": "上一页",
   "calendar.actions.next": "下一页",
   "calendar.actions.export": "导出",
-  "calendar.actions.reload": "重新加载",
   "calendar.search.placeholder": "搜索用户、团队、轮班或角色",
   "calendar.details.title": "班次详情",
   "calendar.details.select_assignment": "选择值班安排",

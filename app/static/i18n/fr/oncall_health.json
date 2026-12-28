@@ -12,8 +12,6 @@
   "oncall_health.indicator.open_team": "Ouvrir les détails de santé de l’astreinte de l’équipe. {label}",
   "oncall_health.errors.summary_failed": "Échec du chargement du résumé de santé.",
   "oncall_health.errors.summary_missing_rotation": "Aucun résumé de santé n’a été renvoyé pour cette rotation.",
-  "oncall_health.errors.summary_missing_team": "Aucun résumé de santé n’a été renvoyé pour l’équipe.",
-  "oncall_health.errors.team_summary_failed": "Échec du chargement du résumé de santé de l’équipe.",
   "oncall_health.errors.rotation_id_missing": "L’identifiant de la rotation est introuvable pour cet indicateur de santé.",
   "oncall_health.errors.team_id_missing": "L’identifiant de l’équipe est introuvable pour cet indicateur de santé.",
   "oncall_health.errors.rotation_details_failed": "Échec du chargement des détails de santé.",

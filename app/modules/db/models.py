@@ -207,6 +207,7 @@ class User(SoftDeleteModel):
     locale = CharField(null=True)
     theme = CharField(default="system")
     interface_style = CharField(null=True, max_length=32)
+    interface_density = CharField(null=True, max_length=16)
     telegram_user_id = CharField(null=True)
     # NULL for an unverified delivery address; only verified identities must be unique.
     max_user_verified = BooleanField(null=True)

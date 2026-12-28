@@ -12,7 +12,6 @@
   "matcher_presets.list.of": "von",
   "matcher_presets.list.presets": "Presets",
   "matcher_presets.actions.new": "Neues Preset",
-  "matcher_presets.actions.reload": "Neu laden",
   "matcher_presets.actions.edit": "Bearbeiten",
   "matcher_presets.actions.enable": "Aktivieren",
   "matcher_presets.actions.disable": "Deaktivieren",
@@ -38,8 +37,6 @@
   "matcher_presets.empty.loaded": "Keine Matcher Presets geladen",
   "matcher_presets.empty.found": "Keine Matcher Presets",
   "matcher_presets.details.title": "Voreingestellte Details",
-  "matcher_presets.details.select": "Wählen Sie ein Matcher Preset",
-  "matcher_presets.details.select_help": "Klicken Sie auf einen voreingestellten Namen des Matchers, um dessen Konfiguration zu überprüfen.",
   "matcher_presets.details.name": "Name",
   "matcher_presets.details.team": "Team",
   "matcher_presets.details.description": "Beschreibung",
@@ -86,6 +83,5 @@
   "matcher_presets.errors.access_denied": "Zugriff verweigert",
   "matcher_presets.confirm.title": "Entfernen Sie dieses Matcher Preset?",
   "matcher_presets.confirm.message": "Entfernen Sie preset '{name}'? Presets, die von aktiven Regeln verwendet werden, können nicht entfernt werden.",
-  "matcher_presets.confirm.remove": "Preset entfernen",
-  "common.close": "Schließen"
+  "matcher_presets.confirm.remove": "Preset entfernen"
 }

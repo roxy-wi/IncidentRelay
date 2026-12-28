@@ -26,7 +26,6 @@
   "alerts.analytics.toggle": "Analítica",
   "alerts.analytics.title": "Analítica de alertas",
   "alerts.analytics.subtitle": "Ruido, calidad de reconocimiento y grupos de alertas sin resolver en el período seleccionado.",
-  "alerts.analytics.refresh": "Actualizar analítica",
   "alerts.analytics.loading": "Cargando analítica...",
   "alerts.analytics.load_failed": "No se pudo cargar la analítica de alertas.",
   "alerts.analytics.empty": "No hay datos para esta selección.",

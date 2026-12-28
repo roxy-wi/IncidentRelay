@@ -14,7 +14,6 @@
   "users.list.title": "Usuarios",
   "users.list.subtitle": "Gestiona usuarios locales, IDs de notificación y acceso de administrador.",
   "users.search.placeholder": "Buscar usuarios...",
-  "users.actions.reload": "Recargar",
   "users.actions.new": "Nuevo usuario",
   "users.actions.edit": "Editar",
   "users.actions.enable": "Habilitar",
@@ -91,11 +90,5 @@
   "users.confirm.disable": "deshabilitar",
   "users.confirm.remove_title": "¿Eliminar usuario?",
   "users.confirm.remove_message": "¿Eliminar el usuario \"{user}\"?\n\nEsto revocará los tokens de API personales y eliminará al usuario de grupos,\nequipos, rotaciones y sustituciones.\n\nLas alertas históricas se conservarán.\n\n¿Continuar?",
-  "users.confirm.remove": "Eliminar usuario",
-  "rbac.group.viewer": "Visor de grupo",
-  "rbac.group.editor": "Editor de grupo",
-  "rbac.group.admin": "Administrador de grupo",
-  "rbac.team.viewer": "Visor de equipo",
-  "rbac.team.responder": "Respondedor de equipo",
-  "rbac.team.manager": "Responsable de equipo"
+  "users.confirm.remove": "Eliminar usuario"
 }

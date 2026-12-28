@@ -57,6 +57,7 @@ Use **Unshelve** to return early. The Alerts page also provides **Shelved only**
 Interactive notifications expose the same AlertGroup action:
 
 - Telegram: **Shelve 1h** / **Unshelve**;
+- [MAX](../integrations/max.md): **Shelve 1h** / **Unshelve**;
 - Slack Bot API: **Shelve 1h** / **Unshelve**;
 - Mattermost Bot API: **Shelve 1h** / **Unshelve**;
 - Browser Push: one-click **Shelve 1h**; the confirmation notification provides **Unshelve** and **Resolve** for the active shelf.
@@ -111,4 +112,4 @@ The scheduler expires due shelves in bounded batches. Run the IncidentRelay sche
 
 ## Audit and timeline
 
-Shelve, unshelve and automatic expiry create AlertGroup events and audit records. The source records whether the action came from the UI, Telegram, Slack, Mattermost, Browser Push or the scheduler.
+Shelve, unshelve and automatic expiry create AlertGroup events and audit records. The source records whether the action came from the UI, Telegram, MAX, Slack, Mattermost, Browser Push or the scheduler.

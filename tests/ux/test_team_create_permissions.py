@@ -19,6 +19,7 @@ from tests.factories import (
     create_team,
     create_user,
 )
+from tests.services.test_services import service_payload
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,8 +76,13 @@ def test_team_api_exposes_create_capabilities(
         item["permissions"] for item in response.get_json() if item["id"] == team.id
     )
     assert permissions["can_write"] is (write and not imported)
+    assert permissions.get("can_write_team_objects", permissions["can_write"]) is write
     assert permissions["can_manage_policies"] is write
     assert permissions["can_write_resources"] is resources
+    response = client.post("/api/services", headers=headers, json=service_payload(team))
+    assert response.status_code == (201 if write else 403), response.json
+    response = client.post("/api/heartbeats/check-overdue", headers=headers, json={})
+    assert response.status_code == (200 if write else 403), response.json
     for policy in ("escalation-policies", "notification-policies", "priority-policies"):
         response = client.post(f"/api/{policy}", headers=headers, json={"team_id": team.id, "name": "Local policy"})
         assert response.status_code == (201 if write else 403), response.json
@@ -94,12 +100,14 @@ def test_team_manager_create_forms_in_browser(app, db, admin_user, imported):
     empty_group = create_group()
     group = create_group()
     other_group = create_group()
+    editor_group = create_group()
+    create_team(editor_group, name="Group resources")
     managed = create_team(group, name="Managed team")
     read_only = create_team(group, name="Read-only team")
     inactive = create_team(group, name="Inactive team")
     inactive.active = False
     inactive.save()
-    create_team(other_group, name="Other group team")
+    other_team = create_team(other_group, name="Other group team")
     user = create_user(group=group, group_role="viewer")
     add_user_to_team(managed, user, "manager")
     add_user_to_team(read_only, user, "responder")
@@ -111,6 +119,7 @@ def test_team_manager_create_forms_in_browser(app, db, admin_user, imported):
         DirectorySyncBinding.create(source=source, kind="team", external_id="team1", local_id=managed.id)
     for extra_group in (empty_group, other_group):
         UserGroup.create(user=user, group=extra_group, role="viewer", active=True)
+    UserGroup.create(user=user, group=editor_group, role="editor", active=True)
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -121,6 +130,8 @@ def test_team_manager_create_forms_in_browser(app, db, admin_user, imported):
         "readOnlyTeamId": read_only.id,
         "groupId": group.id,
         "otherGroupId": other_group.id,
+        "otherTeamId": other_team.id,
+        "editorGroupId": editor_group.id,
         "imported": imported,
     }
     try:

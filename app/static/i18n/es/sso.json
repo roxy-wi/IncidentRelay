@@ -11,7 +11,6 @@
   "sso.list.of": "de",
   "sso.list.providers": "proveedores",
   "sso.actions.add_provider": "Añadir proveedor",
-  "sso.actions.reload": "Recargar",
   "sso.search.placeholder": "Buscar proveedor",
   "sso.filters.all_protocols": "Todos los protocolos",
   "sso.filters.all_statuses": "Todos los estados",

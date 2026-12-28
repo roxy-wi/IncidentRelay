@@ -14,7 +14,6 @@
   "audit.list.subtitle": "Consultez les modifications effectuées depuis l’interface et l’API.",
   "audit.list.global_scope": "Les administrateurs globaux peuvent consulter toutes les entrées, y compris les entrées globales sans groupe.",
   "audit.list.editor_scope": "Les éditeurs de groupe voient uniquement les entrées des groupes dans lesquels ils possèdent le rôle editor.",
-  "audit.actions.reload": "Actualiser",
   "audit.actions.clear_filters": "Effacer les filtres",
   "audit.actions.view": "Afficher",
   "audit.actions.close": "Fermer",

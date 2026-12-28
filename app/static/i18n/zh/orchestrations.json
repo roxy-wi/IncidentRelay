@@ -68,7 +68,6 @@
   "orchestrations.list.title": "事件编排",
   "orchestrations.list.items": "个编排",
   "orchestrations.actions.create": "新建编排",
-  "orchestrations.actions.reload": "重新加载",
   "orchestrations.actions.open": "打开",
   "orchestrations.actions.back": "返回",
   "orchestrations.actions.save_draft": "保存草稿",

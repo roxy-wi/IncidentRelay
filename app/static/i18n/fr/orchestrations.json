@@ -68,7 +68,6 @@
   "orchestrations.list.title": "Orchestrations d’événements",
   "orchestrations.list.items": "orchestrations",
   "orchestrations.actions.create": "Nouvelle orchestration",
-  "orchestrations.actions.reload": "Recharger",
   "orchestrations.actions.open": "Ouvrir",
   "orchestrations.actions.back": "Retour",
   "orchestrations.actions.save_draft": "Enregistrer le brouillon",

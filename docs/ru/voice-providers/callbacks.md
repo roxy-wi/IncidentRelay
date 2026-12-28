@@ -18,30 +18,17 @@ IncidentRelay может принимать колбэки провайдера 
 Пример:
 
 ```text
-https://incidentrelay.example.com/api/integrations/voice/callback/12/change-me-channel-secret
+https://incidentrelay.example.com/api/integrations/voice/rule-callback/1234
 ```
 
-Формат URL:
+Используйте переданный `request.callback_url`. Число в URL — ID доставки, а не канала. Передавайте `request.callback_secret` в одном из двух заголовков, никогда в URL:
 
-```text
-/api/integrations/voice/callback/{channel_id}/{secret}
-```
+- `Authorization: Bearer <callback_secret>`
+- `X-IncidentRelay-Callback-Secret: <callback_secret>`
 
-## Поток колбэков
+## Обработка колбэка
 
-Провайдер должен отправлять события вызова на URL колбэка.
-
-IncidentRelay выполнит:
-
-```text
-1. Validate callback secret.
-2. Load the globally configured voice provider.
-3. Pass raw callback payload to provider.parse_callback().
-4. Find notification by provider call_id.
-5. Store callback status and payload.
-6. Write callback event history.
-7. Apply DTMF action if configured.
-```
+IncidentRelay проверяет секрет и находит доставку `voice_call` по ID из URL. Глобальный провайдер разбирает запрос в `parse_callback()`. IncidentRelay сохраняет статус и событие. Действия `acknowledge` и `resolve` применяются к группе алертов, только если получатель активен и вправе реагировать в её команде.
 
 ## Колбэк статуса
 

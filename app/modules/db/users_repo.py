@@ -286,6 +286,7 @@ def update_user(user_id, data, *, verify_max=False):
         "locale",
         "theme",
         "interface_style",
+        "interface_density",
         "telegram_user_id",
         "slack_user_id",
         "mattermost_user_id",

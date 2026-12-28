@@ -11,10 +11,21 @@ Docker Compose — самый быстрый способ запустить Inc
 
 ```text
 incidentrelay             # HTTP API, UI, incoming webhooks
-incidentrelay-scheduler   # reminders, escalations, periodic jobs
+incidentrelay-scheduler   # напоминания, эскалации, периодические задачи
+incidentrelay-telegram    # обработка действий Telegram
+incidentrelay-slack       # Slack Socket Mode
 ```
 
 PostgreSQL опционален. SQLite подходит для небольших инсталляций и быстрого старта.
+
+Для [MAX ChatOps](../integrations/max.md) включите дополнительный профиль `max`. Выполните в каталоге `docker` вместо обычного `docker compose up -d`:
+
+```bash
+docker compose --profile max up -d
+docker compose --profile max logs --tail=50 incidentrelay-max
+```
+
+Запустите один экземпляр `incidentrelay-max` на установку. Для действий в чате и синхронизации комментариев он нужен в обоих режимах: polling и webhook.
 
 ## Архитектура по умолчанию
 
@@ -23,7 +34,11 @@ Docker Compose
 ├── incidentrelay
 │   └── Gunicorn + Flask application
 ├── incidentrelay-scheduler
-│   └── standalone scheduler worker
+│   └── отдельный процесс планировщика
+├── incidentrelay-telegram
+│   └── обработка действий Telegram
+├── incidentrelay-slack
+│   └── Slack Socket Mode
 └── incidentrelay-data
     └── SQLite database volume
 ```
@@ -105,7 +120,7 @@ Python-зависимости собираются на отдельном эт�
 
 ```bash
 cd docker
-docker compose up -d --build
+docker compose up -d
 ```
 
 Откройте UI:

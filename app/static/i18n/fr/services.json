@@ -28,7 +28,6 @@
   "services.actions.new_link": "Nouveau lien",
   "services.actions.new_runbook": "Nouvelle procédure",
   "services.actions.new_dependency": "Nouvelle dépendance",
-  "services.actions.reload": "Recharger",
   "services.actions.details": "Détails",
   "services.actions.edit": "Modifier",
   "services.actions.enable": "Activer",

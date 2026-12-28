@@ -85,12 +85,24 @@ def ensure_default_priorities():
 
 def list_priorities(*, include_disabled=False):
     ensure_default_priorities()
+    return read_priority_catalog(include_disabled=include_disabled)
+
+
+def read_priority_catalog(*, include_disabled=False):
+    """Read configured priorities without creating defaults during a page request."""
     query = IncidentPriority.select().order_by(IncidentPriority.level.asc())
 
     if not include_disabled:
         query = query.where(IncidentPriority.enabled == True)  # noqa: E712
 
     return list(query)
+
+
+def is_priority_enabled(slug: str) -> bool:
+    """Check the current catalog without seeding priorities on a page read."""
+    return IncidentPriority.select().where(
+        IncidentPriority.slug == slug, IncidentPriority.enabled == True,  # noqa: E712
+    ).exists()
 
 
 def get_priority_by_slug(slug):

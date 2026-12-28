@@ -14,7 +14,6 @@
   "audit.list.subtitle": "Änderungen aus Oberfläche und API nachvollziehen.",
   "audit.list.global_scope": "Globale Administratoren sehen alle Audit-Einträge, einschließlich globaler Einträge ohne Gruppe.",
   "audit.list.editor_scope": "Gruppen-Editoren sehen nur Einträge aus Gruppen, in denen sie die Rolle editor besitzen.",
-  "audit.actions.reload": "Neu laden",
   "audit.actions.clear_filters": "Filter zurücksetzen",
   "audit.actions.view": "Anzeigen",
   "audit.actions.close": "Schließen",

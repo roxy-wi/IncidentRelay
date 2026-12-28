@@ -12,7 +12,6 @@
   "matcher_presets.list.of": "sur",
   "matcher_presets.list.presets": "préréglages",
   "matcher_presets.actions.new": "Nouveau préréglage",
-  "matcher_presets.actions.reload": "Recharger",
   "matcher_presets.actions.edit": "Modifier",
   "matcher_presets.actions.enable": "Activer",
   "matcher_presets.actions.disable": "Désactiver",
@@ -38,8 +37,6 @@
   "matcher_presets.empty.loaded": "Aucun préréglage chargé",
   "matcher_presets.empty.found": "Aucun préréglage de correspondance",
   "matcher_presets.details.title": "Détails du préréglage",
-  "matcher_presets.details.select": "Sélectionner un préréglage de correspondance",
-  "matcher_presets.details.select_help": "Cliquez sur le nom d’un préréglage pour examiner sa configuration.",
   "matcher_presets.details.name": "Nom",
   "matcher_presets.details.team": "Équipe",
   "matcher_presets.details.description": "Description",
@@ -86,6 +83,5 @@
   "matcher_presets.errors.access_denied": "Accès refusé",
   "matcher_presets.confirm.title": "Supprimer ce préréglage ?",
   "matcher_presets.confirm.message": "Supprimer le préréglage « {name} » ? Les préréglages utilisés par des règles actives ne peuvent pas être supprimés.",
-  "matcher_presets.confirm.remove": "Supprimer le préréglage",
-  "common.close": "Fermer"
+  "matcher_presets.confirm.remove": "Supprimer le préréglage"
 }

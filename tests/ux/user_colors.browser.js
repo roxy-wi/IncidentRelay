@@ -46,6 +46,7 @@ async function main() {
             await page.screenshot({path: "tests/.tmp/user-color-profile.png", fullPage: true});
 
             await page.goto(`/incidents/${fixture.incidentId}`);
+            await page.locator("#incident-tab-comments").click();
             for (const selector of ["#incident-participants-list .user-avatar", "#incident-stakeholders-list .user-avatar", "#incident-comments-list .user-avatar", "#incident-details-summary .user-avatar"]) {
                 await expectColor(selector, rgb, text);
             }

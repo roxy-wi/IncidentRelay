@@ -9,7 +9,6 @@
   "groups.summary.inactive_hint": "Behinderte Gruppen",
   "groups.list.title": "Gruppen",
   "groups.list.subtitle": "Zugriffsgrenzen für Teams, Benutzer und Routen.",
-  "groups.actions.reload": "Neu laden",
   "groups.actions.new": "Neue Gruppe",
   "groups.actions.edit": "Bearbeiten",
   "groups.actions.details": "Details",
@@ -21,7 +20,6 @@
   "groups.actions.clear": "klar",
   "groups.actions.save_membership": "Mitgliedschaft speichern",
   "groups.actions.reset": "Zurücksetzen",
-  "groups.actions.reload_members": "Reload-Mitglieder",
   "groups.actions.close": "Schließen",
   "groups.table.id": "ID",
   "groups.table.group": "Gruppe",
@@ -90,8 +88,5 @@
   "groups.create_user.disabled_help": "Speichern oder wählen Sie eine Gruppe aus, bevor Sie Benutzer erstellen.",
   "rbac.group.viewer": "Gruppenleser",
   "rbac.group.editor": "Gruppenbearbeiter",
-  "rbac.group.admin": "Gruppenadministrator",
-  "rbac.team.viewer": "Teamleser",
-  "rbac.team.responder": "Team-Einsatzkraft",
-  "rbac.team.manager": "Teammanager"
+  "rbac.group.admin": "Gruppenadministrator"
 }

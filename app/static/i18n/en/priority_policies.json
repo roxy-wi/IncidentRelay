@@ -12,7 +12,6 @@
   "priority_policies.list.of": "of",
   "priority_policies.list.policies": "policies",
   "priority_policies.actions.new": "New policy",
-  "priority_policies.actions.reload": "Reload",
   "priority_policies.actions.edit": "Edit",
   "priority_policies.actions.rules": "Rules",
   "priority_policies.actions.enable": "Enable",
@@ -134,6 +133,5 @@
   "priority_policies.confirm.remove": "Remove policy",
   "priority_policies.confirm.delete_rule_title": "Delete this priority rule?",
   "priority_policies.confirm.delete_rule_message": "Delete priority policy rule #{id}?",
-  "priority_policies.confirm.delete_rule": "Delete rule",
-  "common.close": "Close"
+  "priority_policies.confirm.delete_rule": "Delete rule"
 }

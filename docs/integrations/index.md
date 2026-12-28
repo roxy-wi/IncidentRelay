@@ -18,30 +18,30 @@ Profile-level browser push is separate from notification channels. Users enable 
 
 ## Incoming alert integrations
 
-Incoming integrations create or update alerts in IncidentRelay. They are selected by the route `source` field and require a route intake token.
+The route’s `source` determines the incoming alert format. Authentication depends on the sender.
 
 | Source              | Endpoint                                   | Documentation                                             |
 |---------------------|--------------------------------------------|-----------------------------------------------------------|
-| Alertmanager        | `POST /api/integrations/alertmanager`      | [Alertmanager](alertmanager.md)                           |
-| AWS SNS/Cloud watch | `POST /api/integrations/aws-sns`           | [AWS SNS/Cloud watch](integrations/aws-sns-cloudwatch.md) |
-| Grafana             | `POST /api/integrations/grafana`           | [Grafana](grafana.md)
-| OpenSearch Alerting | `POST /api/integrations/opensearch`        | [OpenSearch](opensearch.md) |
-| Kibana Alerting     | `POST /api/integrations/kibana`            | [Kibana](kibana.md) |                                     |
-| Datadog             | `POST /api/integrations/datadog`           | [Datadog](datadog.md)                                     |
-| New Relic           | `POST /api/integrations/new-relic`         | [New Relic](new-relic.md)                                 |
+| Alertmanager | `POST /api/integrations/alertmanager` | [Alertmanager](alertmanager.md) |
+| AWS SNS / CloudWatch | `POST /api/integrations/aws-sns/{route_id}` | [AWS SNS / CloudWatch](aws-sns-cloudwatch.md) |
+| Grafana | `POST /api/integrations/grafana` | [Grafana](grafana.md) |
+| OpenSearch Alerting | `POST /api/integrations/opensearch` | [OpenSearch](opensearch.md) |
+| Kibana Alerting | `POST /api/integrations/kibana` | [Kibana](kibana.md) |
+| Datadog | `POST /api/integrations/datadog` | [Datadog](datadog.md) |
+| New Relic | `POST /api/integrations/new-relic` | [New Relic](new-relic.md) |
 | Google Cloud Monitoring | `POST /api/integrations/google-cloud-monitoring` | [Google Cloud Monitoring](google-cloud-monitoring.md) |
 | Yandex Monium (Cloud Functions) | `POST /api/integrations/yandex-monium` | [Yandex Monium](yandex-monium.md) |
-| Azure Monitor       | `POST /api/integrations/azure-monitor`      | [Azure Monitor](azure-monitor.md)                         |
-| Cloud.ru Cloud Eye / SMN | `POST /api/integrations/cloud-ru/<route_id>` | [Cloud.ru](cloud-ru.md) |
-| Nagios              | `POST /api/integrations/nagios`            | [Nagios](nagios.md)                                       |
-| Uptime Kuma         | `POST /api/integrations/uptime-kuma`       | [Uptime Kuma](uptime-kuma.md)                             |
-| RMON                | `POST /api/integrations/rmon`              | [Grafana](rmon.md)                                        |
-| Zabbix              | `POST /api/integrations/zabbix`            | [Zabbix](zabbix.md)                                       |
-| Sentry              | `POST /api/integrations/sentry/<route_id>` | [Sentry](sentry.md)                                       |
-| LibreNMS            | `POST /api/integrations/librenms`          | [LibreNMS](librenms.md)                                   |
-| Generic webhook / PagerDuty Events API v2 | `POST /api/integrations/webhook` | [Generic webhook](generic-webhook.md) |
+| Azure Monitor | `POST /api/integrations/azure-monitor` | [Azure Monitor](azure-monitor.md) |
+| Cloud.ru Cloud Eye / SMN | `POST /api/integrations/cloud-ru/{route_id}` | [Cloud.ru](cloud-ru.md) |
+| Nagios | `POST /api/integrations/nagios` | [Nagios](nagios.md) |
+| Uptime Kuma | `POST /api/integrations/uptime-kuma` | [Uptime Kuma](uptime-kuma.md) |
+| RMON | `POST /api/integrations/rmon` | [RMON](rmon.md) |
+| Zabbix | `POST /api/integrations/zabbix` | [Zabbix](zabbix.md) |
+| Sentry | `POST /api/integrations/sentry/{route_id}` | [Sentry](sentry.md) |
+| LibreNMS | `POST /api/integrations/librenms` | [LibreNMS](librenms.md) |
+| Generic webhook / PagerDuty Events API v2 / Slack Incoming Webhooks | `POST /api/integrations/webhook` | [Generic webhook](generic-webhook.md) |
 
-Route intake tokens belong to routes, not to channels. Create a route first, copy its intake token, and use that token in the monitoring system.
+Most senders use a route intake token for one route. AWS SNS, Cloud.ru SMN and Sentry verify signed messages instead. Replace `{route_id}` in their URLs with the numeric route ID. For one Alertmanager receiver serving multiple teams, use a [scoped personal token](alertmanager.md#one-receiver-for-multiple-teams).
 
 ## Notification channels
 
@@ -58,7 +58,8 @@ Notification channels deliver alerts after a route has matched an incoming alert
 | Discord         | Sends notifications to a Discord webhook                                       | [Webhook-based channels](webhook-channels.md) |
 | Microsoft Teams | Sends notifications to a Teams webhook                                         | [Webhook-based channels](webhook-channels.md) |
 | Webhook         | Sends notification payloads to a custom HTTP endpoint                          | [Webhook-based channels](webhook-channels.md) |
-| Voice call      | Calls the assigned user's phone through the globally configured voice provider | [Voice call channel](voice-call.md)           |
+
+Set up [voice calls](voice-call.md) as personal notification rules, not as route channels.
 
 Read the common channel behavior first: [Notification channels](channels.md).
 
@@ -72,7 +73,7 @@ Read the common channel behavior first: [Notification channels](channels.md).
 5. Create a rotation and assign on-call users
 6. Create notification channels
 7. Create a route and attach channels
-8. Copy the route intake token
+8. Configure sender authentication for the chosen integration
 9. Configure Alertmanager, Zabbix, or webhook sender
 10. Send a test alert
 11. Verify notification delivery and ACK/Resolve/Shelve flow

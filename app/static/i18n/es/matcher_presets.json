@@ -12,7 +12,6 @@
   "matcher_presets.list.of": "de",
   "matcher_presets.list.presets": "preajustes",
   "matcher_presets.actions.new": "Nuevo preajuste",
-  "matcher_presets.actions.reload": "Recargar",
   "matcher_presets.actions.edit": "Editar",
   "matcher_presets.actions.enable": "Habilitar",
   "matcher_presets.actions.disable": "Deshabilitar",
@@ -38,8 +37,6 @@
   "matcher_presets.empty.loaded": "No se cargaron preajustes de coincidencia",
   "matcher_presets.empty.found": "No hay preajustes de coincidencia",
   "matcher_presets.details.title": "Detalles del preajuste",
-  "matcher_presets.details.select": "Selecciona un preajuste de coincidencia",
-  "matcher_presets.details.select_help": "Haz clic en el nombre de un preajuste para revisar su configuración.",
   "matcher_presets.details.name": "Nombre",
   "matcher_presets.details.team": "Equipo",
   "matcher_presets.details.description": "Descripción",
@@ -86,6 +83,5 @@
   "matcher_presets.errors.access_denied": "Acceso denegado",
   "matcher_presets.confirm.title": "¿Eliminar este preajuste de coincidencia?",
   "matcher_presets.confirm.message": "¿Eliminar el preajuste '{name}'? Los preajustes usados por reglas activas no pueden eliminarse.",
-  "matcher_presets.confirm.remove": "Eliminar preajuste",
-  "common.close": "Cerrar"
+  "matcher_presets.confirm.remove": "Eliminar preajuste"
 }

@@ -325,7 +325,6 @@
   "services_full.recent_alerts": "最近告警",
   "services_full.recent_service_readiness_and_configuration_events": "最近的服务、就绪状态和配置事件。",
   "services_full.reliability": "可靠性",
-  "services_full.reload": "重新加载",
   "services_full.repository": "代码仓库",
   "services_full.required": "必需",
   "services_full.reset": "重置",

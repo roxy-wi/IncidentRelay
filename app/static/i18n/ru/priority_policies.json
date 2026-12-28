@@ -12,7 +12,6 @@
   "priority_policies.list.of": "из",
   "priority_policies.list.policies": "политик",
   "priority_policies.actions.new": "Новая политика",
-  "priority_policies.actions.reload": "Обновить",
   "priority_policies.actions.edit": "Изменить",
   "priority_policies.actions.rules": "Правила",
   "priority_policies.actions.enable": "Включить",
@@ -134,6 +133,5 @@
   "priority_policies.confirm.remove": "Удалить политику",
   "priority_policies.confirm.delete_rule_title": "Удалить это правило приоритета?",
   "priority_policies.confirm.delete_rule_message": "Удалить правило политики приоритета №{id}?",
-  "priority_policies.confirm.delete_rule": "Удалить правило",
-  "common.close": "Закрыть"
+  "priority_policies.confirm.delete_rule": "Удалить правило"
 }

@@ -1,3 +1,4 @@
+import json
 import shutil
 from importlib import import_module
 from pathlib import Path
@@ -5,6 +6,7 @@ from pathlib import Path
 import pytest
 from peewee import SqliteDatabase
 
+from app.i18n import SUPPORTED_LOCALES
 from app.migrations.introspection import column_exists
 from app.login import create_access_token
 from app.modules.db.models import Group, User, UserGroup
@@ -83,7 +85,10 @@ def test_authenticated_shell_uses_profile_preferences(
 
     assert response.status_code == 200
     html = response.get_data(as_text=True)
-    assert '<html lang="ru" data-theme="dark" data-interface-style="classic">' in html
+    assert (
+        '<html lang="ru" data-theme="dark" data-interface-style="classic" '
+        'data-interface-density="normal">' in html
+    )
     assert '/static/themes/journal/theme.css' not in html
     assert 'id="global-language-filter"' not in html
     assert 'id="profile-language"' in html
@@ -306,7 +311,7 @@ def test_dark_theme_uses_shared_material_tokens():
     assert "--surface: var(--md-surface)" in material_css
     assert "--text: var(--md-text)" in material_css
     assert "--card-background: var(--md-surface)" in material_css
-    assert "--md-surface: #111827" in dark_css
+    assert "--md-surface: #14213a" in dark_css
     assert "--md-input-bg: #0f172a" in dark_css
     assert "--md-code-bg: #020617" in dark_css
 
@@ -316,3 +321,64 @@ def test_dark_theme_uses_shared_material_tokens():
     assert ".event-item" not in dark_css
     assert ".alert-service-context" not in dark_css
     assert ".impact-path-node" not in dark_css
+
+
+def test_density_is_a_personal_partial_preference(client, auth_headers, admin_user):
+    url = "/api/profile"
+    assert client.get(url, headers=auth_headers).json["interface_density"] == "normal"
+    assert User.get_by_id(admin_user.id).interface_density is None
+
+    response = client.put(url, headers=auth_headers, json={"interface_density": "compact"})
+    assert response.status_code == 200
+    assert response.json["interface_density"] == "compact"
+    assert b'data-interface-density="compact"' in client.get("/alerts", headers=auth_headers).data
+    assert b'data-interface-density="compact"' not in client.get("/login").data
+
+    response = client.put(url, headers=auth_headers, json={"theme": "dark"})
+    assert response.json["interface_density"] == "compact"
+    for value in ("dense", "", 0, False):
+        response = client.put(url, headers=auth_headers, json={"interface_density": value})
+        assert response.status_code == 400
+    assert User.get_by_id(admin_user.id).interface_density == "compact"
+
+    response = client.put(url, headers=auth_headers, json={"interface_density": None})
+    assert response.json["interface_density"] == "normal"
+    stored = User.get_by_id(admin_user.id)
+    assert (stored.interface_density, stored.theme) == (None, "dark")
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_density_migration_keeps_memberships_and_style(db, monkeypatch, legacy):
+    if legacy and not isinstance(db, SqliteDatabase):
+        pytest.skip("SQLite compatibility path")
+    migration = import_module("app.migrations.20261221010000_user_interface_density")
+    user = create_user(group=create_group())
+    if legacy:
+        monkeypatch.setattr(db, "server_version", (3, 34, 1))
+    with db.atomic() as tx:
+        User.update(interface_style="console", interface_density="compact").where(
+            User.id == user.id
+        ).execute()
+        migration.downgrade()
+        migration.downgrade()
+        retained = isinstance(db, SqliteDatabase) and db.server_version < (3, 35, 0)
+        assert column_exists(db, User._meta.table_name, "interface_density") == retained
+        migration.upgrade()
+        assert User.get_by_id(user.id).interface_density is None
+        User.update(interface_density="compact").where(User.id == user.id).execute()
+        migration.upgrade()
+        stored = User.get_by_id(user.id)
+        assert (stored.interface_style, stored.interface_density) == ("console", "compact")
+        assert UserGroup.select().where(UserGroup.user == user.id).exists()
+        tx.rollback()
+
+
+def test_appearance_controls_have_localized_labels():
+    for locale in SUPPORTED_LOCALES:
+        folder = Path("app/static/i18n") / locale
+        profile = json.loads((folder / "profile.json").read_text(encoding="utf-8"))
+        alerts = json.loads((folder / "alerts.json").read_text(encoding="utf-8"))
+        for key in ("fields.interface_density", "density.normal", "density.compact", "navigation", "user_menu"):
+            assert profile[f"profile.{key}"].strip(), locale
+        assert "{time}" in alerts["alerts.checked"]
+        assert alerts["alerts.refresh_failed"].strip()

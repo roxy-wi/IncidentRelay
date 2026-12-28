@@ -66,6 +66,14 @@ GET    /api/event-orchestrations/{orchestration_id}/executions
 GET    /api/event-orchestrations/{orchestration_id}/shadow-metrics
 ```
 
+### Execution history
+
+```http
+GET /api/event-orchestrations/42/executions?page=1&page_size=25&include_trace=1
+```
+
+Use `page` (starting at 1) and `page_size` (1–100, default 25) instead of `limit`. Read `items` and increment `page` while `pagination.page` is less than `pagination.total_pages`. Request detailed traces with `include_trace=1`. Webhook action history and `shadow-metrics` still use `limit`.
+
 The editor catalog endpoint returns group-scoped services, teams, routes, policies, normalizer sources, webhook actions and effective permissions:
 
 ```text

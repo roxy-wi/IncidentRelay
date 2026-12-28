@@ -68,7 +68,6 @@
   "orchestrations.list.title": "Event orchestrations",
   "orchestrations.list.items": "orchestrations",
   "orchestrations.actions.create": "New orchestration",
-  "orchestrations.actions.reload": "Reload",
   "orchestrations.actions.open": "Open",
   "orchestrations.actions.back": "Back",
   "orchestrations.actions.save_draft": "Save draft",

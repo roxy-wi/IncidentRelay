@@ -26,7 +26,6 @@
   "alerts.analytics.toggle": "Аналитика",
   "alerts.analytics.title": "Аналитика алертов",
   "alerts.analytics.subtitle": "Шум, качество подтверждения и незакрытые группы алертов за выбранный период.",
-  "alerts.analytics.refresh": "Обновить аналитику",
   "alerts.analytics.loading": "Загрузка аналитики...",
   "alerts.analytics.load_failed": "Не удалось загрузить аналитику алертов.",
   "alerts.analytics.empty": "Для выбранных условий данных нет.",

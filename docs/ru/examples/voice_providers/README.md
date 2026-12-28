@@ -19,23 +19,20 @@ stub_callback_test.py  Minimal provider useful for callback tests.
 
 ```bash
 sudo mkdir -p /usr/local/lib/incidentrelay/voice_providers
-sudo cp examples/voice_providers/example_http.py \
+sudo cp docs/examples/voice_providers/example_http.py \
   /usr/local/lib/incidentrelay/voice_providers/example_http.py
-sudo systemctl restart incidentrelay
 ```
 
-Затем используйте эту конфигурацию канала:
+Пример настроек для тестовой установки:
 
-```json
-{
-  "provider": "example_http",
-  "call_on_severities": ["critical"],
-  "test_phone": "+77001234567",
-  "callback_secret": "change-me-channel-secret",
-  "provider_config": {
-    "api_url": "https://voice.example.com/api",
-    "api_token": "${VOICE_API_TOKEN}",
-    "timeout": 10
-  }
-}
+```ini
+[voice]
+provider = example_http
+
+[voice_provider]
+api_url = https://voice.example.com/api
+api_token = ${VOICE_API_TOKEN}
+timeout = 10
 ```
+
+Замените URL, задайте переменную окружения и перезапустите веб-приложение и планировщик. Для проверки создайте [личное правило](../../api/voice-call-openapi.md).

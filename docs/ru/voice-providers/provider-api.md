@@ -194,12 +194,12 @@ def place_call(self, request: VoiceCallRequest) -> VoiceCallResult:
 }
 ```
 
-Пример `metadata`:
+В `metadata` поле `channel_id` соответствует ID доставки личного правила, а не каналу маршрута:
 
 ```python
 {
     "channel_id": 1,
-    "channel_name": "infra-voice-critical",
+    "channel_name": "Notification rule #7",
     "channel_type": "voice_call",
 }
 ```

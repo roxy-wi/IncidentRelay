@@ -12,7 +12,6 @@
   "priority_policies.list.of": "von",
   "priority_policies.list.policies": "Richtlinien",
   "priority_policies.actions.new": "Neue Richtlinie",
-  "priority_policies.actions.reload": "Neu laden",
   "priority_policies.actions.edit": "Bearbeiten",
   "priority_policies.actions.rules": "Regeln",
   "priority_policies.actions.enable": "Aktivieren",
@@ -134,6 +133,5 @@
   "priority_policies.confirm.remove": "Richtlinie entfernen",
   "priority_policies.confirm.delete_rule_title": "Streichen Sie diese Prioritätsregel?",
   "priority_policies.confirm.delete_rule_message": "Prioritätsregel #{id} löschen?",
-  "priority_policies.confirm.delete_rule": "Löschregel",
-  "common.close": "Schließen"
+  "priority_policies.confirm.delete_rule": "Löschregel"
 }

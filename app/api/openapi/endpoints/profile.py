@@ -6,7 +6,12 @@ from app.api.openapi.endpoints.users import MAX_USER_ID_SCHEMA, USER_TEAM_MEMBER
 from app.services.api_token_scopes import PROFILE_TOKEN_SCOPE_OPTIONS
 from app.i18n import SUPPORTED_LOCALES
 from app.notifiers.types import PERSONAL_MESSENGERS
-from app.ui_preferences import DEFAULT_INTERFACE_STYLE, get_interface_styles
+from app.ui_preferences import (
+    DEFAULT_INTERFACE_DENSITY,
+    DEFAULT_INTERFACE_STYLE,
+    INTERFACE_DENSITIES,
+    get_interface_styles,
+)
 
 
 ERROR_SCHEMA = {
@@ -117,6 +122,12 @@ PROFILE_SCHEMA = {
             "type": "string",
             "default": DEFAULT_INTERFACE_STYLE,
             "description": "Effective style for the current user and active group.",
+        },
+        "interface_density": {
+            "type": "string",
+            "enum": list(INTERFACE_DENSITIES),
+            "default": DEFAULT_INTERFACE_DENSITY,
+            "description": "Effective table density for this account.",
         },
         "interface_style_override": {
             "type": "string", "nullable": True, "readOnly": True,
@@ -251,6 +262,12 @@ PROFILE_UPDATE_SCHEMA = {
             "type": "string",
             "enum": ["system", "light", "dark"],
             "example": "dark",
+        },
+        "interface_density": {
+            "type": "string",
+            "nullable": True,
+            "enum": [*INTERFACE_DENSITIES, None],
+            "description": "Omit to keep the current density. Null resets to normal.",
         },
         "interface_style": {
             "type": "string",
