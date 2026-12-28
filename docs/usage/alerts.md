@@ -85,9 +85,28 @@ escaping, for example `note="rack \"seven\""`. `rack=""` (or `rack=`) matches an
 empty string, not a missing or null label. Numeric and boolean label values can be
 searched as text, for example `priority=2` and `enabled=true`.
 
-One label condition is supported per search. AND/OR expressions and parentheses
-are not supported yet. Team access and the other selected filters still apply;
-matching several children returns the group once, with correct totals and pagination.
+### Combine labels in Alerts
+
+Select **Labels**, type `alertgroup=NET_GOBGPD_GROUP AND priority=2` and press **Enter**
+or **Search**. To match either alert name, try `alertname=HighCPU OR alertname=HighMemory`.
+When pasting a combined expression into regular search, choose **Search by labels**.
+
+The applied filter appears below the search bar. Editing a draft leaves the current results
+in place during refresh. **Esc** discards your edits. If the expression is invalid, correct
+the indicated character or cancel. A successful search starts on the first page, keeps your
+other filters and sorting, and updates the link. **Reset** clears all inbox filters.
+
+On `GET /api/alert-groups`, set `search_mode=labels` and pass the expression in `search`.
+For example, `env=prod AND (alertname=HighCPU OR alertname=HighMemory)` finds groups where
+one child alert has both the production label and one of the two names. Resolved children
+also count. Each matching group appears once. The status filter applies to the group.
+
+`AND` takes precedence over `OR`. Operators are case-insensitive. Keys and values are
+case-sensitive. Quote empty values, spaces, parentheses, quotes and backslashes using
+JSON strings, for example `rack=""` and `note="failover AND zone=eu"`.
+The limits are 300 characters, 20 conditions and five levels of parentheses.
+Syntax errors return HTTP 400 with a one-based character position after trimming
+outer whitespace. Omit `search_mode` to keep the original search behavior.
 
 ## Main terms
 

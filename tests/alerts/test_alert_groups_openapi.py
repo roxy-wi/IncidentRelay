@@ -10,6 +10,9 @@ def test_openapi_alerts_are_documented_as_groups():
 
     operation = spec["paths"]["/api/alert-groups"]["get"]
 
+    parameters = {param["name"]: param["schema"] for param in operation["parameters"]}
+    assert parameters["search_mode"]["enum"] == ["labels"]
+    assert parameters["search"]["maxLength"] == 300
     assert operation["operationId"] == "listAlertGroups"
     assert operation["security"] == [{"bearerAuth": []}]
 

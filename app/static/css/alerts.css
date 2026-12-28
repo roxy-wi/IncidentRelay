@@ -1090,6 +1090,7 @@ body.md-theme #alert-details-modal .alert-details-action-buttons {
 }
 
 .inbox-status[aria-pressed="true"],
+#alerts-label-mode[aria-pressed="true"],
 #alerts-mine[aria-pressed="true"] {
     background: var(--md-primary-soft);
     color: var(--md-primary);
@@ -1127,6 +1128,12 @@ body.md-theme #alert-details-modal .alert-details-action-buttons {
     padding: 12px 16px;
 }
 
+@media (min-width: 1101px) {
+    .inbox-toolbar:has(#alerts-label-mode[aria-pressed="true"]) {
+        grid-template-columns: minmax(0, 4fr) repeat(2, minmax(125px, 1fr)) auto auto;
+    }
+}
+
 #alerts-filters,
 .inbox-primary-filters {
     display: contents;
@@ -1156,6 +1163,55 @@ body.md-theme #alert-details-modal .alert-details-action-buttons {
 #alerts-sort {
     min-width: 0;
     width: 100%;
+}
+
+.inbox-search {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.inbox-search .btn,
+.inbox-search-feedback .btn {
+    flex: none;
+    padding-inline: 10px;
+}
+
+.inbox-search [hidden],
+.inbox-search-feedback [hidden] { display: none; }
+
+.inbox-search-feedback {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    color: var(--md-muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.inbox-search-feedback:has(> :not([hidden]):not(:empty)) {
+    padding: 0 16px 10px;
+}
+
+#alerts-search-help { font-family: monospace; }
+#alerts-search-error:empty { display: none; }
+#alerts-search-error { color: var(--md-danger, #c24136); }
+
+@media (max-width: 680px) {
+    .inbox-search:has([aria-pressed="true"]) {
+        display: grid;
+        grid-template-columns: auto 1fr;
+    }
+    .inbox-search .table-search { grid-column: 1 / -1; }
+    .inbox-search #alerts-label-mode[aria-pressed="false"] {
+        padding-inline: 8px;
+        font-size: 12px;
+    }
+    #alerts-label-mode[aria-pressed="false"] i { display: none; }
+    .inbox-toolbar #alerts-toggle-filters { align-self: start; }
+    .inbox-search-feedback { font-size: 12px; }
 }
 
 #view-alerts .inbox-toolbar .table-search {

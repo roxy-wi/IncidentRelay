@@ -94,3 +94,23 @@ test("failed storage writes keep current preferences and inactive pages cannot w
     assert.equal(b.context.window.location.href, before);
     assert.equal(b.state.saved("dashboard").get("involvement"), "responder");
 });
+
+test("label mode travels with the inbox expression without changing old links or Dashboard", () => {
+    const b = browser();
+    const expression = 'env=prod AND note="А+Б &#"';
+    b.go("/alerts");
+    b.state.remember("alerts", new URLSearchParams({search: expression, search_mode: "labels", page: "3"}));
+    b.go("/");
+    assert.equal(b.state.resolve("dashboard").toString(), "");
+    b.go("/alerts");
+    const restored = b.state.resolve("alerts");
+    assert.equal(restored.get("search_mode"), "labels");
+    assert.equal(restored.get("search"), expression);
+    assert.equal(restored.get("page"), "3");
+    b.go("/alerts?search=" + encodeURIComponent(expression));
+    assert.equal(b.state.resolve("alerts").has("search_mode"), false);
+    b.go("/alerts?search_mode=labels");
+    assert.equal(b.state.resolve("alerts").has("search"), false);
+    b.state.remember("alerts", new URLSearchParams());
+    assert.equal(b.state.saved("alerts").toString(), "");
+});

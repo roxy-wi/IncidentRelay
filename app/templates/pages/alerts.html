@@ -61,10 +61,19 @@
                 </div>
             </div>
             <div class="inbox-toolbar">
-                <div class="table-search">
-                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                    <input id="alerts-search" class="input" type="search" aria-label="{{ _('alerts.filters.search') }}"
-                           placeholder="{{ _('alerts.search.placeholder') }}" autocomplete="off">
+                <div class="inbox-search">
+                    <div class="table-search">
+                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                        <input id="alerts-search" class="input" type="search" aria-label="{{ _('alerts.filters.search') }}"
+                               aria-describedby="alerts-search-help alerts-search-error" spellcheck="false"
+                               placeholder="{{ _('alerts.search.placeholder') }}" autocomplete="off">
+                    </div>
+                    <button id="alerts-label-mode" type="button" class="btn btn-secondary" aria-pressed="false">
+                        <i class="fa-solid fa-tags" aria-hidden="true"></i> {{ _('alerts.search.labels') }}
+                    </button>
+                    <button id="alerts-search-apply" type="button" class="btn btn-primary" hidden>
+                        {{ _('alerts.filters.search') }}
+                    </button>
                 </div>
                 <button id="alerts-toggle-filters" type="button" class="btn btn-secondary" aria-expanded="false"
                         aria-controls="alerts-filters">
@@ -141,6 +150,16 @@
                         </button>
                     </div>
                 </div>
+            </div>
+            <div class="inbox-search-feedback">
+                <button id="alerts-search-suggest" type="button" class="btn btn-secondary" hidden>
+                    {{ _('alerts.search.as_labels') }}
+                </button>
+                <span id="alerts-search-help" hidden>env=prod AND (region=eu OR region=us)</span>
+                <span id="alerts-search-error" role="alert"></span>
+                <button id="alerts-search-cancel" type="button" class="btn btn-secondary" hidden>
+                    {{ _('common.cancel') }}
+                </button>
             </div>
             <div class="inbox-chips" hidden>
                 <div id="alerts-active-filters" class="table-active-filters"></div>

@@ -1364,7 +1364,15 @@ def paths():
                         "search",
                         "Search text in group and child alert fields, including labels, or use one "
                         "case-sensitive label=value condition. Values may be double-quoted JSON strings. "
-                        "Exact label conditions only match scalar labels, not titles or payload fields.",
+                        "Exact label conditions only match scalar labels, not titles or payload fields. "
+                        "With search_mode=labels, use expressions like env=prod AND (region=eu OR region=us).",
+                        {"type": "string", "maxLength": 300},
+                    ),
+                    query_param(
+                        "search_mode",
+                        "Require one child alert to match the entire search expression. AND precedes OR. "
+                        "Up to 20 conditions and 5 nested parentheses. Omit for legacy search.",
+                        {"type": "string", "enum": ["labels"]},
                     ),
                     query_param(
                         "page",

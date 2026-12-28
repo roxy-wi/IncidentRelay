@@ -88,6 +88,11 @@ def normalize_validation_error(error):
     input_value = error.get("input")
     error_type = error.get("type")
     ctx = error.get("ctx") or {}
+    if error_type == "label_query":
+        return {
+            "field": "search", "loc": ["search"], "message": raw_message,
+            "type": error_type, "code": ctx["code"], "position": ctx["position"],
+        }
     exception_backed = (
         error_type == "value_error"
         or any(isinstance(value, BaseException) for value in ctx.values())
@@ -178,7 +183,7 @@ def make_validation_response(message, details):
     )
 
 
-def _validate_payload(schema_cls, payload):
+def _validate_payload(schema_cls, payload, *, include_input=True):
     try:
         return schema_cls.model_validate(payload), None
     except ValidationError as exc:
@@ -186,7 +191,7 @@ def _validate_payload(schema_cls, payload):
             "Request validation failed",
             [
                 normalize_validation_error(error)
-                for error in exc.errors()
+                for error in exc.errors(include_input=include_input)
             ],
         )
 
@@ -213,9 +218,9 @@ def normalize_query_payload(args: MultiDict):
     return payload
 
 
-def validate_query(schema_cls):
+def validate_query(schema_cls, *, include_input=True):
     """Validate request query parameters with a Pydantic schema."""
-    return _validate_payload(schema_cls, normalize_query_payload(request.args))
+    return _validate_payload(schema_cls, normalize_query_payload(request.args), include_input=include_input)
 
 
 def validate_body(schema_cls, *, allow_empty=False):

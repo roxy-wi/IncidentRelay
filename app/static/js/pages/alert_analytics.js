@@ -361,7 +361,7 @@ function openAlertAnalyticsInboxSearch(searchValue) {
 
     setSelectValue("#alerts-involvement-filter", "");
     $("#shelved-only-filter, #incident-draft-filter").prop("checked", false);
-    $("#alerts-search").val(value);
+    setInboxTextSearch(value);
 
     if (typeof resetAlertsPagination === "function") {
         resetAlertsPagination();

@@ -6,9 +6,10 @@ import re
 from peewee import Case, MySQLDatabase, PostgresqlDatabase, SqliteDatabase, Value, fn
 
 from app.db import database_proxy
+from app.modules.alert_label_query import KEY, Condition, Expression
 
 
-LABEL_QUERY = re.compile(r"^([\w][\w./:-]*)\s*=(.*)$", re.DOTALL)
+LABEL_QUERY = re.compile(rf"^({KEY.pattern})\s*=(.*)$", re.DOTALL)
 
 
 def parse_label_search(search):
@@ -33,6 +34,15 @@ def json_text_contains(field, search):
     # to the LIKE pattern, including patterns with escaped wildcard characters.
     text = json.dumps(search, ensure_ascii=False)[1:-1]
     return fn.COALESCE(field, "").contains(text)
+
+
+def label_predicate(field, expression: Expression):
+    """Compile the whole expression against the same child row."""
+    if isinstance(expression, Condition):
+        return label_equals(field, expression.key, expression.value)
+    left = label_predicate(field, expression.left)
+    right = label_predicate(field, expression.right)
+    return left & right if expression.operator == "AND" else left | right
 
 
 def label_equals(field, key, value):

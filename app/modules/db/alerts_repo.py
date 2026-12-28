@@ -6,7 +6,7 @@ import hashlib
 from peewee import Case, JOIN, fn
 
 from app.modules.db import compiled_select
-from app.modules.db.alert_search import json_text_contains, label_equals, parse_label_search
+from app.modules.db.alert_search import json_text_contains, label_equals, label_predicate, parse_label_search
 
 from app.modules.db.models import (
     Alert,
@@ -205,6 +205,7 @@ def build_alert_groups_query(
     involvement_user_id=None,
     classification=None,
     incident_draft=False,
+    label_query=None,
 ):
     """Build the base alert groups query with filters."""
 
@@ -335,6 +336,13 @@ def build_alert_groups_query(
             )
         )
         query = query.where(AlertGroup.service.in_(service_ids))
+
+    if label_query is not None:
+        matching_child = Alert.select(Alert.id).where(
+            Alert.group == AlertGroup.id,
+            label_predicate(Alert.labels, label_query),
+        )
+        return query.where(fn.EXISTS(matching_child))
 
     if search:
         search = str(search).strip()
@@ -508,6 +516,7 @@ def paginate_alert_groups(
     involvement_user_id=None,
     classification=None,
     incident_draft=False,
+    label_query=None,
 ):
     """Return alert groups with backend pagination, filtering and sorting."""
 
@@ -530,6 +539,7 @@ def paginate_alert_groups(
         service_status=service_status,
         service_criticality=service_criticality,
         search=search,
+        label_query=label_query,
         assigned_to_user_id=assigned_to_user_id,
         involvement=involvement,
         involvement_user_id=involvement_user_id,

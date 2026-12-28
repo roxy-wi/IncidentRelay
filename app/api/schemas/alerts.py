@@ -2,9 +2,13 @@ from datetime import timedelta, timezone
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AwareDatetime, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    AwareDatetime, Field, PrivateAttr, StringConstraints, ValidationInfo, field_validator, model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 from app.api.schemas.base import ApiModel
+from app.modules.alert_label_query import MAX_LENGTH, Expression, LabelQueryError, parse_label_query
 from app.modules.db.alert_search import parse_label_search
 from app.modules.db.query_filters import normalize_filter_values
 from app.services.alerts.review_policy import AlertClassification
@@ -131,7 +135,9 @@ class AlertListQuerySchema(ApiModel):
     service_slug: str | None = Field(default=None, min_length=1, max_length=120)
     service_status: str | None = Field(default=None, min_length=1, max_length=120)
     service_criticality: str | None = Field(default=None, min_length=1, max_length=120)
-    search: str | None = Field(default=None, max_length=300)
+    search_mode: Literal["labels"] | None = None
+    search: str | None = Field(default=None, max_length=MAX_LENGTH)
+    _label_query: Expression | None = PrivateAttr(default=None)
     assigned_to_me: bool = False
     involvement: Literal["assigned", "responder", "stakeholder", "any"] | None = None
     shelved: bool = False
@@ -153,10 +159,28 @@ class AlertListQuerySchema(ApiModel):
 
     @field_validator("search")
     @classmethod
-    def validate_label_search(cls, value: str | None) -> str | None:
-        """Report incomplete quoted label values as query validation errors."""
-        parse_label_search(value)
+    def validate_label_search(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """Keep legacy quoted values separate from compound expressions."""
+        if info.data.get("search_mode") is None:
+            parse_label_search(value)
         return value
+
+    @model_validator(mode="after")
+    def parse_expression(self):
+        """Validate once and keep the parsed tree out of the public schema."""
+        if self.search_mode == "labels":
+            try:
+                self._label_query = parse_label_query(self.search or "")
+            except LabelQueryError as error:
+                raise PydanticCustomError(
+                    "label_query", "Invalid label expression",
+                    {"code": error.code, "position": error.position},
+                ) from error
+        return self
+
+    @property
+    def label_query(self) -> Expression | None:
+        return self._label_query
 
     @field_validator("status", "source", "severity", "priority", mode="before")
     @classmethod

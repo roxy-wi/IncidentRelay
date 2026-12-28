@@ -3,7 +3,7 @@
 
     const commonKeys = ["involvement", "assigned_to_me", "service_id", "service_ids"];
     const inboxKeys = ["status", "statuses", "severity", "severities", "priority", "priorities",
-        "classification", "search", "shelved", "incident_draft", "page", "page_size", "sort", "order"];
+        "classification", "search", "search_mode", "shelved", "incident_draft", "page", "page_size", "sort", "order"];
     const memory = new Map();
     let storageWarningShown = false;
 
@@ -98,5 +98,5 @@
     }
 
     window.AlertFilterState = {scope: scope, isActive: isActive, resolve: resolve,
-        remember: remember, saved: saved};
+        remember: remember, saved: saved, writeUrl: writeUrl};
 })(window);

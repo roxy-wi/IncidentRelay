@@ -173,7 +173,7 @@ def _require_alert_group_respond(group_id):
 @alerts_bp.route("", methods=["GET"])
 def list_alerts():
     """Return alert groups with backend pagination, filters and sorting."""
-    payload, error = validate_query(AlertListQuerySchema)
+    payload, error = validate_query(AlertListQuerySchema, include_input="search_mode" not in request.args)
     if error:
         return error
     if payload.incident_draft and not drafts.can_read_drafts():
@@ -208,6 +208,7 @@ def list_alerts():
         service_status=payload.service_status,
         service_criticality=payload.service_criticality,
         search=payload.search,
+        label_query=payload.label_query,
         assigned_to_user_id=assigned_to_user_id,
         involvement=payload.involvement or ("assigned" if payload.assigned_to_me else None),
         involvement_user_id=getattr(current_user, "id", None),
