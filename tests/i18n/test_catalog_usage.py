@@ -142,6 +142,78 @@ def test_missing_dynamic_family_and_commented_out_call(tmp_path, source, pattern
     ]
 
 
+@pytest.mark.parametrize(
+    ("filename", "opening", "closing"),
+    [
+        ("page.js", "/*", "*/"),
+        ("page.ts", "/*", "*/"),
+        ("page.html", "{#", "#}"),
+        ("page.jinja", "{#", "#}"),
+        ("page.jinja2", "{#-", "-#}"),
+    ],
+)
+def test_block_comments_hide_only_their_contents(tmp_path, filename, opening, closing):
+    path = tmp_path / filename
+    path.write_text(
+        f'i18n.t("before.key"); {opening}\n'
+        'i18n.t("old.key"); i18n.t("missing.hidden");\n'
+        'i18n.t("status." + status);\n'
+        f'{closing} i18n.t("after.key");\n'
+        'i18n.t("missing.visible");',
+        encoding="utf-8",
+    )
+    keys = {"before.key", "after.key", "old.key", "status.pending"}
+    assert check_usage(tmp_path, keys, set()) == [
+        f"{path}:5: missing translation missing.visible",
+        "No translation reference found for old.key",
+        "No translation reference found for status.pending",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("filename", "source"),
+    [
+        ("view.js", '/* first */ i18n.t("live.key"); /* second */'),
+        ("view.js", 'const url = "https://example.test/*"; i18n.t("live.key"); // */'),
+        ("view.js", r'const url = /^https?:\/\//; i18n.t("live.key");'),
+        ("view.ts", "const marker = `/*`; i18n.t('live.key'); const end = '*/';"),
+        ("view.html", '{# first #} {{ _("live.key") }} {# second #}'),
+        ("view.html", '<!-- note --> {{ _("live.key") }}'),
+        ("view.html", '<!-- {{ _("live.key") }} -->'),
+    ],
+)
+def test_comments_do_not_hide_live_lookups(tmp_path, filename, source):
+    (tmp_path / filename).write_text(source, encoding="utf-8")
+    assert check_usage(tmp_path, {"live.key"}, set()) == []
+
+
+def test_jinja_lookups_in_multiline_html_comments_still_run(tmp_path):
+    path = tmp_path / "view.html"
+    path.write_text(
+        '<!-- {{ _("first.key") }}\n'
+        '{{ _("missing.key") }}\n'
+        '--> {{ _("last.key") }}',
+        encoding="utf-8",
+    )
+    assert check_usage(tmp_path, {"first.key", "last.key"}, set()) == [
+        f"{path}:2: missing translation missing.key"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("filename", "source"),
+    [
+        ("view.js", 'const x = 1; // i18n.t("old.key")\ni18n.t("live.key")'),
+        ("view.py", '    # translate("old.key")\ntranslate("live.key")'),
+    ],
+)
+def test_line_comments_end_at_newline(tmp_path, filename, source):
+    (tmp_path / filename).write_text(source, encoding="utf-8")
+    assert check_usage(tmp_path, {"old.key", "live.key"}, set()) == [
+        "No translation reference found for old.key"
+    ]
+
+
 def test_catalogs_do_not_count_as_usage_and_pending_list_is_exact(tmp_path):
     entries = {"old.key": "Legacy", "old.new": "Unused", "common.ok": "OK"}
     write_catalog(tmp_path, "en", entries)

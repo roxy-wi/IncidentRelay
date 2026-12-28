@@ -18,7 +18,22 @@ QUOTED_KEY = r"""(?P<quote>['"\x60])(?P<key>[\w.-]+)(?P=quote)"""
 LITERAL = re.compile(QUOTED_KEY)
 CALL = re.compile(LOOKUP + QUOTED_KEY + r"\s*(?P<op>[,)+~])")
 FIXED_END = re.compile(r"""\s*[+~]\s*[\w.]+\s*[+~]\s*['"]([\w.-]+)['"]""")
-COMMENT_LINE = re.compile(r"^[ \t]*(?://|#|/\*|<!--|\{#).*$", re.MULTILINE)
+PYTHON_COMMENT = re.compile(r"^[ \t]*#.*$", re.MULTILINE)
+JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.DOTALL)
+# Protect strings and escaped slashes in JavaScript regular expressions.
+JS_TOKEN = re.compile(
+    r"""
+    (?P<literal>
+        "(?:\\.|[^"\\\n])*"
+      | '(?:\\.|[^'\\\n])*'
+      | `(?:\\.|[^`\\])*`
+      | \\/
+    )
+    | //[^\n]*
+    | /\*.*?\*/
+    """,
+    re.VERBOSE | re.DOTALL,
+)
 TEMPLATE = re.compile(
     r"(?P<lookup>" + LOOKUP + r")?"
     r"""(?:[fF]['"]|\x60)(?P<text>[\w.-]+(?:\$?\{[^{}'"\x60\n]+\}[\w.-]*)+)['"\x60]"""
@@ -57,6 +72,13 @@ def read_catalog(directory: Path) -> dict[str, tuple[str, list[str]]]:
     return entries
 
 
+def _mask_comment(match: re.Match[str]) -> str:
+    """Preserve literals and line numbers without joining adjacent tokens."""
+    if match.lastgroup == "literal":
+        return match[0]
+    return " " + "\n" * match[0].count("\n")
+
+
 def sources(app: Path) -> Iterator[tuple[Path, str]]:
     """Scan application sources, including uncommitted changes and lookup tables."""
     for path in sorted(app.rglob("*")):
@@ -64,7 +86,15 @@ def sources(app: Path) -> Iterator[tuple[Path, str]]:
             continue
         if "vendor" in path.relative_to(app).parts or app / "static" / "i18n" in path.parents:
             continue
-        yield path, COMMENT_LINE.sub("", path.read_text(encoding="utf-8"))
+        source = path.read_text(encoding="utf-8")
+        if path.suffix in {".js", ".ts"}:
+            source = JS_TOKEN.sub(_mask_comment, source)
+        elif path.suffix in {".html", ".jinja", ".jinja2"}:
+            # Jinja evaluates expressions inside HTML comments before sending HTML.
+            source = JINJA_COMMENT.sub(_mask_comment, source)
+        elif path.suffix == ".py":
+            source = PYTHON_COMMENT.sub("", source)
+        yield path, source
 
 
 def check_usage(app: Path, keys: set[str], pending: set[str]) -> list[str]:
