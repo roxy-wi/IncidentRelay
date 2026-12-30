@@ -13,6 +13,8 @@ from peewee import (
     Field,
     IntegerField,
     Model,
+    MySQLDatabase,
+    SchemaManager,
     Node,
     OP,
     TextField,
@@ -26,6 +28,17 @@ from app.modules.common import utc_now
 from app.modules.on_call_roles import PRIMARY
 from app.modules.db.compiled_lookup import get_by_primary_key
 from app.modules.db import compiled_save
+
+
+class _DialectSQL(Node):
+    """Render static DDL using the active Peewee compiler's quoting dialect."""
+
+    def __init__(self, standard, mysql):
+        self.standard = standard
+        self.mysql = mysql
+
+    def __sql__(self, ctx):
+        return ctx.sql(self.mysql if ctx.state.quote == "``" else self.standard)
 
 
 class JSONTextField(TextField):
@@ -1107,7 +1120,6 @@ class ServiceImpactSnapshot(BaseModel):
     class Meta:
         table_name = "service_impact_snapshot"
         indexes = (
-            (("captured_at",), False),
             (("team", "captured_at"), False),
             (("service", "captured_at"), False),
             (("source", "captured_at"), False),
@@ -2302,7 +2314,6 @@ class AlertGroup(BaseModel):
             (("route", "status"), False),
             (("service", "status"), False),
             (("status", "resolved_at"), False),
-            (("merged_into",), False),
         )
 
 
@@ -3141,6 +3152,22 @@ class ChangeIntegration(BaseModel):
         table_name = "change_integration"
 
 
+_TOKEN_OWNER_CHECK = Check(
+    "change_integration_id IS NULL OR "
+    "(user_id IS NULL AND group_id IS NULL AND team_id IS NULL)"
+)
+
+
+class _ApiTokenSchema(SchemaManager):
+    """MySQL requires checks referencing multiple columns at table level."""
+
+    def _create_table_option_sql(self, options):
+        clauses = super()._create_table_option_sql(options)
+        if isinstance(getattr(self.database, "obj", self.database), MySQLDatabase):
+            clauses.append(_TOKEN_OWNER_CHECK)
+        return clauses
+
+
 class ApiToken(SoftDeleteModel):
     """Hashed API token."""
 
@@ -3153,12 +3180,8 @@ class ApiToken(SoftDeleteModel):
         null=True,
         backref="tokens",
         on_delete="RESTRICT",
-        constraints=[
-            Check(
-                "change_integration_id IS NULL OR "
-                "(user_id IS NULL AND group_id IS NULL AND team_id IS NULL)"
-            )
-        ],
+        # Keep the inline check for SQLite column rebuilds and legacy ADD COLUMN.
+        constraints=[_DialectSQL(_TOKEN_OWNER_CHECK, SQL(""))],
     )
     name = CharField()
     token_prefix = CharField(index=True)
@@ -3168,6 +3191,9 @@ class ApiToken(SoftDeleteModel):
     active = BooleanField(default=True)
     created_at = DateTimeField(default=utc_now)
     last_used_at = DateTimeField(null=True)
+
+    class Meta:
+        schema_manager_class = _ApiTokenSchema
 
 
 class SsoProvider(SoftDeleteModel):
@@ -3439,7 +3465,7 @@ class BrowserPushSubscription(BaseModel):
         on_delete="CASCADE",
     )
 
-    endpoint = TextField(unique=True)
+    endpoint = TextField()
     p256dh = TextField()
     auth = TextField()
 
@@ -3457,6 +3483,14 @@ class BrowserPushSubscription(BaseModel):
     class Meta:
         table_name = "browser_push_subscription"
         indexes = (
+            # MySQL cannot index an entire TEXT column. Hash the complete URL,
+            # since subscriptions can share an arbitrarily long prefix.
+            _DialectSQL(
+                SQL("CREATE UNIQUE INDEX IF NOT EXISTS browserpushsubscription_endpoint "
+                    "ON browser_push_subscription (endpoint)"),
+                SQL("CREATE UNIQUE INDEX browserpushsubscription_endpoint "
+                    "ON browser_push_subscription ((UNHEX(SHA2(endpoint, 256))))"),
+            ),
             (("user", "enabled", "deleted"), False),
         )
 
@@ -4105,7 +4139,7 @@ class ChangeSource(BaseModel):
         default="timestamp",
         constraints=[Check("ordering_mode IN ('timestamp', 'sequence')")],
     )
-    gitlab_mappings = JSONTextField(default=list, constraints=[SQL("DEFAULT '[]'")])
+    gitlab_mappings = JSONTextField(default=list, constraints=[SQL("DEFAULT ('[]')")])
     created_at = DateTimeField(default=utc_now)
     updated_at = DateTimeField(default=utc_now)
 
@@ -4143,10 +4177,17 @@ class ChangeGrant(BaseModel):
         table_name = "change_grant"
         indexes = ((("source", "capability", "target_key"), True),)
         constraints = [
-            Check(
-                "target_key = CASE WHEN target_service_id IS NULL "
-                "THEN 'team:' || CAST(target_team_id AS TEXT) "
-                "ELSE 'service:' || CAST(target_service_id AS TEXT) END"
+            _DialectSQL(
+                Check(
+                    "target_key = CASE WHEN target_service_id IS NULL "
+                    "THEN 'team:' || CAST(target_team_id AS TEXT) "
+                    "ELSE 'service:' || CAST(target_service_id AS TEXT) END"
+                ),
+                Check(
+                    "target_key = CASE WHEN target_service_id IS NULL "
+                    "THEN CONCAT('team:', target_team_id) "
+                    "ELSE CONCAT('service:', target_service_id) END"
+                ),
             )
         ]
 
@@ -4343,10 +4384,17 @@ class ChangeServiceReference(BaseModel):
                 "resolution_status <> 'pending_resolution' OR "
                 "(ref_type = 'slug' AND resolved_service_id IS NULL)"
             ),
-            Check(
-                "normalized_ref_key = CASE WHEN ref_type = 'id' "
-                "THEN 'id:' || CAST(requested_service_id AS TEXT) ELSE "
-                "'slug:team-id:' || CAST(namespace_team_id AS TEXT) || '/' || requested_service_slug END"
+            _DialectSQL(
+                Check(
+                    "normalized_ref_key = CASE WHEN ref_type = 'id' "
+                    "THEN 'id:' || CAST(requested_service_id AS TEXT) ELSE "
+                    "'slug:team-id:' || CAST(namespace_team_id AS TEXT) || '/' || requested_service_slug END"
+                ),
+                Check(
+                    "normalized_ref_key = CASE WHEN ref_type = 'id' "
+                    "THEN CONCAT('id:', requested_service_id) ELSE "
+                    "CONCAT('slug:team-id:', namespace_team_id, '/', requested_service_slug) END"
+                ),
             ),
             SQL(
                 "FOREIGN KEY (first_event_id, change_id) "
@@ -4498,17 +4546,35 @@ class AlertGroupEpisode(BaseModel):
         table_name = "alert_group_episode"
         indexes = (
             (("alert_group", "ordinal"), True),
-            SQL(
-                "CREATE INDEX IF NOT EXISTS episode_correlation_service_start "
-                "ON alert_group_episode (correlation_service_id, started_at, id)"
+            _DialectSQL(
+                SQL(
+                    "CREATE INDEX IF NOT EXISTS episode_correlation_service_start "
+                    "ON alert_group_episode (correlation_service_id, started_at, id)"
+                ),
+                SQL(
+                    "CREATE INDEX episode_correlation_service_start "
+                    "ON alert_group_episode (correlation_service_id, started_at, id)"
+                ),
             ),
-            SQL(
-                "CREATE INDEX IF NOT EXISTS episode_correlation_start "
-                "ON alert_group_episode (started_at, id)"
+            _DialectSQL(
+                SQL(
+                    "CREATE INDEX IF NOT EXISTS episode_correlation_start "
+                    "ON alert_group_episode (started_at, id)"
+                ),
+                SQL(
+                    "CREATE INDEX episode_correlation_start "
+                    "ON alert_group_episode (started_at, id)"
+                ),
             ),
-            SQL(
-                "CREATE UNIQUE INDEX IF NOT EXISTS alert_group_episode_one_open "
-                "ON alert_group_episode (alert_group_id) WHERE state = 'open'"
+            _DialectSQL(
+                SQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS alert_group_episode_one_open "
+                    "ON alert_group_episode (alert_group_id) WHERE state = 'open'"
+                ),
+                SQL(
+                    "CREATE UNIQUE INDEX alert_group_episode_one_open "
+                    "ON alert_group_episode ((CASE WHEN state = 'open' THEN alert_group_id END))"
+                ),
             ),
         )
         constraints = [

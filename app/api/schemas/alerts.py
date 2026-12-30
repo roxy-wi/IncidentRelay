@@ -8,7 +8,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from app.api.schemas.base import ApiModel
-from app.modules.alert_label_query import MAX_LENGTH, Expression, LabelQueryError, parse_label_query
+from app.modules.alert_label_query import KEY, MAX_LENGTH, Expression, LabelQueryError, parse_label_query
 from app.modules.db.alert_search import parse_label_search
 from app.modules.db.query_filters import normalize_filter_values
 from app.services.alerts.review_policy import AlertClassification
@@ -120,6 +120,27 @@ class AlertDetailQuerySchema(ApiModel):
 
     events_page: int | None = Field(default=None, ge=1)
     events_page_size: int | None = Field(default=None, ge=1, le=100)
+
+
+class AlertLabelSuggestionsQuerySchema(ApiModel):
+    """Validate exact, case-sensitive label prefixes without trimming values."""
+
+    team_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    service_id: list[Annotated[int, Field(ge=1, le=2**63 - 1)]] = Field(default_factory=list)
+    key: Annotated[str, StringConstraints(strip_whitespace=False, max_length=MAX_LENGTH)] | None = None
+    prefix: Annotated[str, StringConstraints(strip_whitespace=False, max_length=MAX_LENGTH)] = ""
+
+    @field_validator("service_id", mode="before")
+    @classmethod
+    def repeated_services(cls, value):
+        return value if isinstance(value, list) else [value]
+
+    @field_validator("key")
+    @classmethod
+    def valid_label_key(cls, value):
+        if value is not None and not KEY.fullmatch(value):
+            raise ValueError("Invalid label key")
+        return value
 
 
 class AlertListQuerySchema(ApiModel):

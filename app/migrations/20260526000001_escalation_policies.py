@@ -1,9 +1,9 @@
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
 )
 from app.modules.db.models import EscalationPolicy, EscalationPolicyRule
-
 
 db = init_database()
 
@@ -80,15 +80,9 @@ def _upgrade_sqlite():
         "ALTER TABLE alert ADD COLUMN escalation_repeat_count INTEGER NOT NULL DEFAULT 0",
     )
 
-    db.execute_sql(
-        "CREATE INDEX IF NOT EXISTS idx_alert_next_escalation_at ON alert(next_escalation_at)"
-    )
-    db.execute_sql(
-        "CREATE INDEX IF NOT EXISTS idx_alert_escalation_policy_id ON alert(escalation_policy_id)"
-    )
-    db.execute_sql(
-        "CREATE INDEX IF NOT EXISTS idx_alertroute_escalation_policy_id ON alertroute(escalation_policy_id)"
-    )
+    ensure_index(db, "alert", "idx_alert_next_escalation_at", "next_escalation_at")
+    ensure_index(db, "alert", "idx_alert_escalation_policy_id", "escalation_policy_id")
+    ensure_index(db, "alertroute", "idx_alertroute_escalation_policy_id", "escalation_policy_id")
 
 
 def _upgrade_postgres():
@@ -123,15 +117,9 @@ def _upgrade_postgres():
         "ALTER TABLE alert ADD COLUMN escalation_repeat_count INTEGER NOT NULL DEFAULT 0",
     )
 
-    db.execute_sql(
-        "CREATE INDEX IF NOT EXISTS idx_alert_next_escalation_at ON alert(next_escalation_at)"
-    )
-    db.execute_sql(
-        "CREATE INDEX IF NOT EXISTS idx_alert_escalation_policy_id ON alert(escalation_policy_id)"
-    )
-    db.execute_sql(
-        "CREATE INDEX IF NOT EXISTS idx_alertroute_escalation_policy_id ON alertroute(escalation_policy_id)"
-    )
+    ensure_index(db, "alert", "idx_alert_next_escalation_at", "next_escalation_at")
+    ensure_index(db, "alert", "idx_alert_escalation_policy_id", "escalation_policy_id")
+    ensure_index(db, "alertroute", "idx_alertroute_escalation_policy_id", "escalation_policy_id")
 
 
 def _downgrade_sqlite():

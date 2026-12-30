@@ -1,7 +1,12 @@
 """Add opt-in correlation storage without reconstructing historical episodes."""
 
 from app.db import init_database
-from app.migrations.introspection import column_exists, is_postgres
+from app.migrations.introspection import (
+    column_exists,
+    ddl_transaction,
+    ensure_index,
+    is_postgres,
+)
 from app.modules.db.models import ChangeAlertGroupCorrelation, ChangeImpact
 
 
@@ -24,21 +29,18 @@ def upgrade():
             "BIGINT NOT NULL DEFAULT 1 CHECK (context_revision > 0)",
         ),
     )
-    with db.atomic():
+    with ddl_transaction(db):
         for table, column, definition in columns:
             if not column_exists(db, table, column):
                 db.execute_sql(
                     f'ALTER TABLE "{table}" ADD COLUMN "{column}" {definition}'
                 )
         db.create_tables([ChangeImpact, ChangeAlertGroupCorrelation], safe=True)
-        db.execute_sql(
-            "CREATE INDEX IF NOT EXISTS episode_correlation_service_start "
-            "ON alert_group_episode (correlation_service_id, started_at, id)"
+        ensure_index(
+            db, "alert_group_episode", "episode_correlation_service_start",
+            "correlation_service_id", "started_at", "id",
         )
-        db.execute_sql(
-            "CREATE INDEX IF NOT EXISTS episode_correlation_start "
-            "ON alert_group_episode (started_at, id)"
-        )
+        ensure_index(db, "alert_group_episode", "episode_correlation_start", "started_at", "id")
 
 
 def downgrade():

@@ -6,7 +6,9 @@ from playhouse.migrate import migrate
 from app.db import init_database
 from app.migrations.introspection import (
     column_exists,
+    ddl_transaction,
     get_indexes,
+    is_mysql,
     is_postgres,
     resolve_table_schema,
 )
@@ -25,7 +27,6 @@ from app.modules.db.models import (
     ChangeServiceReference,
     ChangeSource,
 )
-
 
 MODELS = (
     ChangeIntegration,
@@ -63,7 +64,7 @@ def _add_existing_table_fields(db):
     )
     if any(key.column == "current_episode_id" for key in foreign_keys):
         return
-    if is_postgres(db):
+    if is_postgres(db) or is_mysql(db):
         db.execute_sql(
             "ALTER TABLE alert_group ADD CONSTRAINT alert_group_current_episode_fk "
             "FOREIGN KEY (current_episode_id) REFERENCES alert_group_episode (id) "
@@ -99,11 +100,11 @@ def _add_existing_table_fields(db):
 
 
 def upgrade():
-    """Create storage atomically, leaving existing alerts and events unchanged."""
+    """Create storage, leaving existing alerts and events unchanged."""
     db = init_database()
-    if not isinstance(db, SqliteDatabase) and not is_postgres(db):
-        raise RuntimeError("Change Intelligence requires PostgreSQL or SQLite")
-    with db.atomic():
+    if not isinstance(db, SqliteDatabase) and not is_postgres(db) and not is_mysql(db):
+        raise RuntimeError("Change Intelligence requires PostgreSQL, MySQL or SQLite")
+    with ddl_transaction(db):
         db.create_tables(MODELS, safe=True)
         _add_existing_table_fields(db)
         ChangeGraphState.insert(id=1, revision=1).on_conflict_ignore().execute()

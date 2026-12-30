@@ -99,11 +99,12 @@ def serialize_business_service_incident_impact(impact):
     }
 
 
-def serialize_alert_group_business_impact_summary(group):
+def serialize_alert_group_business_impact_summary(group, impacts=None):
     """Serialize compact business impact summary for alert list rows."""
     from app.modules.db import business_services_repo
 
-    impacts = business_services_repo.list_active_incident_impacts(group.id)
+    if impacts is None:
+        impacts = business_services_repo.list_active_incident_impacts(group.id)
 
     if not impacts:
         return {

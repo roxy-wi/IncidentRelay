@@ -38,7 +38,6 @@
   "alerts.actions.create_incident": "创建事件",
   "alerts.actions.explain_trace": "解释处理轨迹",
   "alerts.search.labels": "标签",
-  "alerts.search.as_labels": "按标签搜索",
   "alerts.search.condition": "请输入标签条件",
   "alerts.search.equals": "缺少等号 =",
   "alerts.search.value": "请输入值或 \"\"",

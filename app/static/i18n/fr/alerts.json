@@ -38,7 +38,6 @@
   "alerts.actions.create_incident": "Créer un incident",
   "alerts.actions.explain_trace": "Expliquer la trace",
   "alerts.search.labels": "Étiquettes",
-  "alerts.search.as_labels": "Rechercher par étiquette",
   "alerts.search.condition": "Condition attendue",
   "alerts.search.equals": "Signe = attendu",
   "alerts.search.value": "Saisissez une valeur ou \"\"",

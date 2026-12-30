@@ -38,7 +38,6 @@
   "alerts.actions.create_incident": "Vorfall erstellen",
   "alerts.actions.explain_trace": "Erläuterung der Spur",
   "alerts.search.labels": "Labels",
-  "alerts.search.as_labels": "Nach Labels suchen",
   "alerts.search.condition": "Label-Bedingung erwartet",
   "alerts.search.equals": "= erwartet",
   "alerts.search.value": "Wert oder \"\" eingeben",

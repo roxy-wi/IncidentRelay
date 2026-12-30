@@ -3,14 +3,14 @@
 from playhouse.migrate import SchemaMigrator, migrate
 
 from app.db import init_database
-from app.migrations.introspection import get_columns
+from app.migrations.introspection import ddl_transaction, get_columns
 from app.modules.db.models import ChangeIncidentLink
 
 
 def upgrade():
     """Retain existing suggestions; manual relations never invent a score."""
     db = init_database()
-    with db.atomic():
+    with ddl_transaction(db):
         score = next(
             column
             for column in get_columns(db, "change_alert_group_correlation")

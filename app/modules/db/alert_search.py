@@ -3,7 +3,7 @@
 import json
 import re
 
-from peewee import Case, MySQLDatabase, PostgresqlDatabase, SqliteDatabase, Value, fn
+from peewee import Case, Expression as SqlExpression, MySQLDatabase, PostgresqlDatabase, SqliteDatabase, Value, fn
 
 from app.db import database_proxy
 from app.modules.alert_label_query import KEY, Condition, Expression
@@ -57,14 +57,15 @@ def label_equals(field, key, value):
         return kind.in_(["text", "integer", "real", "true", "false"]) & (text.collate("BINARY") == expected)
     if isinstance(database, PostgresqlDatabase):
         document = field.cast("jsonb")
-        name = Value(key, converter=False)
-        extracted = fn.jsonb_extract_path(document, name)
-        text = fn.jsonb_extract_path_text(document, name)
-        return (
-            (fn.jsonb_typeof(document) == "object")
-            & fn.jsonb_typeof(extracted).in_(["string", "number", "boolean"])
-            & (text.collate('"C"') == expected)
-        )
+        # The text-key operator never interprets numeric keys as array
+        # offsets. Objects and arrays can only render with a leading { or [.
+        name = Value(key, converter=False).cast("text")
+        text = SqlExpression(document, "->>", name)
+        matches = text.collate('"C"') == expected
+        if value.startswith(("{", "[")):
+            extracted = SqlExpression(document, "->", name)
+            matches &= fn.jsonb_typeof(extracted) == "string"
+        return matches
     if isinstance(database, MySQLDatabase):
         extracted = fn.JSON_EXTRACT(field, path)
         return (

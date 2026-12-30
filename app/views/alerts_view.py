@@ -1,5 +1,5 @@
-from peewee import DoesNotExist
-from flask import Blueprint, jsonify, request
+from peewee import DatabaseError, DoesNotExist
+from flask import Blueprint, current_app, jsonify, request
 
 from app.api.schemas.alerts import (
     AlertActivityQuerySchema,
@@ -10,6 +10,7 @@ from app.api.schemas.alerts import (
     AlertDetailQuerySchema,
     AlertEventListQuerySchema,
     AlertGroupCreateSchema,
+    AlertLabelSuggestionsQuerySchema,
     AlertListQuerySchema,
     AlertShelveSchema,
 )
@@ -31,6 +32,7 @@ from app.services.rbac import (
     require_team_respond,
 )
 from app.services.serializers.alerts import (
+    alert_page_context,
     serialize_alert_activity_event,
     serialize_alert_event,
     serialize_alert_comment,
@@ -65,7 +67,7 @@ from app.services.validation import (
     validate_body,
     validate_query,
 )
-from app.services.alerts import group_state
+from app.services.alerts import group_state, inbox
 
 alerts_bp = Blueprint("alerts_api", __name__)
 
@@ -179,13 +181,9 @@ def list_alerts():
     if payload.incident_draft and not drafts.can_read_drafts():
         return make_error_response("forbidden", "Incident read permission is required", 403)
 
-    if payload.team_id:
-        error = require_team_read(payload.team_id)
-        if error:
-            return error
-        team_ids = None
-    else:
-        team_ids = get_allowed_team_ids()
+    team_ids, error = inbox.readable_team_ids(payload.team_id)
+    if error:
+        return error
 
     current_user = _request_user()
     assigned_to_user_id = (
@@ -222,8 +220,9 @@ def list_alerts():
 
     items = []
     pending = drafts.pending_group_ids(page["items"])
+    context = alert_page_context(page["items"])
     for group in page["items"]:
-        item = serialize_alert_group(group, current_user=current_user)
+        item = serialize_alert_group(group, current_user=current_user, page_context=context[group.id])
         item["has_incident_draft"] = group.id in pending
         review = getattr(group, "list_review", None)
         item["classification"] = review.classification if review else None
@@ -235,6 +234,25 @@ def list_alerts():
         "summary": page["summary"],
         "sort": page["sort"],
     })
+
+
+@alerts_bp.route("/label-suggestions", methods=["GET"])
+def alert_label_suggestions():
+    """Suggest searchable label names or values from recent visible alerts."""
+    payload, error = validate_query(AlertLabelSuggestionsQuerySchema, include_input=False)
+    if error:
+        return error
+
+    try:
+        items = inbox.label_suggestions(
+            team_id=payload.team_id, service_ids=payload.service_id, key=payload.key, prefix=payload.prefix,
+        )
+    except DatabaseError as exc:
+        current_app.logger.error("Alert label suggestions unavailable (%s)", type(exc).__name__)
+        return make_error_response("suggestions_unavailable", "Label suggestions temporarily unavailable.", 503)
+    response = jsonify(items=items)
+    response.cache_control.no_store = True
+    return response
 
 
 @alerts_bp.route("/analytics", methods=["GET"])

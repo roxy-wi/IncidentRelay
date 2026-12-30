@@ -1,9 +1,9 @@
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
 )
 from app.modules.db.models import MatcherPreset, PriorityPolicy, PriorityPolicyRule
-
 
 db = init_database()
 
@@ -48,11 +48,7 @@ def upgrade():
         ),
     )
 
-    db.execute_sql(
-        "CREATE INDEX IF NOT EXISTS "
-        "idx_service_priority_policy_id "
-        "ON service(priority_policy_id)"
-    )
+    ensure_index(db, "service", "idx_service_priority_policy_id", "priority_policy_id")
 
 
 def downgrade():

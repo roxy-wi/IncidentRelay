@@ -546,12 +546,14 @@ def _active_correlations_for_group(group):
     )
 
 
-def get_saved_alert_group_correlation_summary(group):
+def get_saved_alert_group_correlation_summary(group, correlations=None):
     """Return saved active correlation records grouped for rendering."""
     root_candidates = []
     downstream_impacts = []
 
-    for correlation in _active_correlations_for_group(group):
+    if correlations is None:
+        correlations = _active_correlations_for_group(group)
+    for correlation in correlations:
         root_group = correlation.root_group
         related_group = correlation.related_group
 

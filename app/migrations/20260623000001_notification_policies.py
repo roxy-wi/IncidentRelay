@@ -2,6 +2,7 @@ from peewee import CharField, IntegerField
 from playhouse.migrate import migrate
 
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
 )
@@ -13,7 +14,6 @@ from app.modules.db.models import (
     NotificationPolicyRuleChannel,
     Service,
 )
-
 
 db = init_database()
 migrator = get_migrator(db)
@@ -69,17 +69,9 @@ def upgrade():
     if operations:
         migrate(*operations)
 
-    db.execute_sql(
-        f"CREATE INDEX IF NOT EXISTS "
-        f"{service_table}_notification_policy_id "
-        f"ON {service_table}(notification_policy_id)"
-    )
+    ensure_index(db, service_table, f"{service_table}_notification_policy_id", "notification_policy_id")
 
-    db.execute_sql(
-        f"CREATE INDEX IF NOT EXISTS "
-        f"{route_table}_notification_channel_mode "
-        f"ON {route_table}(notification_channel_mode)"
-    )
+    ensure_index(db, route_table, f"{route_table}_notification_channel_mode", "notification_channel_mode")
 
     # Explicitly preserve current behavior for all existing routes.
     db.execute_sql(

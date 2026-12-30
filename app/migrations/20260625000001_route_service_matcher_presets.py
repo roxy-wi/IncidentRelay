@@ -1,11 +1,13 @@
 import re
 
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
+)
+from app.migrations.introspection import (
     get_tables as migration_get_tables,
 )
-
 
 db = init_database()
 
@@ -90,14 +92,7 @@ def _add_matcher_preset_column(table_name, preset_table):
 
 def _create_matcher_preset_index(table_name):
     index_name = f"idx_{table_name}_matcher_preset_id"
-    quoted_index = _quote_identifier(index_name)
-    quoted_table = _quote_identifier(table_name)
-    quoted_column = _quote_identifier("matcher_preset_id")
-
-    db.execute_sql(
-        f"CREATE INDEX IF NOT EXISTS {quoted_index} "
-        f"ON {quoted_table} ({quoted_column})"
-    )
+    ensure_index(db, table_name, index_name, "matcher_preset_id")
 
 
 def _resolve_tables():

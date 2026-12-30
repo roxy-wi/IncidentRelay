@@ -9,9 +9,18 @@ import json
 from peewee import SqliteDatabase
 
 from app.db import init_database
-from app.migrations.introspection import get_columns, is_postgres, table_exists
+from app.migrations.introspection import (
+    ensure_mysql_unique_index,
+    get_columns,
+    is_mysql,
+    is_postgres,
+    table_exists,
+)
 from app.modules.db.models import (
-    IncidentAlertGroupLink, IncidentEvent, IncidentResponder, IncidentStakeholder,
+    IncidentAlertGroupLink,
+    IncidentEvent,
+    IncidentResponder,
+    IncidentStakeholder,
 )
 
 NOTIFICATION_FLAGS = (
@@ -112,8 +121,26 @@ def _create_indexes(db):
 
 
 def upgrade():
-    """Replace both tables, records and indexes in a single transaction."""
+    """Bootstrap MySQL or migrate legacy tables on transactional DDL backends."""
     db = init_database()
+    if is_mysql(db):
+        # MySQL auto-commits DDL. Only bootstrap the current schema, never
+        # replace legacy collaboration tables without transactional DDL.
+        models = [IncidentResponder, IncidentStakeholder]
+        for model in models:
+            columns = _table_columns(db, model._meta.table_name)
+            if columns and ("incident_id" not in columns or "group_id" in columns):
+                raise RuntimeError("Legacy collaboration migration requires SQLite or PostgreSQL")
+        db.create_tables(models, safe=True)
+        ensure_mysql_unique_index(
+            db, "incident_responder", "incident_responder_unique_commander",
+            "incident_id, (CASE WHEN role = 'commander' AND status = 'accepted' THEN 1 END)",
+        )
+        ensure_mysql_unique_index(
+            db, "incident_responder", "incident_responder_unique_active_user_role",
+            "incident_id, target_user_id, role, (CASE WHEN status = 'accepted' THEN 1 END)",
+        )
+        return
     if not isinstance(db, SqliteDatabase) and not is_postgres(db):
         raise RuntimeError(
             "2.5 collaboration migration requires SQLite or PostgreSQL; "

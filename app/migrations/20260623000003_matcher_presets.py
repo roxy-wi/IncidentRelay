@@ -1,9 +1,9 @@
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
 )
 from app.modules.db.models import MatcherPreset
-
 
 db = init_database()
 
@@ -43,16 +43,14 @@ def upgrade():
     _add_matcher_preset_column("notification_policy_rule")
     _add_matcher_preset_column("priority_policy_rule")
 
-    db.execute_sql(
-        "CREATE INDEX IF NOT EXISTS "
-        "idx_notification_policy_rule_matcher_preset_id "
-        "ON notification_policy_rule(matcher_preset_id)"
+    ensure_index(
+        db, "notification_policy_rule", "idx_notification_policy_rule_matcher_preset_id",
+        "matcher_preset_id",
     )
 
-    db.execute_sql(
-        "CREATE INDEX IF NOT EXISTS "
-        "idx_priority_policy_rule_matcher_preset_id "
-        "ON priority_policy_rule(matcher_preset_id)"
+    ensure_index(
+        db, "priority_policy_rule", "idx_priority_policy_rule_matcher_preset_id",
+        "matcher_preset_id",
     )
 
 

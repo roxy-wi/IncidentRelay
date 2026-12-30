@@ -3,7 +3,15 @@
 from peewee import Value
 
 from app.db import init_database
-from app.migrations.introspection import column_exists, is_postgres, table_exists
+from app.migrations.introspection import (
+    column_exists,
+    ddl_transaction,
+    drop_index_if_exists,
+    ensure_index,
+    is_mysql,
+    is_postgres,
+    table_exists,
+)
 from app.modules.db.models import OnCallRole, Rotation, Team
 from app.modules.on_call_roles import BUILTIN_ROLES, PRIMARY
 
@@ -31,7 +39,7 @@ def _sqlite_constraints(db):
 def upgrade():
     """Seed each team's catalog and give older rotations the database default."""
     db = init_database()
-    with db.atomic():
+    with ddl_transaction(db):
         db.create_tables([OnCallRole], safe=True)
         if is_postgres(db):
             db.execute_sql("LOCK TABLE team, rotation IN SHARE ROW EXCLUSIVE MODE")
@@ -42,7 +50,7 @@ def upgrade():
              .on_conflict_ignore().execute())
         if not column_exists(db, "rotation", "on_call_role"):
             db.execute_sql("ALTER TABLE rotation ADD COLUMN on_call_role VARCHAR(64) NOT NULL DEFAULT 'primary'")
-        db.execute_sql("CREATE INDEX IF NOT EXISTS rotation_team_role ON rotation(team_id, on_call_role)")
+        ensure_index(db, "rotation", "rotation_team_role", "team_id", "on_call_role")
         if is_postgres(db):
             exists = db.execute_sql("""
                 SELECT 1 FROM pg_constraint WHERE conrelid = 'rotation'::regclass
@@ -53,6 +61,12 @@ def upgrade():
                     ALTER TABLE rotation ADD CONSTRAINT fk_rotation_team_role
                     FOREIGN KEY (team_id, on_call_role) REFERENCES on_call_role(team_id, slug)
                 """)
+        elif is_mysql(db):
+            if not any(fk.column == "on_call_role" for fk in db.get_foreign_keys("rotation")):
+                db.execute_sql(
+                    "ALTER TABLE rotation ADD CONSTRAINT fk_rotation_team_role "
+                    "FOREIGN KEY (team_id, on_call_role) REFERENCES on_call_role(team_id, slug)"
+                )
         else:
             _sqlite_constraints(db)
 
@@ -70,9 +84,11 @@ def downgrade():
             raise RuntimeError("Downgrade would discard on-call roles or non-primary assignments")
         if is_postgres(db):
             db.execute_sql("ALTER TABLE rotation DROP CONSTRAINT IF EXISTS fk_rotation_team_role")
+        elif is_mysql(db):
+            db.execute_sql("ALTER TABLE rotation DROP FOREIGN KEY fk_rotation_team_role")
         else:
             for event in ("insert", "update", "delete", "move"):
                 db.execute_sql(f"DROP TRIGGER IF EXISTS rotation_role_{event}")
-        db.execute_sql("DROP INDEX IF EXISTS rotation_team_role")
+        drop_index_if_exists(db, "rotation", "rotation_team_role")
         db.execute_sql("ALTER TABLE rotation DROP COLUMN on_call_role")
         db.drop_tables([OnCallRole])

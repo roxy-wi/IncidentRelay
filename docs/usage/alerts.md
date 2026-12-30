@@ -89,7 +89,7 @@ searched as text, for example `priority=2` and `enabled=true`.
 
 Select **Labels**, type `alertgroup=NET_GOBGPD_GROUP AND priority=2` and press **Enter**
 or **Search**. To match either alert name, try `alertname=HighCPU OR alertname=HighMemory`.
-When pasting a combined expression into regular search, choose **Search by labels**.
+If you already pasted the expression into regular search, select **Labels** and press **Enter**.
 
 The applied filter appears below the search bar. Editing a draft leaves the current results
 in place during refresh. **Esc** discards your edits. If the expression is invalid, correct
@@ -107,6 +107,20 @@ JSON strings, for example `rack=""` and `note="failover AND zone=eu"`.
 The limits are 300 characters, 20 conditions and five levels of parentheses.
 Syntax errors return HTTP 400 with a one-based character position after trimming
 outer whitespace. Omit `search_mode` to keep the original search behavior.
+
+### Label suggestions API
+
+Use `GET /api/alert-groups/label-suggestions?prefix=app.` for label names or
+`GET /api/alert-groups/label-suggestions?key=env&prefix=pr` for values of one label.
+The response contains strings, for example `{"items":["prod","preprod"]}`. Prefix matching
+is case-sensitive and preserves spaces. The endpoint requires alert read access
+(`alerts:read` for API tokens). It returns HTTP 403 for an inaccessible team.
+
+Use `team_id` and repeat `service_id` to narrow the sample before selecting the 200 most
+recently seen child alerts in readable, unmerged groups within the active group.
+The API returns up to 20 suggestions ordered by frequency, then text. A busy service
+can fill the entire sample. You can still search for other labels or enter an expression
+manually if suggestions are unavailable.
 
 ## Main terms
 

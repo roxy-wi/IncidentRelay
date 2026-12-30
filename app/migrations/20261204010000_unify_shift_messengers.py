@@ -7,8 +7,12 @@ from peewee import SqliteDatabase, Table
 from playhouse.migrate import SqliteMigrator, migrate
 
 from app.db import init_database
-from app.migrations.introspection import column_exists, is_postgres
-
+from app.migrations.introspection import (
+    column_exists,
+    ddl_transaction,
+    is_mysql,
+    is_postgres,
+)
 
 LEGACY_COLUMN = "notify_oncall_shift_start_mattermost"
 
@@ -34,7 +38,8 @@ def prepare_upgrade(db):
 
 def _drop_legacy_column(db):
     if not _needs_sqlite_rebuild(db):
-        db.execute_sql(f'ALTER TABLE "user" DROP COLUMN {LEGACY_COLUMN}')
+        table = "`user`" if is_mysql(db) else '"user"'
+        db.execute_sql(f"ALTER TABLE {table} DROP COLUMN {LEGACY_COLUMN}")
         return
 
     # Peewee uses this name for its replacement table. Do not overwrite an existing one.
@@ -82,7 +87,7 @@ def _transfer(db, *, to_list):
 def upgrade():
     """Commit the backfill and column removal together."""
     db = init_database()
-    with prepare_upgrade(db), db.atomic():
+    with prepare_upgrade(db), ddl_transaction(db):
         if is_postgres(db):
             db.execute_sql('LOCK TABLE "user" IN ACCESS EXCLUSIVE MODE')
         if column_exists(db, "user", LEGACY_COLUMN):

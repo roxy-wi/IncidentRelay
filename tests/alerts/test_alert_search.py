@@ -152,7 +152,7 @@ def test_numeric_label_key_does_not_index_a_json_array(client, admin_headers):
 
 @pytest.mark.parametrize(("backend", "function"), [
     (SqliteDatabase, "json_extract"),
-    (PostgresqlDatabase, "jsonb_extract_path_text"),
+    (PostgresqlDatabase, "->>"),
     (MySQLDatabase, "JSON_UNQUOTE"),
 ])
 def test_label_sql_binds_parameters_on_every_supported_backend(monkeypatch, backend, function):
@@ -207,6 +207,36 @@ def test_expression_matches_one_child_within_viewer_scope(client):
     page = check("env=prod or region=eu", [both], status="firing", page=2, page_size=1, **mode)
     assert page["pagination"]["total_items"] == page["summary"]["total"] == 3
     assert page["summary"]["alerts"] == 6
+
+
+def test_expression_pages_and_summary_use_groups_across_database_backends(client, admin_headers):
+    """Check exact JSON types as well as ordering, totals and duplicate children."""
+    team = create_team(create_group())
+    service = create_service(team)
+    expected = []
+    for status in ("firing", "resolved", "acknowledged"):
+        group = make_group(team, service=service, alert_count=2, status=status, reminder_count=1)
+        for _ in range(2):
+            add_alert(group, labels={"app.k8s.io/name": "API", "zone": " west ", "enabled": True})
+        expected.append(group.id)
+    for name, zone in [("api", " west "), ("API", " west"), ("API", "west ")]:
+        add_alert(make_group(team, service=service), labels={
+            "app.k8s.io/name": name, "zone": zone, "enabled": True,
+        })
+
+    term = 'app.k8s.io/name=API AND (zone=" west " OR zone=east) AND enabled=true'
+    for page, ids in [(1, [expected[2], expected[1]]), (2, [expected[0]])]:
+        data = search(
+            client, admin_headers, term, search_mode="labels", service_id=service.id,
+            sort="id", order="desc", page=page, page_size=2,
+        )
+        assert [row["id"] for row in data["items"]] == ids
+        assert data["pagination"]["total_items"] == 3
+        assert data["pagination"]["total_pages"] == 2
+        assert data["summary"] == {
+            "total": 3, "alerts": 6, "reminders": 3, "firing": 1,
+            "resolved": 1, "acknowledged": 1, "merged": 0, "silenced": 0,
+        }
 
 
 def test_expression_keeps_legacy_values_and_service_filter(client, admin_headers):

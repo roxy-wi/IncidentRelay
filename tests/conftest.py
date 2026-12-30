@@ -16,6 +16,8 @@ os.environ.setdefault("PYTHONPATH", str(ROOT_DIR))
 (ROOT_DIR / "logs").mkdir(parents=True, exist_ok=True)
 
 
+from peewee import SqliteDatabase  # noqa: E402
+
 from app import create_app  # noqa: E402
 from app.db import init_database  # noqa: E402
 from app.login import create_access_token  # noqa: E402
@@ -274,10 +276,11 @@ CLEANUP_MODELS = [
 def migrated_database():
     TEST_DB.parent.mkdir(parents=True, exist_ok=True)
 
-    if TEST_DB.exists():
-        TEST_DB.unlink()
-
     db = init_database()
+    # Server-backed runs must not remove a concurrent SQLite run's database.
+    if isinstance(db, SqliteDatabase) and Path(db.database).resolve() == TEST_DB:
+        TEST_DB.unlink(missing_ok=True)
+
     db.connect(reuse_if_open=True)
     migrate()
     db.close()

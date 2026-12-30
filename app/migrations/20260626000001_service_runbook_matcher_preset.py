@@ -1,11 +1,11 @@
 import re
 
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
 )
 from app.modules.db.models import MatcherPreset, ServiceRunbook
-
 
 db = init_database()
 
@@ -43,7 +43,7 @@ def upgrade():
     quoted_preset_table = _quote_identifier(preset_table)
     quoted_column = _quote_identifier("matcher_preset_id")
     quoted_id = _quote_identifier("id")
-    index_name = _quote_identifier(f"idx_{runbook_table}_matcher_preset_id")
+    index_name = f"idx_{runbook_table}_matcher_preset_id"
 
     if not _column_exists(runbook_table, "matcher_preset_id"):
         db.execute_sql(
@@ -53,10 +53,7 @@ def upgrade():
             "ON DELETE RESTRICT"
         )
 
-    db.execute_sql(
-        f"CREATE INDEX IF NOT EXISTS {index_name} "
-        f"ON {quoted_runbook_table} ({quoted_column})"
-    )
+    ensure_index(db, runbook_table, index_name, "matcher_preset_id")
 
 
 def downgrade():

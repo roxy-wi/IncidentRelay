@@ -6,7 +6,10 @@ configurations, so migrations must resolve the schema of the unqualified
 relation exactly as PostgreSQL would before checking columns or indexes.
 """
 
+from contextlib import nullcontext
 from typing import Any, List, Optional
+
+from peewee import Entity, Index, MySQLDatabase, Table
 
 
 def _database(database):
@@ -106,3 +109,40 @@ def column_exists(database, table_name: str, column_name: str) -> bool:
 
 def index_exists(database, table_name: str, index_name: str) -> bool:
     return any(index.name == index_name for index in get_indexes(database, table_name))
+
+
+def is_mysql(database) -> bool:
+    """Return whether the connection uses MySQL DDL."""
+    return isinstance(_database(database), MySQLDatabase)
+
+
+def ensure_index(database, table, name, *columns, unique=False):
+    """Create a named index once, including on MySQL without IF NOT EXISTS."""
+    db = _database(database)
+    if is_mysql(db) and index_exists(db, table, name):
+        return
+    db.execute(Index(name, Table(table), [Entity(c) for c in columns],
+                     unique=unique, safe=not is_mysql(db)))
+
+
+def drop_index_if_exists(database, table, name):
+    """Drop a legacy index using the backend's required table qualification."""
+    db = _database(database)
+    if is_mysql(db):
+        if index_exists(db, table, name):
+            db.execute_sql(f"DROP INDEX `{name}` ON `{table}`")
+    else:
+        db.execute_sql(f'DROP INDEX IF EXISTS "{name}"')
+
+
+def ensure_mysql_unique_index(database, table, name, expressions):
+    """Index static migration expressions instead of a partial unique index."""
+    if not index_exists(database, table, name):
+        database.execute_sql(f"CREATE UNIQUE INDEX `{name}` ON `{table}` ({expressions})")
+
+
+def ddl_transaction(db):
+    """Reuse the migration transaction on MySQL, where DDL releases savepoints."""
+    if is_mysql(db) and db.in_transaction():
+        return nullcontext()
+    return db.atomic()

@@ -113,6 +113,7 @@ def test_legacy_aggregate_can_delegate_granular_scope_but_not_reverse():
     ("path", "method", "expected"),
     [
         ("/api/alert-groups", "GET", ["alerts:read"]),
+        ("/api/alert-groups/label-suggestions", "GET", ["alerts:read"]),
         ("/api/alert-groups/10", "POST", ["alerts:write"]),
         ("/api/alert-groups/10/create-incident", "POST", ["alerts:write", "incidents:write"]),
         ("/api/alert-groups/10/incident", "GET", ["alerts:read", "incidents:read"]),

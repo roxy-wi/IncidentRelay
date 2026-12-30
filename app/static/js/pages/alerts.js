@@ -3485,7 +3485,6 @@ function setLabelMode(enabled) {
     $("#alerts-label-mode").attr("aria-pressed", String(enabled));
     $("#alerts-search").attr("placeholder", enabled ? "env=prod AND region=eu" : i18n.t("alerts.search.placeholder"));
     $("#alerts-search-help, #alerts-search-apply").prop("hidden", !enabled);
-    $("#alerts-search-suggest").prop("hidden", true);
     $("#alerts-search-cancel").prop("hidden", !enabled || (
         inboxSearch.has("search_mode") && $("#alerts-search").val() === inboxSearch.get("search")
     ));
@@ -3581,10 +3580,6 @@ $(document).on("click", "#alerts-label-mode", function () {
     }
     $("#alerts-search").trigger("focus");
 });
-$(document).on("click", "#alerts-search-suggest", function () {
-    setLabelMode(true);
-    applyLabelSearch();
-});
 $(document).on("click", "#alerts-search-apply", applyLabelSearch);
 $(document).on("click", "#alerts-search-cancel", cancelLabelSearch);
 $(document).on("keydown", "#alerts-search", function (event) {
@@ -3607,9 +3602,6 @@ $(document).on("input", "#alerts-search", function (event) {
         return;
     }
     setInboxTextSearch(this.value);
-    const parts = this.value.split(/\s+(?:AND|OR)\s+/i);
-    const compound = parts.length > 1 && parts[0].includes("=") && parts[1].includes("=");
-    $("#alerts-search-suggest").prop("hidden", !compound);
     applyInboxFilters();
 });
 $(document)

@@ -1,5 +1,7 @@
 """Extend existing personal delivery rules, preferences and bot selections."""
 
+from peewee import SQL, Entity, NodeList
+
 from app.db import init_database
 from app.migrations.introspection import column_exists
 from app.modules.db.models import (
@@ -38,7 +40,9 @@ def upgrade():
     for model, name, sql_type in columns:
         table = model._meta.table_name
         if not column_exists(db, table, name):
-            db.execute_sql(f'ALTER TABLE "{table}" ADD COLUMN "{name}" {sql_type}')
+            db.execute(NodeList((
+                SQL("ALTER TABLE"), Entity(table), SQL("ADD COLUMN"), Entity(name), SQL(sql_type),
+            )))
 
 
 def downgrade():

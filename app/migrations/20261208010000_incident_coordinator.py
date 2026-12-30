@@ -1,14 +1,14 @@
 """Add optional coordinator settings and preserve the duty selected at declaration."""
 
 from app.db import init_database
-from app.migrations.introspection import column_exists, is_postgres
+from app.migrations.introspection import column_exists, ddl_transaction, is_postgres
 from app.modules.db.models import AlertGroupCoordinator, CoordinatorSetting
 
 
 def upgrade():
     """Leave existing settings, alert groups and incident snapshots empty."""
     db = init_database()
-    with db.atomic():
+    with ddl_transaction(db):
         db.create_tables([CoordinatorSetting, AlertGroupCoordinator], safe=True)
         if not column_exists(db, "incident", "coordinator"):
             db.execute_sql("ALTER TABLE incident ADD COLUMN coordinator TEXT")

@@ -1178,8 +1178,8 @@ body.md-theme #alert-details-modal .alert-details-action-buttons {
     padding-inline: 10px;
 }
 
-.inbox-search [hidden],
-.inbox-search-feedback [hidden] { display: none; }
+#view-alerts .inbox-search [hidden],
+#view-alerts .inbox-search-feedback [hidden] { display: none; }
 
 .inbox-search-feedback {
     display: flex;

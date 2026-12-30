@@ -1,4 +1,9 @@
 from app.db import init_database
+from app.migrations.introspection import (
+    drop_index_if_exists,
+    ensure_mysql_unique_index,
+    is_mysql,
+)
 
 db = init_database()
 
@@ -21,7 +26,20 @@ def upgrade():
         _upgrade_postgres()
         return
 
-    # Fallback: do the safest possible generic operations.
+    if is_mysql(db):
+        for table, parent, index, legacy in (
+            ("rotation", "team_id", "ux_rotation_team_name_not_deleted",
+             ("rotation_team_id_name",)),
+            ("rotation_layer", "rotation_id", "ux_rotation_layer_rotation_name_not_deleted",
+             ("rotation_layer_rotation_id_name", "rotationlayer_rotation_id_name")),
+        ):
+            ensure_mysql_unique_index(
+                db, table, index, f"{parent}, name, (CASE WHEN deleted = 0 THEN 1 END)"
+            )
+            for name in legacy:
+                drop_index_if_exists(db, table, name)
+        return
+
     _upgrade_sqlite()
 
 

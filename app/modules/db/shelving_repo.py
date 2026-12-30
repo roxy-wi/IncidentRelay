@@ -1,7 +1,27 @@
 """Database helpers for temporary AlertGroup shelving."""
 
+from peewee import JOIN
+
 from app.modules.common import utc_now
-from app.modules.db.models import AlertGroupShelve
+from app.modules.db.models import AlertGroupShelve, User
+
+
+def current_shelves(group_ids):
+    """Return the newest effective shelf for each group on a list page."""
+    shelves = (
+        AlertGroupShelve.select(AlertGroupShelve, User.id, User.username, User.display_name)
+        .join(User, JOIN.LEFT_OUTER, on=(AlertGroupShelve.shelved_by == User.id))
+        .where(
+            AlertGroupShelve.alert_group.in_(group_ids),
+            AlertGroupShelve.active,
+            AlertGroupShelve.ends_at.is_null(True) | (AlertGroupShelve.ends_at > utc_now()),
+        )
+        .order_by(AlertGroupShelve.shelved_at.desc(), AlertGroupShelve.id.desc())
+    )
+    result = {}
+    for shelf in shelves:
+        result.setdefault(shelf.alert_group_id, shelf)
+    return result
 
 
 def get_current_shelve(group_id, *, now=None):

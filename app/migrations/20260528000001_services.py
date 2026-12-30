@@ -2,6 +2,7 @@ from peewee import IntegerField
 from playhouse.migrate import migrate
 
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
 )
@@ -9,15 +10,15 @@ from app.modules.db.migrator import get_migrator
 from app.modules.db.models import (
     Alert,
     AlertRoute,
+    MaintenanceWindow,
+    MaintenanceWindowService,
     Service,
     ServiceChannel,
     ServiceDependency,
-    ServiceRunbook,
     ServiceLink,
     ServiceMatchRule,
-    MaintenanceWindow,
-    MaintenanceWindowService,
     ServiceOwner,
+    ServiceRunbook,
     ServiceSli,
     ServiceSlo,
     ServiceSloMeasurement,
@@ -83,14 +84,8 @@ def upgrade():
         safe=True,
     )
 
-    db.execute_sql(
-        f"CREATE INDEX IF NOT EXISTS {route_table}_service_id "
-        f"ON {route_table}(service_id)"
-    )
-    db.execute_sql(
-        f"CREATE INDEX IF NOT EXISTS {alert_table}_service_id "
-        f"ON {alert_table}(service_id)"
-    )
+    ensure_index(db, route_table, f"{route_table}_service_id", "service_id")
+    ensure_index(db, alert_table, f"{alert_table}_service_id", "service_id")
 
 
 def downgrade():

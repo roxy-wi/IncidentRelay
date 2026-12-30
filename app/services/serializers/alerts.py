@@ -1,6 +1,8 @@
 from app.modules.user_colors import user_color
 from app.modules.db import (
+    alerts_repo,
     business_services_repo,
+    shelving_repo,
     maintenance_repo,
     notification_policies_repo,
     orchestrations_repo,
@@ -16,7 +18,7 @@ from app.services.maintenance import readable_window_scopes
 from app.services.serializers.services import serialize_service_short, serialize_maintenance_window_occurrence
 from app.services.serializers.teams import serialize_team_short
 from app.services.serializers.users import serialize_user_short
-from app.services.alerts.shelving import serialize_shelve_state
+from app.services.alerts.shelving import serialize_shelve_state, serialize_shelf
 from app.services.alerts.classification import review_data
 from app.services.rbac import is_admin_user
 from app.services.links import build_alert_resource_links
@@ -174,13 +176,13 @@ def serialize_alert_group_correlations(group):
     }
 
 
-def serialize_alert_group_correlation_summary(group):
+def serialize_alert_group_correlation_summary(group, correlations=None):
     """Serialize compact saved correlation summary for alert list rows."""
     from app.services.alerts.correlation import (
         get_saved_alert_group_correlation_summary,
     )
 
-    summary = get_saved_alert_group_correlation_summary(group)
+    summary = get_saved_alert_group_correlation_summary(group, correlations)
 
     root_candidates = summary["root_candidates"]
     downstream_impacts = summary["downstream_impacts"]
@@ -594,6 +596,24 @@ def _current_alert_group_policy_context(group, route, service):
     }
 
 
+def alert_page_context(groups):
+    """Batch list-only lookups for the visible page, never across requests."""
+    context = {group.id: {"correlations": [], "impacts": []} for group in groups}
+    if not context:
+        return context
+    ids = list(context)
+    for group_id, shelf in shelving_repo.current_shelves(ids).items():
+        context[group_id]["shelf"] = shelf
+    for impact in business_services_repo.page_incident_impacts(ids):
+        context[impact.group_id]["impacts"].append(impact)
+    for link in alerts_repo.page_correlations(ids):
+        for group_id in {link.root_group_id, link.related_group_id}:
+            # Match the single-group top ten before filtering endpoint status.
+            if group_id in context and len(context[group_id]["correlations"]) < 10:
+                context[group_id]["correlations"].append(link)
+    return context
+
+
 def serialize_alert_group(
     group,
     include_payload=False,
@@ -603,6 +623,7 @@ def serialize_alert_group(
     notifications=None,
     responders=None,
     current_user=None,
+    page_context=None,
 ):
     """Serialize a technical AlertGroup."""
 
@@ -610,7 +631,11 @@ def serialize_alert_group(
     route = group.route if getattr(group, "route_id", None) else None
     rotation = group.rotation if getattr(group, "rotation_id", None) else None
     service = group.service if getattr(group, "service_id", None) else None
-    shelf_state = serialize_shelve_state(group)
+    shelf_state = (
+        serialize_shelve_state(group) if page_context is None
+        else serialize_shelf(page_context.get("shelf"))
+    )
+    context = page_context or {}
 
     data = {
         "id": group.id,
@@ -707,8 +732,10 @@ def serialize_alert_group(
         "orchestration_suppress_reason": getattr(
             group, "orchestration_suppress_reason", None
         ),
-        "correlation_summary": serialize_alert_group_correlation_summary(group),
-        "business_impact_summary": serialize_alert_group_business_impact_summary(group),
+        "correlation_summary": serialize_alert_group_correlation_summary(group, context.get("correlations")),
+        "business_impact_summary": serialize_alert_group_business_impact_summary(
+            group, context.get("impacts")
+        ),
     }
 
     data.update(serialize_priority_ref(group))

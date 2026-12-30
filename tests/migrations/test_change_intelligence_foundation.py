@@ -4,7 +4,7 @@ import importlib
 from datetime import datetime, timedelta
 
 import pytest
-from peewee import IntegrityError, MySQLDatabase, SqliteDatabase
+from peewee import Database, IntegrityError, SqliteDatabase
 from playhouse.migrate import SqliteMigrator, migrate
 
 from app.migrations.introspection import column_exists, table_exists
@@ -262,6 +262,6 @@ def test_runner_records_success_only_after_schema_and_initialization_commit(
 
 
 def test_unsupported_backend_fails_before_schema_mutation(db, migration, monkeypatch):
-    monkeypatch.setattr(migration, "init_database", lambda: MySQLDatabase("unused"))
-    with pytest.raises(RuntimeError, match="PostgreSQL or SQLite"):
+    monkeypatch.setattr(migration, "init_database", lambda: Database("unused"))
+    with pytest.raises(RuntimeError, match="requires PostgreSQL, MySQL or SQLite"):
         migration.upgrade()

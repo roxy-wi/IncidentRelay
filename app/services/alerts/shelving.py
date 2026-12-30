@@ -79,7 +79,11 @@ def is_alert_group_shelved(group_or_id, *, now=None) -> bool:
 
 
 def serialize_shelve_state(group_or_id, *, now=None):
-    shelf = get_active_shelve(group_or_id, now=now)
+    return serialize_shelf(get_active_shelve(group_or_id, now=now))
+
+
+def serialize_shelf(shelf):
+    """Serialize a previously loaded shelf without repeating the lookup."""
     if not shelf:
         return None
 

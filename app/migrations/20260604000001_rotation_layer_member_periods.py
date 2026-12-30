@@ -1,10 +1,10 @@
 """Convert rotation layer members to versioned membership periods."""
 
 from app.db import init_database
+from app.migrations.introspection import drop_index_if_exists, ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
 )
-
 
 db = init_database()
 
@@ -196,72 +196,35 @@ def _upgrade_postgres():
         """
     )
 
-    db.execute_sql(
-        """
-        CREATE INDEX IF NOT EXISTS idx_rlm_layer_position_starts_at
-        ON rotation_layer_member(layer_id, position, starts_at)
-        """
+    ensure_index(
+        db, "rotation_layer_member", "idx_rlm_layer_position_starts_at",
+        "layer_id", "position", "starts_at",
     )
 
-    db.execute_sql(
-        """
-        CREATE INDEX IF NOT EXISTS idx_rlm_layer_user_starts_at
-        ON rotation_layer_member(layer_id, user_id, starts_at)
-        """
+    ensure_index(
+        db, "rotation_layer_member", "idx_rlm_layer_user_starts_at",
+        "layer_id", "user_id", "starts_at",
     )
 
-    db.execute_sql(
-        """
-        CREATE INDEX IF NOT EXISTS idx_rlm_layer_period
-        ON rotation_layer_member(layer_id, starts_at, ends_at)
-        """
-    )
+    ensure_index(db, "rotation_layer_member", "idx_rlm_layer_period", "layer_id", "starts_at", "ends_at")
 
 
 def _upgrade_sqlite():
     _upgrade_common()
 
-    db.execute_sql(
-        """
-        DROP INDEX IF EXISTS rotation_layer_member_layer_id_position
-        """
+    drop_index_if_exists(db, "rotation_layer_member", "rotation_layer_member_layer_id_position")
+    drop_index_if_exists(db, "rotation_layer_member", "rotation_layer_member_layer_id_user_id")
+    drop_index_if_exists(db, "rotation_layer_member", "rotationlayermember_layer_id_position")
+    drop_index_if_exists(db, "rotation_layer_member", "rotationlayermember_layer_id_user_id")
+
+    ensure_index(
+        db, "rotation_layer_member", "idx_rlm_layer_position_starts_at",
+        "layer_id", "position", "starts_at",
     )
 
-    db.execute_sql(
-        """
-        DROP INDEX IF EXISTS rotation_layer_member_layer_id_user_id
-        """
+    ensure_index(
+        db, "rotation_layer_member", "idx_rlm_layer_user_starts_at",
+        "layer_id", "user_id", "starts_at",
     )
 
-    db.execute_sql(
-        """
-        DROP INDEX IF EXISTS rotationlayermember_layer_id_position
-        """
-    )
-
-    db.execute_sql(
-        """
-        DROP INDEX IF EXISTS rotationlayermember_layer_id_user_id
-        """
-    )
-
-    db.execute_sql(
-        """
-        CREATE INDEX IF NOT EXISTS idx_rlm_layer_position_starts_at
-        ON rotation_layer_member(layer_id, position, starts_at)
-        """
-    )
-
-    db.execute_sql(
-        """
-        CREATE INDEX IF NOT EXISTS idx_rlm_layer_user_starts_at
-        ON rotation_layer_member(layer_id, user_id, starts_at)
-        """
-    )
-
-    db.execute_sql(
-        """
-        CREATE INDEX IF NOT EXISTS idx_rlm_layer_period
-        ON rotation_layer_member(layer_id, starts_at, ends_at)
-        """
-    )
+    ensure_index(db, "rotation_layer_member", "idx_rlm_layer_period", "layer_id", "starts_at", "ends_at")

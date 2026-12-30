@@ -38,7 +38,6 @@
   "alerts.actions.create_incident": "Создать инцидент",
   "alerts.actions.explain_trace": "Трассировка обработки",
   "alerts.search.labels": "Метки",
-  "alerts.search.as_labels": "Искать по меткам",
   "alerts.search.condition": "Ожидается условие по метке",
   "alerts.search.equals": "Ожидается знак =",
   "alerts.search.value": "Укажите значение или \"\"",

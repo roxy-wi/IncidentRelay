@@ -3,8 +3,9 @@ from operator import or_
 from math import ceil
 import hashlib
 
-from peewee import Case, JOIN, fn
+from peewee import Case, JOIN, PostgresqlDatabase, fn
 
+from app.db import database_proxy
 from app.modules.db import compiled_select
 from app.modules.db.alert_search import json_text_contains, label_equals, label_predicate, parse_label_search
 
@@ -12,6 +13,7 @@ from app.modules.db.models import (
     Alert,
     AlertEvent,
     AlertGroup,
+    AlertGroupCorrelation,
     AlertGroupReview,
     AlertGroupShelve,
     AlertRoute,
@@ -36,6 +38,7 @@ from app.modules.common import utc_now
 
 
 MAX_ALERTS_PAGE_SIZE = 100
+SUMMARY_STATUSES = ("firing", "acknowledged", "resolved", "silenced", "merged")
 
 ALERT_GROUP_STATUS_SORT = Case(
     AlertGroup.status,
@@ -186,6 +189,94 @@ def pending_incident_drafts():
     )
 
 
+def _filter_inbox_scope(query, team_id, team_ids, include_merged):
+    """Apply the same ownership and merge filters to rows and label samples."""
+    if not include_merged:
+        query = query.where(AlertGroup.merged_into.is_null(True))
+        query = query.where(AlertGroup.status != "merged")
+
+    if team_id:
+        query = query.where(AlertGroup.team == team_id)
+    elif team_ids is not None:
+        if not team_ids:
+            return None
+
+        query = query.where(AlertGroup.team.in_(team_ids))
+
+    return query
+
+
+def recent_alert_labels(*, team_ids, service_ids, active_group_id, limit):
+    """Read only label documents for the most recently seen eligible children."""
+    groups = _filter_inbox_scope(
+        AlertGroup.select(AlertGroup.id, AlertGroup.team), None, team_ids, False,
+    )
+    if groups is None:
+        return []
+    if active_group_id is not None:
+        groups = groups.join(Team).where(Team.group == active_group_id)
+    groups = apply_field_values_filter(groups, AlertGroup.service, service_ids, value_type=int)
+
+    # A quiet service may have fewer than 200 children in the entire history.
+    # Probe at most one sample of group IDs to choose the access path only.
+    # Both paths reapply the complete access scope in the actual sample query.
+    ordered = (
+        isinstance(database_proxy.obj, PostgresqlDatabase)
+        and groups.offset(limit - 1).limit(1).scalar() is not None
+    )
+    eligible = groups.alias("eligible")
+    if ordered:
+        # Stream narrow index entries in recency order, with no early limit.
+        candidates = (
+            Alert.select(Alert.id, Alert.group, Alert.team, Alert.last_seen_at)
+            .order_by(Alert.last_seen_at.desc(), Alert.id.desc())
+            .alias("candidates")
+        )
+        query = candidates.select_from(candidates.c.id.alias("alert_id"))
+        fields = candidates.c
+    else:
+        query = Alert.select(Alert.id.alias("alert_id"))
+        fields = Alert
+
+    recent = (
+        query.join(eligible, on=(
+            (fields.group_id == eligible.c.id) & (fields.team_id == eligible.c.team_id)
+        ))
+        .order_by(fields.last_seen_at.desc(), fields.id.desc())
+        .limit(limit)
+        .alias("recent")
+    )
+    return Alert.select(Alert.labels).join(recent, on=(Alert.id == recent.c.alert_id)).scalars()
+
+
+def _review_required():
+    """Match the review filter and its list indicator."""
+    return (
+        (Team.classification_policy == "required_before_manual_close")
+        & (AlertGroup.status == "resolved")
+        & AlertGroupReview.classification.is_null()
+    )
+
+
+def _alert_group_rows(review_required):
+    """Load list fields only after selection when joining a ranked page."""
+    return (
+        AlertGroup
+        .select(AlertGroup, Team, AlertRoute, Rotation, User, Service, AlertGroupReview.classification,
+                review_required.alias("review_required"))
+        .join(Team, JOIN.LEFT_OUTER)
+        .switch(AlertGroup)
+        .join(AlertRoute, JOIN.LEFT_OUTER)
+        .switch(AlertGroup)
+        .join(Rotation, JOIN.LEFT_OUTER)
+        .switch(AlertGroup)
+        .join(User, JOIN.LEFT_OUTER, on=(AlertGroup.assignee == User.id))
+        .join_from(AlertGroup, Service, JOIN.LEFT_OUTER)
+        .join_from(AlertGroup, AlertGroupReview, JOIN.LEFT_OUTER,
+                   on=(AlertGroupReview.group == AlertGroup.id), attr="list_review")
+    )
+
+
 def build_alert_groups_query(
     team_id=None,
     team_ids=None,
@@ -209,37 +300,12 @@ def build_alert_groups_query(
 ):
     """Build the base alert groups query with filters."""
 
-    review_required = (
-        (Team.classification_policy == "required_before_manual_close")
-        & (AlertGroup.status == "resolved")
-        & AlertGroupReview.classification.is_null()
-    )
-    query = (
-        AlertGroup
-        .select(AlertGroup, Team, AlertRoute, Rotation, User, AlertGroupReview.classification,
-                review_required.alias("review_required"))
-        .join(Team, JOIN.LEFT_OUTER)
-        .switch(AlertGroup)
-        .join(AlertRoute, JOIN.LEFT_OUTER)
-        .switch(AlertGroup)
-        .join(Rotation, JOIN.LEFT_OUTER)
-        .switch(AlertGroup)
-        .join(User, JOIN.LEFT_OUTER, on=(AlertGroup.assignee == User.id))
-        .join_from(AlertGroup, AlertGroupReview, JOIN.LEFT_OUTER,
-                   on=(AlertGroupReview.group == AlertGroup.id), attr="list_review")
-    )
+    review_required = _review_required()
+    query = _alert_group_rows(review_required)
 
-    if not include_merged:
-        query = query.where(AlertGroup.merged_into.is_null(True))
-        query = query.where(AlertGroup.status != "merged")
-
-    if team_id:
-        query = query.where(AlertGroup.team == team_id)
-    elif team_ids is not None:
-        if not team_ids:
-            return None
-
-        query = query.where(AlertGroup.team.in_(team_ids))
+    query = _filter_inbox_scope(query, team_id, team_ids, include_merged)
+    if query is None:
+        return None
 
     if assigned_to_user_id:
         query = query.where(AlertGroup.assignee == assigned_to_user_id)
@@ -351,13 +417,16 @@ def build_alert_groups_query(
             label = parse_label_search(search)
             if label is not None:
                 key, value = label
-                child_groups = Alert.select(Alert.group).where(
-                    Alert.group.is_null(False), label_equals(Alert.labels, key, value),
-                )
-                return query.where(
-                    label_equals(AlertGroup.common_labels, key, value)
-                    | AlertGroup.id.in_(child_groups)
-                )
+                child_match = label_equals(Alert.labels, key, value)
+                if isinstance(database_proxy.obj, PostgresqlDatabase):
+                    # An uncorrelated IN under OR scans unrelated teams even
+                    # when the user has narrowed the inbox to one service.
+                    child = Alert.select(Alert.id).where(Alert.group == AlertGroup.id, child_match)
+                    has_child = fn.EXISTS(child.offset(0))
+                else:
+                    children = Alert.select(Alert.group).where(Alert.group.is_null(False), child_match)
+                    has_child = AlertGroup.id.in_(children)
+                return query.where(label_equals(AlertGroup.common_labels, key, value) | has_child)
 
             group_conditions = [
                 AlertGroup.title.contains(search),
@@ -411,33 +480,79 @@ def build_alert_groups_query(
     return query
 
 
-def apply_alert_group_sort(query, sort, order):
-    """Apply whitelisted sorting to alert groups query."""
+def _group_order(sort, order, source=None):
+    """Use the same stable ordering for pagination and window functions."""
 
     sort = normalize_alert_group_sort(sort)
     order = normalize_alert_order(order)
 
-    expression = ALERT_GROUP_SORT_FIELDS[sort]
+    expression = ALERT_GROUP_SORT_FIELDS[sort] if source is None else source.c.sort_key
+    group_id = AlertGroup.id if source is None else source.c.id
     ordered_expression = expression.asc() if order == "asc" else expression.desc()
 
     if sort == "id":
-        return query.order_by(ordered_expression)
+        return (ordered_expression,)
 
-    return query.order_by(ordered_expression, AlertGroup.id.desc())
+    return ordered_expression, group_id.desc()
 
 
-def summarize_alert_groups(query, total_items):
+def apply_alert_group_sort(query, sort, order):
+    """Apply whitelisted sorting to alert groups query."""
+    return query.order_by(*_group_order(sort, order))
+
+
+def _postgres_label_page(query, page, page_size, sort, order):
+    """Rank narrow matches and compute counters in one snapshot and one JSON scan."""
+    counters = {
+        "total": fn.COUNT(AlertGroup.id),
+        "alerts": fn.SUM(AlertGroup.alert_count),
+        "reminders": fn.SUM(AlertGroup.reminder_count),
+    }
+    for status in SUMMARY_STATUSES:
+        counters[status] = fn.COUNT(AlertGroup.id).filter(AlertGroup.status == status)
+
+    # Compute totals before ranking so the planner can filter children in
+    # parallel instead of sorting every group before testing its labels.
+    matches = query.select(
+        AlertGroup.id, ALERT_GROUP_SORT_FIELDS[sort].alias("sort_key"),
+        *(aggregate.over().alias(name) for name, aggregate in counters.items()),
+    ).alias("matches")
+    ranked = matches.select_from(
+        matches.c.id,
+        fn.ROW_NUMBER().over(order_by=_group_order(sort, order, matches)).alias("position"),
+        *(getattr(matches.c, k) for k in counters),
+    ).alias("ranked")
+
+    # PostgreSQL integer division gives the zero-based last page.
+    last_page_index = (ranked.c.total - 1) / page_size
+    start = fn.LEAST(page - 1, last_page_index) * page_size
+    selected = (
+        ranked.select_from(ranked.c.id, ranked.c.position, *(getattr(ranked.c, k) for k in counters))
+        .where(ranked.c.position.between(start + 1, start + page_size))
+        .limit(page_size)
+        .alias("selected")
+    )
+    items = list(
+        _alert_group_rows(_review_required())
+        .join_from(AlertGroup, selected, on=(selected.c.id == AlertGroup.id))
+        .select_extend(*(
+            getattr(selected.c, k).alias("summary_" + k).bind_to(AlertGroup)
+            for k in counters
+        ))
+        .order_by(selected.c.position)
+    )
+    summary = {k: int(getattr(items[0], "summary_" + k) or 0) if items else 0 for k in counters}
+    return items, summary
+
+
+def summarize_alert_groups(query):
     """Build summary counters for the current filtered group selection."""
 
     summary = {
-        "firing": 0,
-        "acknowledged": 0,
-        "resolved": 0,
-        "silenced": 0,
-        "merged": 0,
+        **dict.fromkeys(SUMMARY_STATUSES, 0),
         "reminders": 0,
         "alerts": 0,
-        "total": total_items,
+        "total": 0,
     }
 
     if query is None:
@@ -458,11 +573,13 @@ def summarize_alert_groups(query, total_items):
         status = row.get("status") or "unknown"
         count = row.get("count") or 0
 
-        if status in summary:
+        summary["total"] += count
+        if status in SUMMARY_STATUSES:
             summary[status] = count
 
-        summary["reminders"] += row.get("reminders") or 0
-        summary["alerts"] += row.get("alerts") or 0
+        # MySQL returns DECIMAL for SUM(integer), which Flask would serialize as a string.
+        summary["reminders"] += int(row["reminders"])
+        summary["alerts"] += int(row["alerts"])
 
     return summary
 
@@ -485,7 +602,7 @@ def empty_paginated_alert_groups(page=1, page_size=25, sort="activity", order="d
             "has_prev": False,
             "has_next": False,
         },
-        "summary": summarize_alert_groups(None, 0),
+        "summary": summarize_alert_groups(None),
         "sort": {
             "field": normalize_alert_group_sort(sort),
             "order": normalize_alert_order(order),
@@ -555,14 +672,20 @@ def paginate_alert_groups(
             order=order,
         )
 
-    total_items = query.count()
+    if isinstance(database_proxy.obj, PostgresqlDatabase) and (
+        label_query is not None or (search and parse_label_search(search) is not None)
+    ):
+        items, summary = _postgres_label_page(query, page, page_size, sort, order)
+    else:
+        summary = summarize_alert_groups(query)
+        items = None
+
+    total_items = summary["total"]
     total_pages = max(1, int(ceil(total_items / float(page_size))))
-
-    if page > total_pages:
-        page = total_pages
-
-    sorted_query = apply_alert_group_sort(query, sort, order)
-    items = list(sorted_query.paginate(page, page_size))
+    page = min(page, total_pages)
+    if items is None:
+        sorted_query = apply_alert_group_sort(query, sort, order)
+        items = list(sorted_query.paginate(page, page_size)) if total_items else []
 
     start_index = (page - 1) * page_size
     end_index = start_index + len(items)
@@ -579,7 +702,7 @@ def paginate_alert_groups(
             "has_prev": page > 1,
             "has_next": page < total_pages,
         },
-        "summary": summarize_alert_groups(query, total_items),
+        "summary": summary,
         "sort": {
             "field": sort,
             "order": order,
@@ -589,6 +712,21 @@ def paginate_alert_groups(
 
 def get_alert(alert_id: int) -> Alert | None:
     return Alert.get_or_none(Alert.id == alert_id)
+
+
+def page_correlations(group_ids):
+    """Fetch both endpoint statuses without loading either group's payload."""
+    root = AlertGroup.alias()
+    related = AlertGroup.alias()
+    link = AlertGroupCorrelation
+    return (
+        link.select(link.id, link.root_group, link.related_group, link.score,
+                    root.id, root.status, related.id, related.status)
+        .join_from(link, root, on=(link.root_group == root.id), attr="root_group")
+        .join_from(link, related, on=(link.related_group == related.id), attr="related_group")
+        .where(link.active, link.root_group.in_(group_ids) | link.related_group.in_(group_ids))
+        .order_by(link.score.desc(), link.id.desc())
+    )
 
 
 def get_alert_group(group_id):

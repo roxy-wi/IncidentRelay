@@ -16,6 +16,12 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
     await page.route("**/*", route => new URL(route.request().url()).origin === f.baseUrl ? route.continue() : route.abort());
     const input = page.locator("#alerts-search");
     const mode = page.locator("#alerts-label-mode");
+    async function checkTextMode() {
+        assert.equal(await mode.getAttribute("aria-pressed"), "false");
+        for (const id of ["alerts-search-apply", "alerts-search-cancel", "alerts-search-suggest", "alerts-search-help"]) {
+            assert.equal(await page.locator("#" + id).isVisible(), false, id + " visible in text mode");
+        }
+    }
     const params = () => new URL(page.url()).searchParams;
     const rows = ids => page.waitForFunction(expected => {
         const actual = [...document.querySelectorAll("#alerts-table .alerts-id-link")].map(el => +el.textContent.slice(1));
@@ -29,6 +35,15 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await page.goto(start);
         await rows(all);
         assert.equal(await page.locator("html").getAttribute("data-interface-style"), f.style);
+        await checkTextMode();
+        await mode.click();
+        assert.equal(await page.locator("#alerts-search-apply").isVisible(), true);
+        await input.fill("env=prod AND");
+        assert.equal(await page.locator("#alerts-search-cancel").isVisible(), true);
+        await mode.click();
+        await checkTextMode();
+        await input.fill("");
+        await rows(all);
         await mode.click();
         await page.locator(".inbox-toolbar").screenshot({path: path.join(f.screenshots, f.style + "-labels.png")});
         await input.fill(and);
@@ -108,11 +123,15 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await page.locator("#alerts-reset-filters").click();
         await rows(all);
         await input.fill(and);
-        await page.locator("#alerts-search-suggest").click();
+        await checkTextMode();
+        await mode.click();
+        assert.equal(await input.inputValue(), and);
+        await input.press("Enter");
         await rows([f.cpu]);
         await page.evaluate(() => openAlertAnalyticsInboxSearch("Monitoring"));
         await rows(all);
         assert.equal(params().has("search_mode"), false);
+        await checkTextMode();
         assert.deepEqual(errors, []);
     } catch (error) {
         console.error(errors, page.url(), await page.locator("#alerts-search-error").textContent());

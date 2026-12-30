@@ -1,12 +1,14 @@
 """Allow group-level alert events and notifications."""
 
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
+)
+from app.migrations.introspection import (
     get_tables as migration_get_tables,
 )
 from app.modules.db.models import AlertEvent, AlertNotification
-
 
 db = init_database()
 
@@ -85,20 +87,10 @@ def _upgrade_postgres():
         )
 
     if _has_table(event_table):
-        db.execute_sql(
-            f"""
-            CREATE INDEX IF NOT EXISTS idx_{event_table}_group_id
-            ON {_quote(event_table)}(group_id)
-            """
-        )
+        ensure_index(db, event_table, f"idx_{event_table}_group_id", "group_id")
 
     if _has_table(notification_table):
-        db.execute_sql(
-            f"""
-            CREATE INDEX IF NOT EXISTS idx_{notification_table}_group_id
-            ON {_quote(notification_table)}(group_id)
-            """
-        )
+        ensure_index(db, notification_table, f"idx_{notification_table}_group_id", "group_id")
 
 
 def _upgrade_sqlite():
@@ -126,17 +118,7 @@ def _upgrade_sqlite():
         )
 
     if _has_table(event_table):
-        db.execute_sql(
-            f"""
-            CREATE INDEX IF NOT EXISTS idx_{event_table}_group_id
-            ON "{event_table}"(group_id)
-            """
-        )
+        ensure_index(db, event_table, f"idx_{event_table}_group_id", "group_id")
 
     if _has_table(notification_table):
-        db.execute_sql(
-            f"""
-            CREATE INDEX IF NOT EXISTS idx_{notification_table}_group_id
-            ON "{notification_table}"(group_id)
-            """
-        )
+        ensure_index(db, notification_table, f"idx_{notification_table}_group_id", "group_id")

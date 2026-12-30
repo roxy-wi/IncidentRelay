@@ -1,11 +1,13 @@
 """Move user notification deliveries and browser push tokens to alert groups."""
 
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
+)
+from app.migrations.introspection import (
     get_tables as migration_get_tables,
 )
-
 
 db = init_database()
 
@@ -202,26 +204,20 @@ def _postgres_set_not_null():
 
 def _postgres_create_indexes():
     if _has_table("user_notification_delivery"):
-        db.execute_sql(
-            """
-            CREATE INDEX IF NOT EXISTS idx_user_notification_delivery_group_user_method_event
-            ON user_notification_delivery(group_id, user_id, method, event_type)
-            """
+        ensure_index(
+            db, "user_notification_delivery", "idx_user_notification_delivery_group_user_method_event",
+            "group_id", "user_id", "method", "event_type",
         )
 
-        db.execute_sql(
-            """
-            CREATE INDEX IF NOT EXISTS idx_user_notification_delivery_rule_group_event
-            ON user_notification_delivery(rule_id, group_id, event_type)
-            """
+        ensure_index(
+            db, "user_notification_delivery", "idx_user_notification_delivery_rule_group_event",
+            "rule_id", "group_id", "event_type",
         )
 
     if _has_table("browser_push_action_token"):
-        db.execute_sql(
-            """
-            CREATE INDEX IF NOT EXISTS idx_browser_push_action_token_group_user_action
-            ON browser_push_action_token(group_id, user_id, action)
-            """
+        ensure_index(
+            db, "browser_push_action_token", "idx_browser_push_action_token_group_user_action",
+            "group_id", "user_id", "action",
         )
 
 
@@ -322,24 +318,18 @@ def _sqlite_delete_unmapped_rows():
 
 def _sqlite_create_indexes():
     if _has_table("user_notification_delivery"):
-        db.execute_sql(
-            """
-            CREATE INDEX IF NOT EXISTS idx_user_notification_delivery_group_user_method_event
-            ON user_notification_delivery(group_id, user_id, method, event_type)
-            """
+        ensure_index(
+            db, "user_notification_delivery", "idx_user_notification_delivery_group_user_method_event",
+            "group_id", "user_id", "method", "event_type",
         )
 
-        db.execute_sql(
-            """
-            CREATE INDEX IF NOT EXISTS idx_user_notification_delivery_rule_group_event
-            ON user_notification_delivery(rule_id, group_id, event_type)
-            """
+        ensure_index(
+            db, "user_notification_delivery", "idx_user_notification_delivery_rule_group_event",
+            "rule_id", "group_id", "event_type",
         )
 
     if _has_table("browser_push_action_token"):
-        db.execute_sql(
-            """
-            CREATE INDEX IF NOT EXISTS idx_browser_push_action_token_group_user_action
-            ON browser_push_action_token(group_id, user_id, action)
-            """
+        ensure_index(
+            db, "browser_push_action_token", "idx_browser_push_action_token_group_user_action",
+            "group_id", "user_id", "action",
         )

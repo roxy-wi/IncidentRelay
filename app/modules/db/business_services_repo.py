@@ -424,6 +424,19 @@ def deactivate_incident_impacts_for_group(group_id):
     )
 
 
+def page_incident_impacts(group_ids):
+    """Fetch active impacts with the service fields used by list summaries."""
+    impact = BusinessServiceIncidentImpact
+    return (
+        impact.select(impact.id, impact.group, impact.business_service, impact.impact_score,
+                      impact.impact_status, BusinessService.id, BusinessService.slug,
+                      BusinessService.name, BusinessService.public_name)
+        .join(BusinessService)
+        .where(impact.group.in_(group_ids), impact.active)
+        .order_by(impact.impact_score.desc())
+    )
+
+
 def list_active_incident_impacts(group_id):
     return list(
         BusinessServiceIncidentImpact

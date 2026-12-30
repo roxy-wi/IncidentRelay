@@ -6,10 +6,14 @@ from peewee import IntegerField
 from playhouse.migrate import migrate
 
 from app.db import init_database
+from app.migrations.introspection import ensure_index, is_mysql
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
+)
+from app.migrations.introspection import (
     get_tables as migration_get_tables,
 )
+from app.modules.common import utc_now
 from app.modules.db.migrator import get_migrator
 from app.modules.db.models import (
     Alert,
@@ -18,8 +22,6 @@ from app.modules.db.models import (
     AlertGroupMerge,
     AlertNotification,
 )
-from app.modules.common import utc_now
-
 
 db = init_database()
 migrator = get_migrator(db)
@@ -91,8 +93,8 @@ def upgrade():
         _drop_postgres_not_null(notification_table, "alert_id")
 
     _backfill_alert_groups()
-    _backfill_event_group_id(event_table, alert_table)
-    _backfill_notification_group_id(notification_table, alert_table)
+    _backfill_child_group_id(event_table, alert_table)
+    _backfill_child_group_id(notification_table, alert_table)
 
 
 def downgrade():
@@ -116,12 +118,7 @@ def _ensure_alert_group_id(alert_table):
         )
     )
 
-    db.execute_sql(
-        f"""
-        CREATE INDEX IF NOT EXISTS idx_{alert_table}_group_id
-        ON {_quote(alert_table)}(group_id)
-        """
-    )
+    ensure_index(db, alert_table, f"idx_{alert_table}_group_id", "group_id")
 
 
 def _ensure_event_group_id(event_table):
@@ -137,12 +134,7 @@ def _ensure_event_group_id(event_table):
             )
         )
 
-    db.execute_sql(
-        f"""
-        CREATE INDEX IF NOT EXISTS idx_{event_table}_group_id
-        ON {_quote(event_table)}(group_id)
-        """
-    )
+    ensure_index(db, event_table, f"idx_{event_table}_group_id", "group_id")
 
 
 def _ensure_notification_group_id(notification_table):
@@ -158,12 +150,7 @@ def _ensure_notification_group_id(notification_table):
             )
         )
 
-    db.execute_sql(
-        f"""
-        CREATE INDEX IF NOT EXISTS idx_{notification_table}_group_id
-        ON {_quote(notification_table)}(group_id)
-        """
-    )
+    ensure_index(db, notification_table, f"idx_{notification_table}_group_id", "group_id")
 
 
 def _drop_postgres_not_null(table_name, column_name):
@@ -244,51 +231,35 @@ def _backfill_alert_groups():
         alert.save()
 
 
-def _backfill_event_group_id(event_table, alert_table):
-    if not event_table or not alert_table:
+def _backfill_child_group_id(child_table, alert_table):
+    if not child_table or not alert_table:
         return
 
-    if not _has_column(event_table, "group_id"):
+    if not _has_column(child_table, "group_id"):
         return
 
-    if not _has_column(event_table, "alert_id"):
-        return
-
-    if not _has_column(alert_table, "group_id"):
-        return
-
-    db.execute_sql(
-        f"""
-        UPDATE {_quote(event_table)} AS event
-        SET group_id = alert.group_id
-        FROM {_quote(alert_table)} AS alert
-        WHERE event.alert_id = alert.id
-          AND event.group_id IS NULL
-          AND alert.group_id IS NOT NULL
-        """
-    )
-
-
-def _backfill_notification_group_id(notification_table, alert_table):
-    if not notification_table or not alert_table:
-        return
-
-    if not _has_column(notification_table, "group_id"):
-        return
-
-    if not _has_column(notification_table, "alert_id"):
+    if not _has_column(child_table, "alert_id"):
         return
 
     if not _has_column(alert_table, "group_id"):
         return
 
+    if is_mysql(db):
+        db.execute_sql(
+            f"UPDATE `{child_table}` AS child "
+            f"JOIN `{alert_table}` AS parent ON child.alert_id = parent.id "
+            "SET child.group_id = parent.group_id "
+            "WHERE child.group_id IS NULL AND parent.group_id IS NOT NULL"
+        )
+        return
+
     db.execute_sql(
         f"""
-        UPDATE {_quote(notification_table)} AS notification
+        UPDATE {_quote(child_table)} AS child
         SET group_id = alert.group_id
         FROM {_quote(alert_table)} AS alert
-        WHERE notification.alert_id = alert.id
-          AND notification.group_id IS NULL
+        WHERE child.alert_id = alert.id
+          AND child.group_id IS NULL
           AND alert.group_id IS NOT NULL
         """
     )

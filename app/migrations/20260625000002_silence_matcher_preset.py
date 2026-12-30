@@ -1,11 +1,11 @@
 import re
 
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
 )
 from app.modules.db.models import MatcherPreset, Silence
-
 
 db = init_database()
 
@@ -43,7 +43,7 @@ def upgrade():
     quoted_silence_table = _quote_identifier(silence_table)
     quoted_preset_table = _quote_identifier(preset_table)
     quoted_column = _quote_identifier("matcher_preset_id")
-    index_name = _quote_identifier(f"idx_{silence_table}_matcher_preset_id")
+    index_name = f"idx_{silence_table}_matcher_preset_id"
 
     if not _column_exists(silence_table, "matcher_preset_id"):
         db.execute_sql(
@@ -53,10 +53,7 @@ def upgrade():
             "ON DELETE RESTRICT"
         )
 
-    db.execute_sql(
-        f"CREATE INDEX IF NOT EXISTS {index_name} "
-        f"ON {quoted_silence_table} ({quoted_column})"
-    )
+    ensure_index(db, silence_table, index_name, "matcher_preset_id")
 
 
 def downgrade():

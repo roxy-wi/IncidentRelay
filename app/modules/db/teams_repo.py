@@ -34,6 +34,12 @@ def list_teams(active_only=False, group_ids=None, include_deleted=False, allowed
     return list(scope.order_by(Team.id))
 
 
+def active_team_exists(team_id, *, group_id=None):
+    """Check that the team is active, optionally within one group."""
+    groups = [group_id] if group_id is not None else None
+    return _team_scope(active_only=True, group_ids=groups, allowed_team_id=team_id).exists()
+
+
 def list_oncall_team_ids(*, group_ids, allowed_team_id, active_only):
     """Return only IDs to consumers of on-call visibility."""
     scope = _team_scope(active_only=active_only, group_ids=group_ids, allowed_team_id=allowed_team_id)

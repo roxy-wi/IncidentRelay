@@ -10,6 +10,7 @@ MAX_CONDITIONS = 20
 MAX_DEPTH = 5
 KEY = re.compile(r"[\w][\w./:-]*")
 BARE = re.compile(r'[^\s()"\\]+')
+INVALID_VALUE = re.compile(r"[\x00\ud800-\udfff]")
 AND = re.compile(r"AND\b", re.IGNORECASE)
 OR = re.compile(r"OR\b", re.IGNORECASE)
 
@@ -111,7 +112,7 @@ class _Parser:
                 raise LabelQueryError("expected_value", self.pos)
             value, end = match.group(), match.end()
         # PostgreSQL text and UTF-8 database drivers cannot bind these characters.
-        if re.search(r"[\x00\ud800-\udfff]", value):
+        if INVALID_VALUE.search(value):
             raise LabelQueryError("invalid_string", self.pos)
         self.advance(end)
         return value

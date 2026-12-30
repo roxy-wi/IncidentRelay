@@ -6,16 +6,18 @@ while production can run on PostgreSQL.
 
 
 from app.db import database_proxy as db
+from app.migrations.introspection import ensure_index, is_mysql
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
+)
+from app.migrations.introspection import (
     get_tables as migration_get_tables,
 )
+from app.modules.common import utc_now
 from app.modules.db.models import (
     IncidentPriority,
     MaintenanceWindowScope,
 )
-from app.modules.common import utc_now
-
 
 INCIDENT_TABLE_MODELS = [
     IncidentPriority,
@@ -83,7 +85,8 @@ def _bool_column(default=False, not_null=True):
 
 
 def _quote(identifier):
-    return '"' + identifier.replace('"', '""') + '"'
+    quote = "`" if is_mysql(db) else '"'
+    return quote + identifier.replace(quote, quote * 2) + quote
 
 
 def _execute(sql, params=None):
@@ -158,15 +161,7 @@ def _create_index_if_missing(index_name, table_name, column_names):
         if not _column_exists(table_name, column_name):
             return
 
-    columns_sql = ", ".join(_quote(column_name) for column_name in column_names)
-
-    _execute(
-        "CREATE INDEX IF NOT EXISTS {index} ON {table} ({columns})".format(
-            index=_quote(index_name),
-            table=_quote(table_name),
-            columns=columns_sql,
-        )
-    )
+    ensure_index(db, table_name, index_name, *column_names)
 
 
 def _add_alert_group_columns():

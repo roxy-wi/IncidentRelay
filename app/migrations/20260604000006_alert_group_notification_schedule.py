@@ -1,11 +1,13 @@
 """Add delayed notification scheduling to alert groups."""
 
 from app.db import init_database
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
+)
+from app.migrations.introspection import (
     get_tables as migration_get_tables,
 )
-
 
 db = init_database()
 
@@ -55,11 +57,9 @@ def _upgrade_postgres():
         """
     )
 
-    db.execute_sql(
-        """
-        CREATE INDEX IF NOT EXISTS idx_alert_group_notification_due
-        ON alert_group(notification_pending, notification_due_at)
-        """
+    ensure_index(
+        db, "alert_group", "idx_alert_group_notification_due",
+        "notification_pending", "notification_due_at",
     )
 
 
@@ -88,9 +88,7 @@ def _upgrade_sqlite():
             """
         )
 
-    db.execute_sql(
-        """
-        CREATE INDEX IF NOT EXISTS idx_alert_group_notification_due
-        ON alert_group(notification_pending, notification_due_at)
-        """
+    ensure_index(
+        db, "alert_group", "idx_alert_group_notification_due",
+        "notification_pending", "notification_due_at",
     )

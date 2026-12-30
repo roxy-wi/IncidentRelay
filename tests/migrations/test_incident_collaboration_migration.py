@@ -309,10 +309,11 @@ def test_unknown_schema_is_not_dropped(db, migration):
     assert "unexpected" in {column.name for column in get_columns(db, "incident_responder")}
 
 
-def test_nontransactional_backend_is_rejected_before_connecting(migration, monkeypatch):
+def test_mysql_rejects_legacy_ownership_before_replacing_tables(migration, monkeypatch):
     database = MySQLDatabase("unused_migration_test")
     monkeypatch.setattr(migration, "init_database", lambda: database)
-    with pytest.raises(RuntimeError, match="requires SQLite or PostgreSQL"):
+    monkeypatch.setattr(migration, "_table_columns", lambda db, table: {"group_id"})
+    with pytest.raises(RuntimeError, match="Legacy collaboration migration requires SQLite or PostgreSQL"):
         migration.upgrade()
     assert database.is_closed()
 

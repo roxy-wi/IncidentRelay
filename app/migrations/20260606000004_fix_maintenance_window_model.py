@@ -1,4 +1,5 @@
 from app.db import database_proxy as db
+from app.migrations.introspection import ensure_index
 from app.migrations.introspection import (
     get_columns as migration_get_columns,
 )
@@ -59,10 +60,7 @@ def _drop_column_if_exists(table_name, column_name):
 
 
 def _create_index_safe(table_name, column_name, index_name):
-    db.execute_sql(
-        f'CREATE INDEX IF NOT EXISTS "{index_name}" '
-        f'ON "{table_name}" ("{column_name}")'
-    )
+    ensure_index(db, table_name, index_name, column_name)
 
 
 def _copy_recurrence_to_rrule():

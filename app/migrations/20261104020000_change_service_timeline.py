@@ -5,7 +5,10 @@ from playhouse.migrate import migrate
 from app.db import init_database
 from app.migrations.introspection import (
     column_exists,
+    ddl_transaction,
+    ensure_index,
     get_indexes,
+    is_mysql,
     is_postgres,
     resolve_table_schema,
 )
@@ -24,7 +27,7 @@ def ensure_provenance_fk(db):
     )
     if any(key.column == "change_event_id" for key in foreign_keys):
         return False
-    if is_postgres(db):
+    if is_postgres(db) or is_mysql(db):
         db.execute_sql(
             "ALTER TABLE service_event ADD CONSTRAINT service_event_change_event_fk "
             "FOREIGN KEY (change_event_id) REFERENCES change_event (id) ON DELETE RESTRICT"
@@ -67,7 +70,7 @@ def upgrade():
     """Add nullable columns and queue a bounded revalidation of accepted Changes."""
     db = init_database()
     added = False
-    with db.atomic():
+    with ddl_transaction(db):
         columns = (
             (
                 "change_event_id",
@@ -86,13 +89,10 @@ def upgrade():
                 )
                 added = True
         added = ensure_provenance_fk(db) or added
-        db.execute_sql(
-            "CREATE INDEX IF NOT EXISTS serviceevent_change_event_id "
-            "ON service_event (change_event_id)"
-        )
-        db.execute_sql(
-            "CREATE UNIQUE INDEX IF NOT EXISTS serviceevent_service_id_change_event_id_change_relation_type "
-            "ON service_event (service_id, change_event_id, change_relation_type)"
+        ensure_index(db, "service_event", "serviceevent_change_event_id", "change_event_id")
+        ensure_index(
+            db, "service_event", "serviceevent_service_id_change_event_id_change_relation_type",
+            "service_id", "change_event_id", "change_relation_type", unique=True,
         )
         if added:
             changes_repo.request_job("discover_graph", 1)

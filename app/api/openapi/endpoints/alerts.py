@@ -1452,6 +1452,47 @@ def paths():
                 },
             }
         },
+        "/api/alert-groups/label-suggestions": {
+            "get": {
+                "tags": ["alerts"],
+                "summary": "Suggest alert label keys or values",
+                "description": (
+                    "Samples the 200 most recently seen child alerts in readable, unmerged groups "
+                    "within the active group and selected services. Returns up to 20 distinct strings "
+                    "ordered by frequency, then text. This sample is not a complete dictionary."
+                ),
+                "operationId": "listAlertLabelSuggestions",
+                "security": bearer_security(),
+                "parameters": [
+                    query_param("team_id", "One readable team.", {"type": "integer", "minimum": 1}),
+                    query_array_param("service_id", "Filter groups by service.", {"type": "integer", "minimum": 1}),
+                    query_param(
+                        "key", "Exact label name. Omit to suggest names instead of values.",
+                        {"type": "string", "minLength": 1, "maxLength": 300},
+                    ),
+                    query_param(
+                        "prefix", "Case-sensitive prefix. Spaces are significant.",
+                        {"type": "string", "maxLength": 300},
+                    ),
+                ],
+                "responses": {
+                    "200": response(
+                        "Suggested label names or scalar values.",
+                        {
+                            "type": "object",
+                            "required": ["items"],
+                            "properties": {
+                                "items": {"type": "array", "maxItems": 20, "items": {"type": "string"}},
+                            },
+                        },
+                    ),
+                    "400": response("Invalid suggestion parameters."),
+                    "401": response("Authentication required."),
+                    "403": response("Team access denied."),
+                    "503": response("Label suggestions temporarily unavailable."),
+                },
+            }
+        },
         "/api/alert-groups/activity": {
             "get": {
                 "tags": ["alerts"],
