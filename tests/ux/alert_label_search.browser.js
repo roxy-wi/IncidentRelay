@@ -6,7 +6,7 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
 
 (async () => {
     const browser = await chromium.launch({headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined});
-    const context = await browser.newContext({baseURL: f.baseUrl, serviceWorkers: "block"});
+    const context = await browser.newContext({baseURL: f.baseUrl, hasTouch: true, serviceWorkers: "block"});
     await context.addCookies([{name: "incidentrelay_jwt", value: f.token, url: f.baseUrl},
         {name: "incidentrelay_locale", value: "en", url: f.baseUrl}]);
     const page = await context.newPage();
@@ -18,7 +18,7 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
     const mode = page.locator("#alerts-label-mode");
     async function checkTextMode() {
         assert.equal(await mode.getAttribute("aria-pressed"), "false");
-        for (const id of ["alerts-search-apply", "alerts-search-cancel", "alerts-search-suggest", "alerts-search-help"]) {
+        for (const id of ["alerts-search-apply", "alerts-search-cancel", "alerts-suggestions", "alerts-search-help"]) {
             assert.equal(await page.locator("#" + id).isVisible(), false, id + " visible in text mode");
         }
     }
@@ -32,7 +32,17 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
     const or = "alertname=HighCPU OR alertname=HighMemory";
     const all = [f.cpu, f.memory, f.split];
     try {
-        await page.goto(start);
+        // A worker update can reload a direct link before the team scope is known.
+        let releaseBootstrap;
+        const bootstrap = new Promise(resolve => { releaseBootstrap = resolve; });
+        await page.route("**/api/auth/me", async route => {
+            await bootstrap;
+            await route.continue();
+        }, {times: 1});
+        await page.goto(start, {waitUntil: "domcontentloaded"});
+        assert.equal(await mode.isDisabled(), true);
+        assert.equal(await input.isDisabled(), true);
+        releaseBootstrap();
         await rows(all);
         assert.equal(await page.locator("html").getAttribute("data-interface-style"), f.style);
         await checkTextMode();
@@ -45,6 +55,90 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await input.fill("");
         await rows(all);
         await mode.click();
+        const list = page.locator("#alerts-suggestion-list");
+        const option = name => list.getByRole("option", {name, exact: true});
+        await input.fill("alertn");
+        await option("alertname").waitFor();
+        assert.equal(await input.getAttribute("aria-expanded"), "true");
+        await input.press("ArrowDown");
+        assert.equal(await input.getAttribute("aria-activedescendant"), await option("alertname").getAttribute("id"));
+        await input.press("Enter");
+        assert.equal(await input.inputValue(), "alertname=");
+        await option("HighMemory").waitFor();
+        await input.press("ArrowUp");
+        await input.press("Enter");
+        assert.equal(await input.inputValue(), "alertname=HighMemory ");
+        await option("OR").click();
+        assert.equal(await input.inputValue(), "alertname=HighMemory OR ");
+        await option("priority").click();
+        await option("2").click();
+        assert.equal(await input.inputValue(), "alertname=HighMemory OR priority=2 ");
+        await input.press("Escape");
+        assert.equal(await list.isVisible(), false);
+        assert.equal(await input.inputValue(), "alertname=HighMemory OR priority=2 ");
+        assert.equal(params().has("search"), false);
+        await rows(all);
+
+        await input.fill('note="А');
+        await option('"А+Б &#"').click();
+        assert.equal(await input.inputValue(), 'note="А+Б &#" ');
+        await input.fill("note= AND priority=2");
+        await input.press("Home");
+        for (let i = 0; i < 5; i++) await input.press("ArrowRight");
+        await option('"А+Б &#"').click();
+        assert.equal(await input.inputValue(), 'note="А+Б &#" AND priority=2');
+        assert.equal(await input.evaluate(el => el === document.activeElement && el.selectionStart), 'note="А+Б &#"'.length);
+        await input.fill("quoted=");
+        await list.getByRole("option").first().click();
+        assert.equal(await input.inputValue(), "quoted=" + JSON.stringify(f.quoted) + " ");
+        await input.fill("empty=");
+        await option('""').click();
+        assert.equal(await input.inputValue(), 'empty="" ');
+
+        // A delayed response must not change the newer prefix or re-open a closed list.
+        let resume;
+        const held = new Promise(resolve => { resume = resolve; });
+        const suggestionsUrl = "**/api/alert-groups/label-suggestions?*";
+        await page.route(suggestionsUrl, async route => {
+            const query = new URL(route.request().url()).searchParams;
+            if (query.get("prefix") === "stale") {
+                await held;
+                return route.fulfill({json: {items: ["stale_key"]}});
+            }
+            if (query.get("prefix") === "offline") return route.fulfill({status: 503, json: {}});
+            return route.continue();
+        });
+        const slowSuggestion = r => new URL(r.url()).searchParams.get("prefix") === "stale";
+        const pending = page.waitForRequest(slowSuggestion);
+        await input.fill("stale");
+        assert.equal(new URL((await pending).url()).searchParams.get("team_id"), String(f.team));
+        const aborted = page.waitForEvent("requestfailed", slowSuggestion);
+        await input.fill("alertna");
+        await aborted;
+        await option("alertname").waitFor();
+        resume();
+        await page.waitForFunction(() => $.active === 0);
+        assert.deepEqual(await list.getByRole("option").allTextContents(), ["alertname"]);
+        const offline = page.waitForResponse(r => r.status() === 503);
+        await input.fill("offline");
+        await (await offline).finished();
+        await page.waitForFunction(() => $.active === 0);
+        assert.equal(await list.isVisible(), false);
+        assert.equal(await input.inputValue(), "offline");
+        assert.match(await page.locator("#alerts-suggestion-title").textContent(), /retry/);
+        await page.unroute(suggestionsUrl);
+        const retry = page.waitForRequest(r => new URL(r.url()).searchParams.get("prefix") === "offline");
+        await input.press("ArrowDown");
+        await retry;
+        await input.fill("priority=2");
+        await option("AND").waitFor();
+        await input.press("ArrowDown");
+        await input.press("Enter");
+        assert.equal(await input.inputValue(), "priority=2 AND ");
+        await input.fill("alertn");
+        await option("alertname").waitFor();
+        await page.locator(".inbox-search-feedback").evaluate(el => el.scrollIntoView({block: "center"}));
+        await page.screenshot({path: path.join(f.screenshots, f.style + "-suggestions.png")});
         await page.locator(".inbox-toolbar").screenshot({path: path.join(f.screenshots, f.style + "-labels.png")});
         await input.fill(and);
         assert.equal(params().has("search"), false);
@@ -103,6 +197,13 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await rows([f.cpu, f.memory]);
         await page.setViewportSize({width: 360, height: 800});
         await page.evaluate(() => AppTheme.apply("dark"));
+        await input.fill("long=");
+        await list.getByRole("option").first().waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.screenshot({path: path.join(f.screenshots, f.style + "-suggestions-mobile.png")});
+        await list.getByRole("option").first().tap();
+        assert.equal(await input.evaluate(el => el === document.activeElement), true);
+        assert.equal((await input.inputValue()).trim(), "long=" + "x".repeat(220));
         await input.fill('note="А+Б &#"');
         await page.locator("#alerts-search-apply").click();
         await rows([f.cpu]);
@@ -132,6 +233,44 @@ const f = JSON.parse(process.env.DASHBOARD_FILTERS_FIXTURE);
         await rows(all);
         assert.equal(params().has("search_mode"), false);
         await checkTextMode();
+        await page.goto(start + f.services.map(id => "&service_id=" + id).join(""));
+        await rows([f.cpu]);
+        await mode.click();
+        const scoped = page.waitForRequest(r => new URL(r.url()).searchParams.get("key") === "alertname");
+        await input.fill("alertname=");
+        await input.press("ArrowDown");
+        const query = new URL((await scoped).url()).searchParams;
+        assert.deepEqual(query.getAll("service_id").sort(), f.services.map(String).sort());
+        await option("HighCPU").waitFor();
+        assert.deepEqual(await list.getByRole("option").allTextContents(), ["HighCPU"]);
+        // A refresh can reduce access without changing the user or team ID.
+        const currentOption = await input.getAttribute("aria-activedescendant");
+        const refreshedOptions = page.waitForResponse(r => new URL(r.url()).searchParams.get("key") === "alertname");
+        await page.evaluate(() => loadAlerts());
+        await refreshedOptions;
+        await page.waitForFunction(() => $.active === 0);
+        assert.equal(await input.getAttribute("aria-activedescendant"), currentOption);
+        await input.press("Enter");
+        assert.equal(await input.inputValue(), "alertname=HighCPU ");
+        await mode.click();
+        await checkTextMode();
+        await mode.click();
+        await input.fill("alertname=");
+        await option("HighCPU").waitFor();
+        await page.route(suggestionsUrl, route => route.fulfill({json: {items: []}}));
+        await page.evaluate(() => loadAlerts());
+        await list.waitFor({state: "hidden"});
+        assert.equal(await list.textContent(), "");
+        assert.equal(await input.inputValue(), "alertname=");
+        await page.unroute(suggestionsUrl);
+        await input.fill("alertname=H");
+        await option("HighCPU").waitFor();
+        await page.route(suggestionsUrl, route => route.fulfill({status: 403, json: {}}));
+        await page.evaluate(() => loadAlerts());
+        await list.waitFor({state: "hidden"});
+        await checkTextMode();
+        assert.equal(await input.inputValue(), "");
+        assert.equal(await list.textContent(), "");
         assert.deepEqual(errors, []);
     } catch (error) {
         console.error(errors, page.url(), await page.locator("#alerts-search-error").textContent());

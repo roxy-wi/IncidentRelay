@@ -1,4 +1,4 @@
-"""Exercise the 2.4 ownership cutover on SQLite and PostgreSQL."""
+"""Exercise the 2.4 ownership cutover on all supported databases."""
 
 import importlib
 from datetime import datetime
@@ -7,14 +7,16 @@ import pytest
 from peewee import IntegrityError, MySQLDatabase
 
 from app.migrations.introspection import get_columns
+from app.modules.db.migrations import MigrationError, apply_migration
 from app.modules.db.models import (
     AlertComment, AlertGroup, Incident, IncidentAlertGroupLink, IncidentEvent,
-    IncidentResponder, IncidentStakeholder,
+    IncidentResponder, IncidentStakeholder, Migration, OnCallRole, RotationLayer, UserGroup,
 )
 from tests.factories import (
     create_escalation_policy, create_group, create_rotation, create_team,
     create_user, unique,
 )
+from tests.migrations.schema import migration_schema
 
 
 @pytest.fixture
@@ -22,10 +24,11 @@ def migration(db):
     module = importlib.import_module(
         "app.migrations.20261025010000_incident_responders_stakeholders"
     )
-    # Roll back the entire test schema, including DDL, even after a failure.
-    with db.atomic() as transaction:
+    with migration_schema(db, (
+        IncidentResponder, IncidentStakeholder, IncidentAlertGroupLink, IncidentEvent,
+        AlertComment, UserGroup, OnCallRole, RotationLayer, Migration,
+    )):
         yield module
-        transaction.rollback()
 
 
 def _legacy_tables(db):
@@ -52,10 +55,10 @@ def _legacy_tables(db):
 
 
 def _insert(db, table, **values):
-    names = ', '.join(f'"{name}"' for name in values)
+    names = ", ".join(values)
     placeholders = ', '.join([db.param] * len(values))
     db.execute_sql(
-        f'INSERT INTO "{table}" ({names}) VALUES ({placeholders})', list(values.values())
+        f'INSERT INTO {table} ({names}) VALUES ({placeholders})', list(values.values())
     )
 
 
@@ -210,6 +213,82 @@ def test_failure_rolls_back_tables_rows_and_history(db, migration, monkeypatch, 
     assert migration.upgrade()["merged_responders"] == 1
 
 
+def test_runner_retries_after_writing_merge_history(db, migration, monkeypatch):
+    """The runner must not commit an event without its canonical assignment."""
+    name = "20261025010000_incident_responders_stakeholders"
+    incident, user = _context()
+    group = _link(incident)
+    _legacy_tables(db)
+    _responder(db, 10, group.id, user.id)
+    _responder(db, 11, group.id, user.id)
+    Migration.delete().where(Migration.name == name).execute()
+    create_event = IncidentEvent.create
+
+    def fail_after_event(**values):
+        create_event(**values)
+        raise IntegrityError("injected after event")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(IncidentEvent, "create", fail_after_event)
+        with pytest.raises(MigrationError, match="injected after event"):
+            apply_migration(migration.__file__)
+    assert not Migration.select().where(Migration.name == name).exists()
+    assert IncidentEvent.select().count() == 0
+    assert db.execute_sql("SELECT COUNT(*) FROM incident_responder").fetchone()[0] == 2
+
+    apply_migration(migration.__file__)
+    apply_migration(migration.__file__)
+    assert Migration.select().where(Migration.name == name).count() == 1
+    assert IncidentResponder.get_by_id(10).incident_id == incident.id
+    assert IncidentEvent.select().count() == 1
+
+
+def test_mysql_competing_runner_cannot_replace_tables(db, migration):
+    """The cutover owns a connection-level lock across implicit DDL commits."""
+    if not isinstance(db, MySQLDatabase):
+        pytest.skip("MySQL uses named locks")
+    incident, user = _context()
+    group = _link(incident)
+    _legacy_tables(db)
+    db.execute_sql(
+        "ALTER TABLE incident_responder ADD FOREIGN KEY (group_id) "
+        "REFERENCES alert_group(id) ON DELETE CASCADE"
+    )
+    _responder(db, 10, group.id, user.id)
+    other = MySQLDatabase(db.database, **db.connect_params)
+    with other.connection_context(), migration._migration_scope(other):
+        with pytest.raises(RuntimeError, match="Another process"):
+            migration.upgrade()
+        assert db.execute_sql("SELECT group_id FROM incident_responder").fetchone() == (group.id,)
+    assert migration.upgrade()["migrated_responders"] == 1
+    assert IncidentResponder.get_by_id(10).incident_id == incident.id
+
+
+def test_mysql_interrupted_cutover_keeps_backups(db, migration):
+    """An incomplete cutover must not be mistaken for an already migrated schema."""
+    if not isinstance(db, MySQLDatabase):
+        pytest.skip("MySQL uses backup tables for nontransactional DDL")
+    db.execute_sql("CREATE TABLE incident_responder_pre_25 (id INTEGER PRIMARY KEY)")
+    db.execute_sql("INSERT INTO incident_responder_pre_25 VALUES (42)")
+    with pytest.raises(RuntimeError, match="Interrupted collaboration migration"):
+        migration.upgrade()
+    assert db.execute_sql("SELECT id FROM incident_responder_pre_25").fetchone() == (42,)
+
+
+def test_mysql_rejects_inbound_foreign_keys_before_rename(db, migration):
+    if not isinstance(db, MySQLDatabase):
+        pytest.skip("MySQL follows referenced tables through RENAME")
+    _legacy_tables(db)
+    db.execute_sql(
+        "CREATE TABLE extra_reference (target INTEGER, "
+        "FOREIGN KEY (target) REFERENCES incident_responder(id))"
+    )
+    with pytest.raises(RuntimeError, match="Unexpected foreign key"):
+        migration.upgrade()
+    assert "group_id" in {column.name for column in get_columns(db, "incident_responder")}
+    assert "incident_responder_pre_25" not in db.get_tables()
+
+
 def test_mixed_schema_is_rejected_without_dropping_tables(db, migration):
     db.drop_tables([IncidentStakeholder])
     with pytest.raises(RuntimeError, match="Incomplete"):
@@ -269,8 +348,9 @@ def test_unique_indexes_survive_rerun_and_allow_historical_rows(db, migration):
     incident, user = _context()
     _legacy_tables(db)
     migration.upgrade()
-    db.execute_sql('DROP INDEX "incident_responder_unique_commander"')
-    db.execute_sql('DROP INDEX "incident_responder_unique_active_user_role"')
+    suffix = " ON incident_responder" if isinstance(db, MySQLDatabase) else ""
+    db.execute_sql("DROP INDEX incident_responder_unique_commander" + suffix)
+    db.execute_sql("DROP INDEX incident_responder_unique_active_user_role" + suffix)
     migration.upgrade()
     IncidentResponder.create(incident=incident, target_type="user", target_user=user,
                               role="commander", status="accepted")
@@ -309,17 +389,16 @@ def test_unknown_schema_is_not_dropped(db, migration):
     assert "unexpected" in {column.name for column in get_columns(db, "incident_responder")}
 
 
-def test_mysql_rejects_legacy_ownership_before_replacing_tables(migration, monkeypatch):
-    database = MySQLDatabase("unused_migration_test")
-    monkeypatch.setattr(migration, "init_database", lambda: database)
-    monkeypatch.setattr(migration, "_table_columns", lambda db, table: {"group_id"})
-    with pytest.raises(RuntimeError, match="Legacy collaboration migration requires SQLite or PostgreSQL"):
+def test_missing_legacy_id_is_rejected(db, migration):
+    db.drop_tables([IncidentResponder, IncidentStakeholder])
+    db.execute_sql("CREATE TABLE incident_responder (group_id INTEGER NOT NULL)")
+    with pytest.raises(RuntimeError, match="missing id"):
         migration.upgrade()
-    assert database.is_closed()
+    assert {column.name for column in get_columns(db, "incident_responder")} == {"group_id"}
 
 
 def test_hybrid_ownership_columns_are_rejected(db, migration):
-    db.execute_sql('ALTER TABLE "incident_responder" ADD COLUMN "group_id" INTEGER')
+    db.execute_sql('ALTER TABLE incident_responder ADD COLUMN group_id INTEGER')
     with pytest.raises(RuntimeError, match="Mixed collaboration ownership"):
         migration.upgrade()
     assert {"incident_id", "group_id"} <= {

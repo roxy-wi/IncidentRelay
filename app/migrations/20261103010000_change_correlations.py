@@ -5,6 +5,7 @@ from app.migrations.introspection import (
     column_exists,
     ddl_transaction,
     ensure_index,
+    is_mysql,
     is_postgres,
 )
 from app.modules.db.models import ChangeAlertGroupCorrelation, ChangeImpact
@@ -18,9 +19,11 @@ def upgrade():
         if is_postgres(db)
         else "INTEGER NOT NULL DEFAULT 0"
     )
+    # MySQL requires an expression for a TEXT default.
+    exclusions = "TEXT NOT NULL DEFAULT ('[]')" if is_mysql(db) else "TEXT NOT NULL DEFAULT '[]'"
     columns = (
         ("service", "change_correlation_enabled", boolean),
-        ("service", "change_correlation_exclusions", "TEXT NOT NULL DEFAULT '[]'"),
+        ("service", "change_correlation_exclusions", exclusions),
         ("alert_group_episode", "correlation_context", "TEXT"),
         ("alert_group_episode", "correlation_service_id", "INTEGER"),
         (
@@ -33,7 +36,7 @@ def upgrade():
         for table, column, definition in columns:
             if not column_exists(db, table, column):
                 db.execute_sql(
-                    f'ALTER TABLE "{table}" ADD COLUMN "{column}" {definition}'
+                    f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
                 )
         db.create_tables([ChangeImpact, ChangeAlertGroupCorrelation], safe=True)
         ensure_index(

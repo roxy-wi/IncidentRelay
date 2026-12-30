@@ -152,6 +152,10 @@ function registerIncidentRelayServiceWorker() {
             return;
         }
 
+        // A worker update must not discard an expression being edited or submitted.
+        if (document.querySelector("#view-alerts.view-visible #alerts-search-cancel:not([hidden])")) {
+            return;
+        }
         incidentRelayPwaRefreshing = true;
         window.location.reload();
     });

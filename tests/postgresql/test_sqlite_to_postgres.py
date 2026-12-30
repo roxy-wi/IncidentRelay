@@ -74,12 +74,17 @@ def test_transfer_preserves_data_and_rolls_back_on_invalid_reference(source, des
     failed = transfer()
     assert failed.returncode != 0 and "FOREIGN_KEY_VIOLATION" in failed.stderr
     assert destination.get_tables() == []
+    assert destination.execute_sql("SELECT to_regclass('alert_last_seen_id')").fetchone() == (None,)
     with closing(sqlite3.connect(source)) as repair, repair:
         repair.execute("UPDATE alert_group SET current_episode_id = ? WHERE id = 42", (episode.id,))
 
     copied = transfer()
     assert copied.returncode == 0, copied.stderr
     assert copied.stdout.strip() == "Migration complete."
+    assert destination.execute_sql("""
+        SELECT indisvalid FROM pg_index
+        WHERE indrelid = 'alert'::regclass AND indexrelid = 'alert_last_seen_id'::regclass
+    """).fetchone() == (True,)
     with destination.bind_ctx([User], bind_refs=False, bind_backrefs=False):
         assert User.get(User.username == "compact").interface_density == "compact"
         assert User.get(User.username == "default").interface_density is None

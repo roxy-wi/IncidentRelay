@@ -47,7 +47,7 @@ function apiRequest(method, url, data, onSuccess, onError) {
         ajaxOptions.data = JSON.stringify(data);
     }
 
-    $.ajax(ajaxOptions);
+    return $.ajax(ajaxOptions);
 }
 
 
@@ -55,7 +55,7 @@ function apiGet(url, onSuccess, onError) {
     /*
      * Send GET request.
      */
-    apiRequest("GET", url, null, onSuccess, onError);
+    return apiRequest("GET", url, null, onSuccess, onError);
 }
 
 

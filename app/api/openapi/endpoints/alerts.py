@@ -1366,13 +1366,17 @@ def paths():
                         "case-sensitive label=value condition. Values may be double-quoted JSON strings. "
                         "Exact label conditions only match scalar labels, not titles or payload fields. "
                         "With search_mode=labels, use expressions like env=prod AND (region=eu OR region=us).",
-                        {"type": "string", "maxLength": 300},
+                        {
+                            "type": "string",
+                            "maxLength": 300,
+                            "example": "alertgroup=NET_GOBGPD_GROUP AND priority=2",
+                        },
                     ),
                     query_param(
                         "search_mode",
                         "Require one child alert to match the entire search expression. AND precedes OR. "
                         "Up to 20 conditions and 5 nested parentheses. Omit for legacy search.",
-                        {"type": "string", "enum": ["labels"]},
+                        {"type": "string", "enum": ["labels"], "example": "labels"},
                     ),
                     query_param(
                         "page",
@@ -1459,7 +1463,9 @@ def paths():
                 "description": (
                     "Samples the 200 most recently seen child alerts in readable, unmerged groups "
                     "within the active group and selected services. Returns up to 20 distinct strings "
-                    "ordered by frequency, then text. This sample is not a complete dictionary."
+                    "ordered by frequency, then text. The sample is not exhaustive. Omit key to suggest names. "
+                    "For example, key=env&prefix=pr suggests values such as prod. Values are raw strings. "
+                    "Quote and escape them as JSON strings when constructing search expressions."
                 ),
                 "operationId": "listAlertLabelSuggestions",
                 "security": bearer_security(),
@@ -1468,11 +1474,11 @@ def paths():
                     query_array_param("service_id", "Filter groups by service.", {"type": "integer", "minimum": 1}),
                     query_param(
                         "key", "Exact label name. Omit to suggest names instead of values.",
-                        {"type": "string", "minLength": 1, "maxLength": 300},
+                        {"type": "string", "minLength": 1, "maxLength": 300, "example": "env"},
                     ),
                     query_param(
                         "prefix", "Case-sensitive prefix. Spaces are significant.",
-                        {"type": "string", "maxLength": 300},
+                        {"type": "string", "maxLength": 300, "example": "pr"},
                     ),
                 ],
                 "responses": {
@@ -1481,6 +1487,7 @@ def paths():
                         {
                             "type": "object",
                             "required": ["items"],
+                            "example": {"items": ["prod", "preview"]},
                             "properties": {
                                 "items": {"type": "array", "maxItems": 20, "items": {"type": "string"}},
                             },

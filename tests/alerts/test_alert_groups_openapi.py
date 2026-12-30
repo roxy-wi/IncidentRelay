@@ -1,4 +1,5 @@
 from app.api.openapi.spec import build_openapi_spec
+from app.modules.alert_label_query import parse_label_query
 
 
 def _json_schema(operation):
@@ -23,6 +24,19 @@ def test_openapi_alerts_are_documented_as_groups():
     assert "alert_count" in item_schema["properties"]
     assert "firing_count" in item_schema["properties"]
     assert "resolved_count" in item_schema["properties"]
+
+
+def test_label_search_examples_use_the_api_syntax():
+    paths = build_openapi_spec()["paths"]
+    listing = paths["/api/alert-groups"]["get"]
+    params = {item["name"]: item["schema"] for item in listing["parameters"]}
+    assert params["search_mode"]["example"] == "labels"
+    assert parse_label_query(params["search"]["example"])
+    suggestions = paths["/api/alert-groups/label-suggestions"]["get"]
+    params = {item["name"]: item["schema"] for item in suggestions["parameters"]}
+    prefix = params["prefix"]["example"]
+    assert params["key"]["example"] == "env"
+    assert all(value.startswith(prefix) for value in _json_schema(suggestions)["example"]["items"])
 
 
 def test_incident_draft_queue_and_decisions_are_documented():

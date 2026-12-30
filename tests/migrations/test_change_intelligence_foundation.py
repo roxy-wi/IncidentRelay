@@ -1,10 +1,10 @@
-"""Upgrade storage without changing legacy alerts on either supported database."""
+"""Upgrade storage without changing legacy alerts on all supported databases."""
 
 import importlib
 from datetime import datetime, timedelta
 
 import pytest
-from peewee import Database, IntegrityError, SqliteDatabase
+from peewee import Database, IntegrityError, MySQLDatabase, OperationalError, SqliteDatabase
 from playhouse.migrate import SqliteMigrator, migrate
 
 from app.migrations.introspection import column_exists, table_exists
@@ -19,10 +19,14 @@ from app.modules.db.models import (
     ChangeImpact,
     ChangeAlertGroupCorrelation,
     ChangeIncidentLink,
+    ChangeIntegration,
     Migration,
+    OnCallRole,
     OrchestrationHook,
+    ServiceEvent,
 )
 from tests.factories import create_group, create_team, unique
+from tests.migrations.schema import migration_schema
 
 
 BASE = datetime(2026, 10, 1, 10)
@@ -33,9 +37,13 @@ def migration(db):
     module = importlib.import_module(
         "app.migrations.20261028010000_change_intelligence_foundation"
     )
-    with db.atomic() as transaction:
+    with migration_schema(db, (
+        *module.MODELS, ApiToken, Alert, AlertEvent, ServiceEvent, Migration, OnCallRole,
+        OrchestrationHook, ChangeIncidentLink, ChangeAlertGroupCorrelation, ChangeImpact,
+    )):
+        if isinstance(db, MySQLDatabase):
+            ChangeGraphState.create(id=1, revision=1)
         yield module
-        transaction.rollback()
 
 
 def _group(**values):
@@ -78,6 +86,25 @@ def _event(group, event_type, at, child=None):
 
 
 def _drop_column(db, table, column):
+    if isinstance(db, MySQLDatabase):
+        keys = db.execute_sql(
+            "SELECT constraint_name FROM information_schema.key_column_usage "
+            "WHERE table_schema = DATABASE() AND table_name = %s AND column_name = %s "
+            "AND referenced_table_name IS NOT NULL", (table, column),
+        ).fetchall()
+        for (name,) in keys:
+            db.execute_sql(f"ALTER TABLE `{table}` DROP FOREIGN KEY `{name}`")
+        if table == "apitoken":
+            checks = db.execute_sql(
+                "SELECT tc.constraint_name FROM information_schema.table_constraints tc "
+                "JOIN information_schema.check_constraints cc USING (constraint_schema, constraint_name) "
+                "WHERE tc.table_schema = DATABASE() AND tc.table_name = 'apitoken' "
+                "AND cc.check_clause LIKE %s", ("%change_integration_id%",),
+            ).fetchall()
+            for (name,) in checks:
+                db.execute_sql(f"ALTER TABLE apitoken DROP CHECK `{name}`")
+        db.execute_sql(f"ALTER TABLE `{table}` DROP COLUMN `{column}`")
+        return
     if isinstance(db, SqliteDatabase) and table == "apitoken":
         # Test-only reconstruction of the pre-migration schema, including its
         # table-level FK declaration. Production upgrade never rebuilds these tables.
@@ -113,6 +140,18 @@ def test_upgrade_empty_schema_creates_storage_without_episodes(db, migration):
     _assert_empty_storage(db, migration)
     assert column_exists(db, "alert_group", "current_episode_id")
     assert column_exists(db, "apitoken", "change_integration_id")
+
+    integration = ChangeIntegration.create(name="Integration")
+    fields = dict(name="token", token_prefix="token", token_hash=unique("token"))
+    with pytest.raises(IntegrityError), db.atomic():
+        ApiToken.create(change_integration=integration.id + 1, **fields)
+    team = create_team(create_group())
+    error = OperationalError if isinstance(db, MySQLDatabase) else IntegrityError
+    with pytest.raises(error) as failure, db.atomic():
+        ApiToken.create(change_integration=integration, team=team, **fields)
+    if isinstance(db, MySQLDatabase):
+        assert failure.value.args[0] == 3819
+    ApiToken.create(change_integration=integration, **fields)
 
 
 @pytest.mark.parametrize(
@@ -175,7 +214,7 @@ def test_rerun_preserves_existing_episode_and_graph_revision(db, migration):
     assert ChangeGraphState.get_by_id(1).revision == 7
 
 
-def test_failure_rolls_back_schema_and_preserves_legacy_rows(
+def test_failure_preserves_legacy_rows_and_allows_retry(
     db, migration, monkeypatch
 ):
     group = _group()
@@ -191,12 +230,14 @@ def test_failure_rolls_back_schema_and_preserves_legacy_rows(
         with pytest.raises(IntegrityError, match="injected"):
             migration.upgrade()
 
-    assert all(
-        not table_exists(db, model._meta.table_name) for model in migration.MODELS
-    )
-    assert not column_exists(db, "alert_group", "current_episode_id")
-    assert not column_exists(db, "apitoken", "change_integration_id")
-    assert db.execute_sql("SELECT id FROM alert_group").fetchall() == [(group.id,)]
+    # MySQL commits DDL before initialization. All other engines roll it back.
+    persisted = isinstance(db, MySQLDatabase)
+    assert all(table_exists(db, model._meta.table_name) == persisted for model in migration.MODELS)
+    assert column_exists(db, "alert_group", "current_episode_id") == persisted
+    assert column_exists(db, "apitoken", "change_integration_id") == persisted
+    if persisted:
+        assert not ChangeGraphState.select().exists()
+    assert list(db.execute_sql("SELECT id FROM alert_group")) == [(group.id,)]
     assert Alert.get_by_id(child.id).group_id == group.id
     assert AlertEvent.get_by_id(event.id).group_id == group.id
 
@@ -251,8 +292,9 @@ def test_runner_records_success_only_after_schema_and_initialization_commit(
         with pytest.raises(MigrationError, match="injected"):
             apply_migration(migration.__file__)
     assert not Migration.select().where(Migration.name == name).exists()
-    assert not table_exists(db, "change_record")
-    assert not column_exists(db, "alert_group", "current_episode_id")
+    persisted = isinstance(db, MySQLDatabase)
+    assert table_exists(db, "change_record") == persisted
+    assert column_exists(db, "alert_group", "current_episode_id") == persisted
 
     apply_migration(migration.__file__)
     apply_migration(migration.__file__)

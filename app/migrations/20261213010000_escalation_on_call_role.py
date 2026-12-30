@@ -1,13 +1,13 @@
 """Support escalation to a team duty and retain the recipients of the active step."""
 
 from app.db import init_database
-from app.migrations.introspection import column_exists, is_postgres
+from app.migrations.introspection import column_exists, ddl_transaction, is_postgres
 
 
 def upgrade():
     """Leave existing policies and alert assignments unchanged."""
     db = init_database()
-    with db.atomic():
+    with ddl_transaction(db):
         if not column_exists(db, "escalation_policy_rule", "target_on_call_role"):
             db.execute_sql(
                 "ALTER TABLE escalation_policy_rule ADD COLUMN target_on_call_role VARCHAR(64)"
@@ -19,7 +19,7 @@ def upgrade():
 def downgrade():
     """Refuse to discard role targets or pending recipient snapshots."""
     db = init_database()
-    with db.atomic():
+    with ddl_transaction(db):
         if is_postgres(db):
             db.execute_sql("LOCK TABLE escalation_policy_rule, alert_group IN ACCESS EXCLUSIVE MODE")
         if db.execute_sql(

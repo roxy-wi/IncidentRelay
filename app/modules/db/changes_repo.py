@@ -5,7 +5,7 @@ import random
 import time
 import uuid
 
-from peewee import Case, OperationalError, SqliteDatabase
+from peewee import Case, MySQLDatabase, OperationalError, SqliteDatabase
 
 from app.db import database_proxy
 from app.modules.common import utc_now
@@ -255,7 +255,11 @@ def request_job(
             next_attempt_at=now,
         )
         .on_conflict(
-            conflict_target=[ChangeJob.job_type, ChangeJob.entity_id],
+            # MySQL infers the unique key. New requests never supply an ID or lease token.
+            conflict_target=(
+                None if isinstance(database_proxy.obj, MySQLDatabase)
+                else [ChangeJob.job_type, ChangeJob.entity_id]
+            ),
             update={
                 ChangeJob.requested_generation: ChangeJob.requested_generation + 1,
                 ChangeJob.target_revision: Case(

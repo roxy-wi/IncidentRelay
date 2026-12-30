@@ -882,6 +882,7 @@ function loadAlerts(options = {}) {
 
     const generation = ++alertsLoadGeneration;
     const selection = inboxSelection();
+    labelSuggestions.checkScope();
     pendingLabelSearch = expression === undefined ? null : {selection};
     if (pendingLabelSearch) {
         dismissPendingAlertBatch();
@@ -1926,7 +1927,7 @@ function resetAlertDrawerContent(modal) {
     modal.find([
         "#alert-details-overview", "#alert-details-summary", "#alert-group-children",
         "#alert-details-events", "#alert-details-notifications", "#alert-details-labels",
-        "#alert-details-payload", "#alert-comments-list"
+        "#alert-label-json-actions", "#alert-details-payload", "#alert-comments-list"
     ].join(", ")).empty();
     modal.find("#alert-details-action-bar").addClass("is-hidden");
     modal.find(".alert-details-action-buttons button").hide();
@@ -2006,9 +2007,11 @@ function showAlertDetails(alertId, childId) {
         renderAlertBusinessImpact(alert, modal);
         renderAlertDetailsSummary(alert, modal);
 
-        modal.find("#alert-details-labels").text(
+        const labelJson = modal.find("#alert-details-labels").text(
             JSON.stringify(alert.common_labels || alert.labels || {}, null, 2)
         );
+
+        modal.find("#alert-label-json-actions").empty().append(alertLabelJsonActions(labelJson));
 
         modal.find("#alert-details-payload").text(
             JSON.stringify(alert.payload_summary || alert.payload || {}, null, 2)
@@ -2308,7 +2311,7 @@ function ensureAlertPrimaryDetails(modal) {
 function renderAlertPrimaryDetails(alert, modal) {
     const target = ensureAlertPrimaryDetails(modal);
     const message = alert.message || alert.description || alert.summary || "";
-    const labels = alert.labels || {};
+    const labels = alert.common_labels || alert.labels || {};
     const eventLink = alert.event_link || (labels && labels.event_link);
 
     target.empty();
@@ -2496,18 +2499,29 @@ function renderAlertPrimaryLabels(labels) {
         wrapper.append(renderAlertLabelChip(key, labels[key]));
     });
 
+    const remaining = [];
     Object.keys(labels).sort().forEach(function (key) {
         if (rendered.has(key)) {
             return;
         }
 
-        if (wrapper.children().length >= 12) {
-            return;
+        if (wrapper.children().length < 12) {
+            wrapper.append(renderAlertLabelChip(key, labels[key]));
+        } else {
+            remaining.push(key);
         }
-
-        wrapper.append(renderAlertLabelChip(key, labels[key]));
     });
 
+    if (remaining.length) {
+        const more = $("<details>").addClass("alert-label-more")
+            .append($("<summary>").text("+" + remaining.length + " " + i18n.t("alert_details.labels")));
+        more.one("toggle", function () {
+            const chips = $("<div>").addClass("alert-primary-labels");
+            for (const key of remaining) chips.append(renderAlertLabelChip(key, labels[key]));
+            more.append(chips);
+        });
+        wrapper.append(more);
+    }
     if (!wrapper.children().length) {
         wrapper.append(
             $("<span>")
@@ -2520,11 +2534,6 @@ function renderAlertPrimaryLabels(labels) {
 }
 
 
-function renderAlertLabelChip(key, value) {
-    return $("<span>")
-        .addClass("alert-label-chip")
-        .text(key + "=" + value);
-}
 function ensureAlertServiceContext(modal) {
     let target = modal.find("#alert-service-context");
 
@@ -3102,11 +3111,7 @@ function renderAlertGroupChildren(alerts, modal, events) {
                                 .text(i18n.t("alert_details.primary.last_seen", {time: formatDateTimeMinutes(lastSeenAt) || "-"}))
                         )
                 )
-                .append(
-                    $("<pre>")
-                        .addClass("alert-child-labels")
-                        .text(JSON.stringify(labels, null, 2))
-                )
+                .append(renderChildAlertLabels(labels))
         );
     });
 }
@@ -3471,6 +3476,8 @@ $(document)
             applyInboxFilters();
         }
     );
+const labelSuggestions = createAlertLabelSuggestions(document.getElementById("alerts-search"));
+
 function labelModeEnabled() {
     return $("#alerts-label-mode").attr("aria-pressed") === "true";
 }
@@ -3481,6 +3488,16 @@ function clearLabelError() {
 }
 
 function setLabelMode(enabled) {
+    labelSuggestions.close();
+    const search = $("#alerts-search");
+    if (enabled) {
+        search.attr({
+            role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false",
+            "aria-controls": "alerts-suggestion-list", autocapitalize: "off", autocorrect: "off"
+        });
+    } else {
+        search.removeAttr("role aria-autocomplete aria-expanded aria-controls autocapitalize autocorrect");
+    }
     clearLabelError();
     $("#alerts-label-mode").attr("aria-pressed", String(enabled));
     $("#alerts-search").attr("placeholder", enabled ? "env=prod AND region=eu" : i18n.t("alerts.search.placeholder"));
@@ -3496,6 +3513,8 @@ function restoreInboxSearch() {
 }
 
 function syncInboxSearch(params) {
+    // A direct link renders the toolbar before authentication and team selection finish.
+    $("#alerts-search, #alerts-label-mode").prop("disabled", false);
     const next = new URLSearchParams();
     for (const key of ["search", "search_mode"]) {
         for (const value of params.getAll(key)) next.append(key, value);
@@ -3532,6 +3551,7 @@ function showLabelError(xhr, draft) {
     };
     const reason = detail.type === "string_too_long" ? i18n.t("alerts.search.length")
         : reasons[detail.code] || i18n.t("alerts.search.invalid");
+    labelSuggestions.close();
     $("#alerts-search-error").text(detail.position
         ? i18n.t("alerts.search.position", {reason, position: detail.position}) : reason);
     $("#alerts-search-cancel").prop("hidden", false);
@@ -3546,6 +3566,7 @@ function showLabelError(xhr, draft) {
 }
 
 function applyLabelSearch() {
+    labelSuggestions.close();
     const expression = $("#alerts-search").val().trim();
     clearLabelError();
     if (expression) {
@@ -3579,11 +3600,16 @@ $(document).on("click", "#alerts-label-mode", function () {
         setLabelMode(true);
     }
     $("#alerts-search").trigger("focus");
+    if (labelModeEnabled()) labelSuggestions.update();
 });
 $(document).on("click", "#alerts-search-apply", applyLabelSearch);
 $(document).on("click", "#alerts-search-cancel", cancelLabelSearch);
 $(document).on("keydown", "#alerts-search", function (event) {
     if (!labelModeEnabled() || event.originalEvent?.isComposing) return;
+    if (labelSuggestions.keydown(event)) {
+        event.preventDefault();
+        return;
+    }
     if (event.key === "Enter" || event.key === "Escape") {
         event.preventDefault();
         if (event.key === "Enter") applyLabelSearch();
@@ -3599,6 +3625,8 @@ $(document).on("input", "#alerts-search", function (event) {
         }
         clearLabelError();
         $("#alerts-search-cancel").prop("hidden", false);
+        if (event.originalEvent?.isComposing) labelSuggestions.close();
+        else labelSuggestions.update();
         return;
     }
     setInboxTextSearch(this.value);
@@ -3653,6 +3681,7 @@ $(document)
         loadAlerts();
     });
 function applyInboxFilters() {
+    labelSuggestions.close();
     resetAlertsPagination();
     writeAlertsQueryParams();
     loadAlerts();

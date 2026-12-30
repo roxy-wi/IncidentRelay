@@ -5,6 +5,7 @@ and ambiguous records are skipped; technical AlertGroup comments stay intact.
 """
 
 import json
+from contextlib import contextmanager
 
 from peewee import SqliteDatabase
 
@@ -38,7 +39,7 @@ def _table_columns(db, table):
 def _legacy_rows(db, table):
     if not table_exists(db, table):
         return []
-    cursor = db.execute_sql(f'SELECT * FROM "{table}" ORDER BY "id"')
+    cursor = db.execute_sql(f"SELECT * FROM {table} ORDER BY id")
     columns = [value[0] for value in cursor.description]
     return [dict(zip(columns, values, strict=True)) for values in cursor.fetchall()]
 
@@ -108,6 +109,16 @@ def _merge_history(model, row, values, canonical_id):
 
 
 def _create_indexes(db):
+    if is_mysql(db):
+        ensure_mysql_unique_index(
+            db, "incident_responder", "incident_responder_unique_commander",
+            "incident_id, (CASE WHEN role = 'commander' AND status = 'accepted' THEN 1 END)",
+        )
+        ensure_mysql_unique_index(
+            db, "incident_responder", "incident_responder_unique_active_user_role",
+            "incident_id, target_user_id, role, (CASE WHEN status = 'accepted' THEN 1 END)",
+        )
+        return
     db.execute_sql(
         'CREATE UNIQUE INDEX IF NOT EXISTS "incident_responder_unique_commander" '
         'ON "incident_responder" ("incident_id") '
@@ -120,35 +131,81 @@ def _create_indexes(db):
     )
 
 
-def upgrade():
-    """Bootstrap MySQL or migrate legacy tables on transactional DDL backends."""
-    db = init_database()
-    if is_mysql(db):
-        # MySQL auto-commits DDL. Only bootstrap the current schema, never
-        # replace legacy collaboration tables without transactional DDL.
-        models = [IncidentResponder, IncidentStakeholder]
-        for model in models:
-            columns = _table_columns(db, model._meta.table_name)
-            if columns and ("incident_id" not in columns or "group_id" in columns):
-                raise RuntimeError("Legacy collaboration migration requires SQLite or PostgreSQL")
-        db.create_tables(models, safe=True)
-        ensure_mysql_unique_index(
-            db, "incident_responder", "incident_responder_unique_commander",
-            "incident_id, (CASE WHEN role = 'commander' AND status = 'accepted' THEN 1 END)",
-        )
-        ensure_mysql_unique_index(
-            db, "incident_responder", "incident_responder_unique_active_user_role",
-            "incident_id, target_user_id, role, (CASE WHEN status = 'accepted' THEN 1 END)",
-        )
+@contextmanager
+def _mysql_cutover(db, models, existing):
+    """Keep the original tables until both the assignments and history commit.
+
+    Writers must be stopped throughout the migration. MySQL commits DDL, so
+    only the data copy runs in an explicit InnoDB transaction. An interrupted
+    rename or an uncertain commit leaves the backups for manual recovery.
+    """
+    if existing:
+        non_transactional = db.execute_sql(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = DATABASE() AND table_name IN "
+            "('incident_responder', 'incident_stakeholder', 'incident_event') "
+            "AND engine <> 'InnoDB'"
+        ).fetchone()
+        if non_transactional or db.execute_sql("SELECT @@default_storage_engine").fetchone()[0] != "InnoDB":
+            raise RuntimeError("Collaboration migration requires InnoDB")
+        inbound = db.execute_sql(
+            "SELECT 1 FROM information_schema.key_column_usage "
+            "WHERE referenced_table_schema = DATABASE() "
+            "AND referenced_table_name IN ('incident_responder', 'incident_stakeholder') LIMIT 1"
+        ).fetchone()
+        if inbound:
+            raise RuntimeError("Unexpected foreign key referencing legacy collaboration tables")
+        db.execute_sql("RENAME TABLE " + ", ".join(
+            f"{table} TO {table}_pre_25" for table in existing
+        ))
+    try:
+        db.create_tables(models, safe=False)
+        _create_indexes(db)
+        # CREATE TABLE and CREATE INDEX ended the runner's transaction.
+        db.begin()
+        yield
+    except BaseException:
+        # Never issue more DDL after a failed rollback or an uncertain commit.
+        db.rollback()
+        db.drop_tables(models, safe=True)
+        if existing:
+            db.execute_sql("RENAME TABLE " + ", ".join(
+                f"{table}_pre_25 TO {table}" for table in existing
+            ))
+        raise
+    db.commit()
+    if existing:
+        db.execute_sql("DROP TABLE " + ", ".join(f"{table}_pre_25" for table in existing))
+
+
+@contextmanager
+def _migration_scope(db):
+    """Serialize MySQL schema inspection and replacement across runners."""
+    if not is_mysql(db):
+        with db.atomic():
+            yield
         return
-    if not isinstance(db, SqliteDatabase) and not is_postgres(db):
-        raise RuntimeError(
-            "2.5 collaboration migration requires SQLite or PostgreSQL; "
-            "no tables were changed"
-        )
-    with db.atomic():
-        columns = [_table_columns(db, model._meta.table_name)
-                   for model in (IncidentResponder, IncidentStakeholder)]
+
+    lock = "ir:collaboration:" + db.database[:47]
+    if db.execute_sql("SELECT GET_LOCK(%s, 0)", (lock,)).fetchone()[0] != 1:
+        raise RuntimeError("Another process is migrating incident collaboration")
+    try:
+        if {"incident_responder_pre_25", "incident_stakeholder_pre_25"}.intersection(db.get_tables()):
+            raise RuntimeError("Interrupted collaboration migration: inspect _pre_25 backups before retrying")
+        yield
+    finally:
+        db.execute_sql("SELECT RELEASE_LOCK(%s)", (lock,))
+
+
+def upgrade():
+    """Move legacy collaboration data after validating both ownership schemas."""
+    db = init_database()
+    if not isinstance(db, SqliteDatabase) and not is_postgres(db) and not is_mysql(db):
+        raise RuntimeError("Unsupported database for incident collaboration migration")
+
+    models = [IncidentResponder, IncidentStakeholder]
+    with _migration_scope(db):
+        columns = [_table_columns(db, model._meta.table_name) for model in models]
         if any({"incident_id", "group_id"} <= names for names in columns):
             raise RuntimeError("Mixed collaboration ownership: restore a backup")
         if all("incident_id" in names for names in columns):
@@ -160,6 +217,9 @@ def upgrade():
             raise RuntimeError(
                 "Unknown legacy collaboration schema; tables were not replaced"
             )
+
+        if any(names and "id" not in names for names in columns):
+            raise RuntimeError("Unknown legacy collaboration schema: missing id")
 
         groups = _mapping(db)
         report = {}
@@ -183,42 +243,51 @@ def upgrade():
             report[f"eligible_{key}"] = len(mapped)
         print("2.5 collaboration migration preflight: " + json.dumps(report, sort_keys=True))
 
-        db.drop_tables([IncidentResponder, IncidentStakeholder], safe=True)
-        db.create_tables([IncidentResponder, IncidentStakeholder], safe=False)
-        for model, key, rows in batches:
-            seen = {}
-            for row, values in rows:
-                identity = _duplicate_key(model, values)
-                existing = seen.get(identity) if identity is not None else None
-                if existing is not None:
-                    if model is IncidentStakeholder:
-                        incoming_active = values.get("active", True)
-                        for flag in NOTIFICATION_FLAGS:
-                            incoming = values.get(flag, True)
-                            if incoming_active and not existing.active:
-                                setattr(existing, flag, incoming)
-                            elif incoming_active or not existing.active:
-                                setattr(existing, flag, bool(incoming or getattr(existing, flag)))
-                        existing.active = existing.active or incoming_active
-                        existing.save()
-                    _merge_history(model, row, values, existing.id)
-                    report[f"merged_{key}"] += 1
-                else:
-                    created = model.create(**values)
-                    if identity is not None:
-                        seen[identity] = created
-                    report[f"migrated_{key}"] += 1
-            if is_postgres(db):
-                # Explicit legacy IDs do not advance PostgreSQL sequences.
-                table = model._meta.table_name
-                db.execute_sql(
-                    f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
-                    f'COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM "{table}"'
-                )
-        _create_indexes(db)
+        if is_mysql(db):
+            existing = [model._meta.table_name for model, names in zip(models, columns, strict=True) if names]
+            with _mysql_cutover(db, models, existing):
+                _copy_rows(db, batches, report)
+        else:
+            db.drop_tables(models, safe=True)
+            db.create_tables(models, safe=False)
+            _copy_rows(db, batches, report)
+            _create_indexes(db)
 
     print("2.5 collaboration migration reconciliation: " + json.dumps(report, sort_keys=True))
     return report
+
+
+def _copy_rows(db, batches, report):
+    for model, key, rows in batches:
+        seen = {}
+        for row, values in rows:
+            identity = _duplicate_key(model, values)
+            existing = seen.get(identity) if identity is not None else None
+            if existing is not None:
+                if model is IncidentStakeholder:
+                    incoming_active = values.get("active", True)
+                    for flag in NOTIFICATION_FLAGS:
+                        incoming = values.get(flag, True)
+                        if incoming_active and not existing.active:
+                            setattr(existing, flag, incoming)
+                        elif incoming_active or not existing.active:
+                            setattr(existing, flag, bool(incoming or getattr(existing, flag)))
+                    existing.active = existing.active or incoming_active
+                    existing.save()
+                _merge_history(model, row, values, existing.id)
+                report[f"merged_{key}"] += 1
+            else:
+                created = model.create(**values)
+                if identity is not None:
+                    seen[identity] = created
+                report[f"migrated_{key}"] += 1
+        if is_postgres(db):
+            # Explicit legacy IDs do not advance PostgreSQL sequences.
+            table = model._meta.table_name
+            db.execute_sql(
+                f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
+                f'COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM "{table}"'
+            )
 
 
 def downgrade():

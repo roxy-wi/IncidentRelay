@@ -14,7 +14,7 @@ from app.migrations.introspection import (
 )
 from app.modules.db import changes_repo
 from app.modules.db.migrator import get_migrator
-from app.modules.db.models import ServiceEvent
+from app.modules.db.models import ChangeEvent, ChangeJob, ServiceEvent
 
 
 def ensure_provenance_fk(db):
@@ -74,7 +74,7 @@ def upgrade():
         columns = (
             (
                 "change_event_id",
-                'INTEGER REFERENCES "change_event" ("id") ON DELETE RESTRICT',
+                "INTEGER" if is_mysql(db) else 'INTEGER REFERENCES "change_event" ("id") ON DELETE RESTRICT',
             ),
             (
                 "change_relation_type",
@@ -85,7 +85,7 @@ def upgrade():
         for column, definition in columns:
             if not column_exists(db, "service_event", column):
                 db.execute_sql(
-                    f'ALTER TABLE "service_event" ADD COLUMN "{column}" {definition}'
+                    f"ALTER TABLE service_event ADD COLUMN {column} {definition}"
                 )
                 added = True
         added = ensure_provenance_fk(db) or added
@@ -94,7 +94,15 @@ def upgrade():
             db, "service_event", "serviceevent_service_id_change_event_id_change_relation_type",
             "service_id", "change_event_id", "change_relation_type", unique=True,
         )
-        if added:
+        # MySQL commits DDL before the job and migration record. Recover a
+        # missing request on retry without requeueing an existing generation.
+        if added or (
+            is_mysql(db)
+            and (ChangeEvent.select().exists() or ServiceEvent.select().exists())
+            and not ChangeJob.select().where(
+                ChangeJob.job_type == "discover_graph", ChangeJob.entity_id == 1
+            ).exists()
+        ):
             changes_repo.request_job("discover_graph", 1)
 
 

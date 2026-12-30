@@ -24,29 +24,35 @@ def _index_state(db):
 
 @contextmanager
 def prepare_upgrade(db):
-    """Build outside the migration transaction so ingestion can continue."""
+    """Build concurrently unless the caller already owns a transaction."""
     if not is_postgres(db):
         yield
         return
 
     # PostgreSQL reports an in-progress concurrent build as invalid too.
     # Do not let a second migration process mistake it for a failed build.
+    # SQLite import creates the empty schema and copies rows in one transaction.
+    # PostgreSQL forbids concurrent DDL there and releases xact locks on rollback.
+    transactional = db.in_transaction()
+    lock = "pg_try_advisory_xact_lock" if transactional else "pg_try_advisory_lock"
+    concurrently = "" if transactional else "CONCURRENTLY "
     locked = db.execute_sql(
-        "SELECT pg_try_advisory_lock(hashtext(%s))", (INDEX,)
+        f"SELECT {lock}(hashtext(%s))", (INDEX,)
     ).fetchone()[0]
     if not locked:
         raise RuntimeError(f"Another process is building {INDEX}")
     try:
         state = _index_state(db)
         if state and not state[0]:
-            db.execute_sql(f"DROP INDEX CONCURRENTLY IF EXISTS {state[1]}")
+            db.execute_sql(f"DROP INDEX {concurrently}IF EXISTS {state[1]}")
         db.execute_sql(
-            f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {INDEX} "
+            f"CREATE INDEX {concurrently}IF NOT EXISTS {INDEX} "
             "ON alert (last_seen_at DESC, id DESC) INCLUDE (group_id, team_id)"
         )
         yield
     finally:
-        db.execute_sql("SELECT pg_advisory_unlock(hashtext(%s))", (INDEX,))
+        if not transactional:
+            db.execute_sql("SELECT pg_advisory_unlock(hashtext(%s))", (INDEX,))
 
 
 def upgrade():

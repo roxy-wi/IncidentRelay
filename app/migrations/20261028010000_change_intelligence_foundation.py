@@ -51,7 +51,19 @@ def _add_existing_table_fields(db):
     ):
         table = model._meta.table_name
         column = field.column_name
-        if not column_exists(db, table, column):
+        if column_exists(db, table, column):
+            continue
+        if is_mysql(db) and model is ApiToken:
+            # MySQL cannot apply a cross-column CHECK inline. Install the entire
+            # ownership constraint in the same atomic ALTER as the new column.
+            db.execute_sql(
+                "ALTER TABLE apitoken ADD COLUMN change_integration_id INT NULL, "
+                "ADD CONSTRAINT apitoken_change_integration_fk FOREIGN KEY (change_integration_id) "
+                "REFERENCES change_integration (id) ON DELETE RESTRICT, "
+                "ADD CONSTRAINT apitoken_change_owner CHECK (change_integration_id IS NULL "
+                "OR (user_id IS NULL AND group_id IS NULL AND team_id IS NULL))"
+            )
+        else:
             migrate(migrator.add_column(table, column, field))
 
     # Peewee deliberately omits DeferredForeignKey constraints from CREATE

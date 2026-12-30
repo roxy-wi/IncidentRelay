@@ -64,11 +64,11 @@
                 <div class="inbox-search">
                     <div class="table-search">
                         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                        <input id="alerts-search" class="input" type="search" aria-label="{{ _('alerts.filters.search') }}"
+                        <input id="alerts-search" disabled class="input" type="search" aria-label="{{ _('alerts.filters.search') }}"
                                aria-describedby="alerts-search-help alerts-search-error" spellcheck="false"
                                placeholder="{{ _('alerts.search.placeholder') }}" autocomplete="off">
                     </div>
-                    <button id="alerts-label-mode" type="button" class="btn btn-secondary" aria-pressed="false">
+                    <button id="alerts-label-mode" disabled type="button" class="btn btn-secondary" aria-pressed="false">
                         <i class="fa-solid fa-tags" aria-hidden="true"></i> {{ _('alerts.search.labels') }}
                     </button>
                     <button id="alerts-search-apply" type="button" class="btn btn-primary" hidden>
@@ -158,6 +158,11 @@
                     {{ _('common.cancel') }}
                 </button>
             </div>
+            <div id="alerts-suggestions" hidden>
+                <span id="alerts-suggestion-title"></span>
+                <div id="alerts-suggestion-list" role="listbox" aria-labelledby="alerts-suggestion-title"></div>
+            </div>
+            <span id="alerts-suggestion-status" class="sr-only" role="status" aria-atomic="true"></span>
             <div class="inbox-chips" hidden>
                 <div id="alerts-active-filters" class="table-active-filters"></div>
                 <button type="button" id="alerts-reset-filters">{{ _('alerts.inbox.reset') }}</button>

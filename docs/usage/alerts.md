@@ -91,8 +91,17 @@ Select **Labels**, type `alertgroup=NET_GOBGPD_GROUP AND priority=2` and press *
 or **Search**. To match either alert name, try `alertname=HighCPU OR alertname=HighMemory`.
 If you already pasted the expression into regular search, select **Labels** and press **Enter**.
 
+In **Labels** mode, start typing a key or type `key=` for values. Suggestions match
+the prefix exactly, including case. They show up to 20 examples from the latest 200
+alerts you can read for the selected team and services. You can always type other values.
+
+Tap a suggestion or select it with **↑** or **↓** and press **Enter**. Choosing a key
+adds `=`. Choosing a value adds quotes when needed. After a condition, type a space
+to see `AND` and `OR`. Press **Enter** without a highlighted suggestion or use **Search**
+to run the query. **Esc** closes the suggestions. With the list closed, **Esc** cancels edits.
+
 The applied filter appears below the search bar. Editing a draft leaves the current results
-in place during refresh. **Esc** discards your edits. If the expression is invalid, correct
+in place during refresh. If the expression is invalid, correct
 the indicated character or cancel. A successful search starts on the first page, keeps your
 other filters and sorting, and updates the link. **Reset** clears all inbox filters.
 
@@ -107,6 +116,28 @@ JSON strings, for example `rack=""` and `note="failover AND zone=eu"`.
 The limits are 300 characters, 20 conditions and five levels of parentheses.
 Syntax errors return HTTP 400 with a one-based character position after trimming
 outer whitespace. Omit `search_mode` to keep the original search behavior.
+
+### Search from an alert group
+
+Select a common label on **Summary**. For a child alert, open **Alerts** and expand
+**Labels** for that alert. You can do this with Viewer access.
+
+- **Search** opens the first page of matching groups with your other filters and sorting.
+  Confirm before replacing a text search. Apply or cancel unfinished edits first.
+- With a label search applied, **Add with AND** and **Add with OR** extend that search.
+  For example, adding `region=eu` with AND to `env=prod OR env=stage` produces
+  `(env=prod OR env=stage) AND region=eu`. Both conditions must match the same child.
+- **Copy condition** copies a single expression with quoting and escaping.
+  **Copy JSON** copies the entire set of common or child labels, including values
+  such as arrays and objects that cannot be searched as individual conditions.
+
+### Sharing searches and switching versions
+
+Links with `search_mode=labels` require IncidentRelay 2.7.2 or later. Update all API
+instances before serving the new interface. During a rollback, clear the label search
+before switching versions. If an older client restores the expression as plain text,
+open `/alerts` without the query string, clear the search field and reload. **Reset**
+also clears the other filters. A saved link still contains the original expression.
 
 ### Label suggestions API
 

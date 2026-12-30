@@ -7,8 +7,9 @@ description: Mapping, duplicate handling, reconciliation and recovery for the 2.
 
 Migration `20261025010000_incident_responders_stakeholders` changes the owner of
 responder requests and stakeholder subscriptions from AlertGroup to Incident.
-It supports SQLite and PostgreSQL. Other backends are rejected before replacing
-tables because this operation requires transactional DDL and partial indexes.
+SQLite and PostgreSQL support this migration. Starting with the migration
+shipped in 2.7.2, MySQL 8.4 with InnoDB can also transfer the legacy tables.
+This change applies when the migration is still pending.
 
 ## Transfer rules
 
@@ -66,10 +67,22 @@ tables because this operation requires transactional DDL and partial indexes.
 
 ## Failure and rollback
 
-Reading, conversion, replacement, history events and unique-index creation run
-in one database transaction. A failure restores the old tables and records.
-Correct the cause before retrying; do not manually mark a failed migration as
-applied. Logs contain counts rather than request text or recipient addresses.
+On SQLite and PostgreSQL, the schema changes, data transfer and merge events
+run in one transaction. A failure restores the original tables and records.
+
+MySQL commits schema changes separately. Keep writers stopped. The migration
+uses a named lock, renames the original tables with a `_pre_25` suffix, creates
+new tables and indexes, then writes assignments, subscriptions and merge events
+in one transaction. A failure during creation or copying triggers restoration
+of the original tables. The migration drops the renamed tables only after a
+successful commit. Foreign keys from other tables to the legacy tables block
+the transfer before renaming.
+
+If the process stops unexpectedly or the commit result is unknown, the next
+run stops when it detects either `_pre_25` table. Do not remove these tables or
+mark the migration applied. Keep writers stopped, preserve the interrupted
+database for inspection and restore the verified full backup before retrying.
+Logs contain counts rather than request text or recipient addresses.
 
 An already canonical schema can be checked again without moving rows or creating
 more history; missing uniqueness indexes are recreated. A partially converted,
