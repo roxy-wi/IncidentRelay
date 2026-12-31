@@ -165,6 +165,7 @@ def enforce_api_authentication():
     )
     if request.method == "POST" and (
         request.path == "/api/change-events" or gitlab_intake
+        or request.endpoint == "change_events_api.receive_argocd_event"
     ):
         if not machine or not valid_machine_token(machine, machine.change_integration):
             return jsonify({

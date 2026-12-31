@@ -87,6 +87,15 @@
                 <div id="ci-gitlab-mappings" class="form-stack"></div>
                 <div class="form-actions-inline"><button id="ci-gitlab-add" type="button" class="btn btn-secondary btn-small" title="{{ _('ci.gitlab_add') }}" aria-label="{{ _('ci.gitlab_add') }}">{{ _('ci.gitlab_add_short') }}</button></div>
               </fieldset>
+              <fieldset id="ci-argocd" class="form-stack" hidden>
+                <legend>{{ _('ci.argocd_title') }}</legend>
+                <p class="muted">{{ _('ci.argocd_hint') }}</p>
+                <div class="form-group"><label for="ci-argocd-url">{{ _('ci.gitlab_url') }}</label><input id="ci-argocd-url" class="input" readonly></div>
+                <a href="/static/examples/argocd-notifications.yaml" download>{{ _('ci.argocd_download') }}</a>
+                <p id="ci-argocd-status" class="muted" role="status"></p>
+                <div id="ci-argocd-mappings" class="form-stack"></div>
+                <div class="form-actions-inline"><button id="ci-argocd-add" type="button" class="btn btn-secondary btn-small" title="{{ _('ci.gitlab_add') }}" aria-label="{{ _('ci.gitlab_add') }}">{{ _('ci.gitlab_add_short') }}</button></div>
+              </fieldset>
               <div class="form-actions-inline">
                 <label id="ci-source-edit-status" class="checkbox-label" hidden><input id="ci-source-active" type="checkbox"><span>{{ _('ci.active') }}</span></label>
                 <button class="btn btn-primary btn-small" type="submit">{{ _('ci.add_source') }}</button>

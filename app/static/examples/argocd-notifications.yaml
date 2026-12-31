@@ -1,0 +1,77 @@
+# Merge data into the existing argocd-notifications-cm, preserving other entries.
+# Replace the example webhook URL with the source URL copied from IncidentRelay.
+# Set ir-change-token in argocd-notifications-secret, never in this ConfigMap.
+# Subscribe each Application with the annotation:
+# notifications.argoproj.io/subscribe.ir-sync.incidentrelay: ""
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+data:
+  service.webhook.incidentrelay: |
+    url: https://ir.example.org/api/change-events/argocd/12
+    headers:
+      - name: Authorization
+        value: Bearer $ir-change-token
+      - name: Content-Type
+        value: application/json
+  trigger.ir-sync: |
+    - when: app.status?.operationState.phase == 'Running'
+      oncePer: app.status.operationState.startedAt
+      send: [ir-sync]
+    - when: app.status?.operationState.phase in ['Succeeded', 'Failed', 'Error'] and app.status.operationState.finishedAt != nil
+      oncePer: app.status.operationState.startedAt
+      send: [ir-sync]
+  template.ir-sync: |
+    webhook:
+      incidentrelay:
+        method: POST
+        body: |
+          {
+            "namespace": "{{.app.metadata.namespace}}",
+            "application": "{{.app.metadata.name}}",
+            "uid": "{{.app.metadata.uid}}",
+            "phase": "{{.app.status.operationState.phase}}",
+            "started_at": "{{.app.status.operationState.startedAt}}"
+            {{if ne .app.status.operationState.phase "Running"}},
+            "finished_at": "{{.app.status.operationState.finishedAt}}"
+            {{with .app.status.operationState.syncResult}}{{with .revision}},
+            "revision": {{printf "%q" .}}{{end}}{{end}}{{end}}
+            {{with .context.argocdUrl}},
+            "application_url": "{{.}}/applications/{{$.app.metadata.namespace}}/{{$.app.metadata.name}}"{{end}}
+          }
+
+  # Optional health alerts. Configure a separate Webhook route and its token
+  # ir-health-token. Subscribe with this additional Application annotation:
+  # notifications.argoproj.io/subscribe.ir-health.incidentrelay-health: ""
+  # Omit the three entries below if you only track deployments.
+  service.webhook.incidentrelay-health: |
+    url: https://ir.example.org/api/integrations/webhook
+    headers:
+      - name: Authorization
+        value: Bearer $ir-health-token
+      - name: Content-Type
+        value: application/json
+  trigger.ir-health: |
+    - when: app.status?.health.status == 'Degraded'
+      send: [ir-health]
+    - when: app.status?.health.status == 'Healthy'
+      send: [ir-health]
+  template.ir-health: |
+    webhook:
+      incidentrelay-health:
+        method: POST
+        body: |
+          {
+            "status": "{{if eq .app.status.health.status "Healthy"}}resolved{{else}}firing{{end}}",
+            "fingerprint": "argocd:{{.app.metadata.uid}}",
+            "title": "Argo CD / {{.app.metadata.namespace}}/{{.app.metadata.name}}",
+            "message": "Application health is {{.app.status.health.status}}",
+            "severity": "critical",
+            "labels": {
+              "alertname": "ArgoCDDegraded",
+              "application": "{{.app.metadata.name}}",
+              "namespace": "{{.app.metadata.namespace}}"
+            }
+          }

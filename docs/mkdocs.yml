@@ -67,6 +67,7 @@ nav:
       - Rotation Overrides: usage/rotation-overrides.md
   - Integrations:
       - Overview: integrations/index.md
+      - Argo CD (Changes and alerts): integrations/argocd.md
       - GitLab deployments (Changes): integrations/gitlab-changes.md
       - Incoming alert sources:
           - Alertmanager: integrations/alertmanager.md

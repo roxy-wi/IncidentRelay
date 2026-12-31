@@ -12,10 +12,10 @@ let changeGrantEditing = null;
 let changeServiceRequest = 0;
 let changeGrantServicesReady = false;
 let changeCreationTeams = [];
-let changeGitlabRequest = 0;
-let changeGitlabReady = true;
-let changeGitlabServices = [];
-let changeGitlabRowId = 0;
+let changeMappingRequest = 0;
+let changeMappingReady = true;
+let changeMappingServices = [];
+let changeMappingRowId = 0;
 
 function clearChangeSecret() {
     $("#ci-secret").val("");
@@ -193,7 +193,7 @@ function changeIntegrationWrite(method, suffix, payload, onSuccess) {
         controls.prop("disabled", false);
         setAppModalSaving("#ci-modal", false);
         applyChangeSourceIdentityLock();
-        $("#ci-add-source button[type=submit], #ci-gitlab-add").prop("disabled", !changeGitlabReady);
+        $("#ci-add-source button[type=submit], #ci-gitlab-add, #ci-argocd-add").prop("disabled", !changeMappingReady);
         $("#ci-service, #ci-add-grant button[type=submit]").prop("disabled", !changeGrantServicesReady);
         return true;
     };
@@ -339,13 +339,13 @@ function resetChangeSourceForm() {
     $("#ci-add-source button[type=submit]").addClass("btn-small");
     $("#ci-source-cancel, #ci-source-edit-status, #ci-source-lock-hint").prop("hidden", true);
     $("#ci-source-name, #ci-owner").prop("disabled", false);
-    changeGitlabRequest += 1;
-    changeGitlabReady = true;
-    changeGitlabServices = [];
-    $("#ci-gitlab-mappings select").each(function () { this.tomselect?.destroy(); });
-    $("#ci-gitlab-mappings").empty();
-    $("#ci-gitlab").prop("hidden", true);
-    $("#ci-gitlab-status").text("");
+    changeMappingRequest += 1;
+    changeMappingReady = true;
+    changeMappingServices = [];
+    $("#ci-gitlab-mappings select, #ci-argocd-mappings select").each(function () { this.tomselect?.destroy(); });
+    $("#ci-gitlab-mappings, #ci-argocd-mappings").empty();
+    $("#ci-gitlab, #ci-argocd").prop("hidden", true);
+    $("#ci-gitlab-status, #ci-argocd-status").text("");
     $("#ci-ordering, #ci-add-source button[type=submit]").prop("disabled", false);
 }
 
@@ -354,9 +354,9 @@ function applyChangeSourceIdentityLock() {
     const locked = Boolean(source && !source.identity_editable);
     $("#ci-source-name, #ci-owner").prop("disabled", changeIntegrationBusy || locked);
     $("#ci-source-lock-hint").prop("hidden", !locked);
-    const gitlab = $("#ci-gitlab-mappings").children().length > 0;
-    if (gitlab) $("#ci-ordering").val("timestamp");
-    $("#ci-ordering").prop("disabled", changeIntegrationBusy || gitlab);
+    const mapped = $("#ci-gitlab-mappings, #ci-argocd-mappings").children().length > 0;
+    if (mapped) $("#ci-ordering").val("timestamp");
+    $("#ci-ordering").prop("disabled", changeIntegrationBusy || mapped);
 }
 
 function editChangeSource(source) {
@@ -367,7 +367,7 @@ function editChangeSource(source) {
         changeCatalogLabel(source.owner_team_name, source.owner_team_slug, "team", source.owner_team_id));
     $("#ci-ordering").val(source.ordering_mode);
     $("#ci-source-active").prop("checked", source.active);
-    loadChangeGitlabMappings(source);
+    loadChangeMappings(source);
     $("#ci-source-form-toggle").text(i18n.t("ci.edit_source"));
     $("#ci-add-source button[type=submit]").removeClass("btn-small").text(i18n.t("ci.save"));
     $("#ci-source-cancel, #ci-source-edit-status").prop("hidden", false);
@@ -377,56 +377,68 @@ function editChangeSource(source) {
     $(source.identity_editable ? "#ci-source-name" : "#ci-ordering").trigger("focus");
 }
 
-function loadChangeGitlabMappings(source) {
+function loadChangeMappings(source) {
     const version = changeEditorVersion;
-    const requestId = ++changeGitlabRequest;
-    changeGitlabReady = false;
-    $("#ci-gitlab").prop("hidden", false);
+    const requestId = ++changeMappingRequest;
+    changeMappingReady = false;
+    $("#ci-gitlab, #ci-argocd").prop("hidden", false);
+    $("#ci-argocd-url").val(new URL(source.argocd_webhook_path, window.location.origin).href);
     $("#ci-gitlab-url").val(new URL(source.gitlab_webhook_path, window.location.origin).href);
-    $("#ci-gitlab-status").text(i18n.t("ci.loading"));
-    $("#ci-add-source button[type=submit], #ci-gitlab-add").prop("disabled", true);
+    $("#ci-gitlab-status, #ci-argocd-status").text(i18n.t("ci.loading"));
+    $("#ci-add-source button[type=submit], #ci-gitlab-add, #ci-argocd-add").prop("disabled", true);
     function current() {
-        return changeEditorCurrent(version) && requestId === changeGitlabRequest && source.id === changeSourceEditingId;
+        return changeEditorCurrent(version) && requestId === changeMappingRequest && source.id === changeSourceEditingId;
     }
     apiGet("/api/admin/change-integrations/targets?integration_id=" + changeIntegration.id + "&source_id=" + source.id, function (data) {
         if (!current()) return;
-        changeGitlabServices = data.services.map(service => ({id: service.id,
+        changeMappingServices = data.services.map(service => ({id: service.id,
             label: changeCatalogLabel(service.name, service.slug) + " / "
                 + (data.teams.find(team => team.id === service.team_id)?.name || "#" + service.team_id)}));
-        (source.gitlab_mappings || []).forEach(addChangeGitlabMapping);
-        changeGitlabReady = true;
-        $("#ci-gitlab-status").text(i18n.t("ci.gitlab_permissions"));
-        $("#ci-add-source button[type=submit], #ci-gitlab-add").prop("disabled", changeIntegrationBusy);
+        for (const provider of ["gitlab", "argocd"]) {
+            (source[provider + "_mappings"] || []).forEach(mapping => addChangeMapping(provider, mapping));
+        }
+        changeMappingReady = true;
+        $("#ci-gitlab-status, #ci-argocd-status").text(i18n.t("ci.gitlab_permissions"));
+        $("#ci-add-source button[type=submit], #ci-gitlab-add, #ci-argocd-add").prop("disabled", changeIntegrationBusy);
     }, function (xhr) {
         if (!current()) return;
-        $("#ci-gitlab-status").text(i18n.t("ci.load_failed"));
+        $("#ci-gitlab-status, #ci-argocd-status").text(i18n.t("ci.load_failed"));
         showApiError(xhr);
     });
 }
 
-function addChangeGitlabMapping(mapping = {}) {
+function addChangeMapping(provider, mapping = {}) {
     const row = $("<div>", {class: "form-section form-stack"});
     const grid = $("<div>", {class: "form-grid-2"}).appendTo(row);
-    const prefix = "ci-gitlab-" + (++changeGitlabRowId);
-    function field(parent, key, control) {
+    const prefix = "ci-" + provider + "-" + (++changeMappingRowId);
+    function field(parent, key, labelKey, control) {
         const id = prefix + "-" + key;
         control.attr("id", id);
         $("<div>", {class: "form-group"}).append(
-            $("<label>", {for: id}).text(i18n.t("ci.gitlab_" + key)), control
+            $("<label>", {for: id}).text(i18n.t(labelKey)), control
         ).appendTo(parent);
     }
-    field(grid, "project", $("<input>", {class: "input ci-gitlab-project", type: "number", min: 1, max: Number.MAX_SAFE_INTEGER, required: true}).val(mapping.project_id || ""));
-    field(grid, "environment", $("<input>", {class: "input ci-gitlab-environment", maxlength: 255, required: true, placeholder: "production"}).val(mapping.environment || ""));
-    const services = $("<select>", {class: "ci-gitlab-services", multiple: true, required: true,
+    if (provider === "argocd") {
+        field(grid, "namespace", "ci.argocd_namespace", $("<input>", {class: "input ci-argocd-namespace", maxlength: 63,
+            required: true, placeholder: "argocd"}).val(mapping.namespace || ""));
+        field(grid, "application", "ci.argocd_application", $("<input>", {class: "input ci-argocd-application", maxlength: 253,
+            required: true, placeholder: "payments"}).val(mapping.application || ""));
+    } else {
+        field(grid, "project", "ci.gitlab_project", $("<input>", {class: "input ci-gitlab-project", type: "number", min: 1,
+            max: Number.MAX_SAFE_INTEGER, required: true}).val(mapping.project_id || ""));
+    }
+    field(grid, "environment", "ci.gitlab_environment", $("<input>", {class: "input ci-" + provider + "-environment",
+        maxlength: 255, required: true, placeholder: "production"}).val(mapping.environment || ""));
+    const services = $("<select>", {class: "ci-" + provider + "-services", multiple: true, required: true,
         "data-table-multi-select": "", "data-placeholder": i18n.t("ci.gitlab_services")});
-    changeGitlabServices.forEach(service => services.append(changeOption(service.id, service.label)));
+    changeMappingServices.forEach(service => services.append(changeOption(service.id, service.label)));
     (mapping.service_ids || []).forEach(id => {
-        if (!changeGitlabServices.some(service => service.id === id)) {
+        if (!changeMappingServices.some(service => service.id === id)) {
             services.append(changeOption(id, changeCatalogLabel(null, null, "service", id)));
         }
     });
     services.val((mapping.service_ids || []).map(String));
-    field(row, "services", services);
+    field(row, "services", "ci.gitlab_services", services);
     $("<div>", {class: "form-actions-inline"}).append(makeIconButton({
         icon: "fas fa-trash", label: i18n.t("ci.gitlab_remove"), className: "btn-danger",
         onClick: function () {
@@ -435,7 +447,7 @@ function addChangeGitlabMapping(mapping = {}) {
             applyChangeSourceIdentityLock();
         }
     })).appendTo(row);
-    $("#ci-gitlab-mappings").append(row);
+    $("#ci-" + provider + "-mappings").append(row);
     initTableMultiSelects(row[0]);
     applyChangeSourceIdentityLock();
 }
@@ -492,8 +504,8 @@ $(document).on("click", "#ci-modal [data-ci-panel]", function () { showChangePan
 $(document).on("change", "#ci-team", () => loadChangeGrantServices());
 $(document).on("change", "#ci-new-group", loadChangeCreationTeams);
 $(document).on("click", "#ci-source-cancel", resetChangeSourceForm);
-$(document).on("click", "#ci-gitlab-add", function () {
-    if (changeGitlabReady && !changeIntegrationBusy) addChangeGitlabMapping();
+$(document).on("click", "#ci-gitlab-add, #ci-argocd-add", function () {
+    if (changeMappingReady && !changeIntegrationBusy) addChangeMapping(this.id === "ci-argocd-add" ? "argocd" : "gitlab");
 });
 $(document).on("click", "#ci-grant-cancel", function () { resetChangeGrantForm(); loadChangeGrantServices(); });
 $(document).on("click", "#ci-clear-secret", clearChangeSecret);
@@ -513,7 +525,7 @@ $(document).on("submit", "#ci-edit", function (event) {
 });
 $(document).on("submit", "#ci-add-source", function (event) {
     event.preventDefault();
-    if (!changeGitlabReady) return;
+    if (!changeMappingReady) return;
     const payload = {ordering_mode: $("#ci-ordering").val()};
     const source = changeIntegration.sources.find(item => item.id === changeSourceEditingId);
     if (!source || source.identity_editable) {
@@ -522,6 +534,12 @@ $(document).on("submit", "#ci-add-source", function (event) {
     }
     if (source) {
         payload.active = $("#ci-source-active").is(":checked");
+        payload.argocd_mappings = $("#ci-argocd-mappings").children().map(function () {
+            return {namespace: $(this).find(".ci-argocd-namespace").val(),
+                application: $(this).find(".ci-argocd-application").val(),
+                environment: $(this).find(".ci-argocd-environment").val(),
+                service_ids: ($(this).find("select.ci-argocd-services").val() || []).map(Number)};
+        }).get();
         payload.gitlab_mappings = $("#ci-gitlab-mappings").children().map(function () {
             return {project_id: Number($(this).find(".ci-gitlab-project").val()),
                 environment: $(this).find(".ci-gitlab-environment").val(),

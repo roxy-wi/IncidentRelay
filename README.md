@@ -131,6 +131,10 @@ Read more: [Event Orchestration](docs/usage/event-orchestration.md) and [Explain
 
 ## Supported integrations
 
+### Deployment tracking
+
+[Argo CD Notifications](docs/integrations/argocd.md) and [GitLab deployment hooks](docs/integrations/gitlab-changes.md) feed Change Intelligence. Argo CD can also open and resolve application health alerts.
+
 ### Incoming alert sources
 
 | Source | Endpoint | Documentation |

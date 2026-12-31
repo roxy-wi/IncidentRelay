@@ -123,10 +123,27 @@ async function main() {
         await page.evaluate(id => document.querySelector("select.ci-gitlab-services").tomselect.setValue([String(id)]), fixture.serviceId);
         assert.equal(await page.locator("#ci-ordering").isDisabled(), true);
         assert.equal(await page.locator("#ci-gitlab-url").inputValue(), fixture.baseUrl + "/api/change-events/gitlab/" + sourceId);
+        const download = page.locator("#ci-argocd a[download]");
+        const template = await context.request.get(await download.getAttribute("href"));
+        assert.equal(template.status(), 200);
+        assert.match(await template.text(), /service.webhook.incidentrelay:/);
+        await page.locator("#ci-argocd-add").click();
+        await page.locator(".ci-argocd-namespace").fill("argocd");
+        await page.locator(".ci-argocd-application").fill("payments");
+        await page.locator(".ci-argocd-environment").fill("prod");
+        await page.locator("select.ci-argocd-services").evaluate(
+            (el, id) => el.tomselect.setValue([String(id)]), fixture.serviceId
+        );
+        assert.equal(await page.locator("#ci-argocd-url").inputValue(), fixture.baseUrl + "/api/change-events/argocd/" + sourceId);
         const mapped = await submit("#ci-add-source", "/sources/" + sourceId, "PATCH");
+        assert.deepEqual(mapped.sources[0].argocd_mappings, [{
+            namespace: "argocd", application: "payments", environment: "prod", service_ids: [fixture.serviceId]
+        }]);
         assert.deepEqual(mapped.sources[0].gitlab_mappings, [{project_id: 42, environment: "production", service_ids: [fixture.serviceId]}]);
         await action(page.locator('#ci-sources tr[data-source-id="' + sourceId + '"]'), "Edit source");
         await page.locator(".ci-gitlab-project").waitFor();
+        assert.equal(await page.locator(".ci-argocd-application").inputValue(), "payments");
+        assert.deepEqual(await page.locator("select.ci-argocd-services").evaluate(el => el.tomselect.items), [String(fixture.serviceId)]);
         assert.equal(await page.locator(".ci-gitlab-environment").inputValue(), "production");
         assert.deepEqual(await page.locator("select.ci-gitlab-services").evaluate(el => el.tomselect.items), [String(fixture.serviceId)]);
         await page.screenshot({path: path.join(fixture.screenshotDir, "gitlab-mapping-desktop.png"), fullPage: true});
@@ -136,6 +153,9 @@ async function main() {
         await page.screenshot({path: path.join(fixture.screenshotDir, "gitlab-mapping-mobile.png"), fullPage: true});
         await page.setViewportSize({width: 1440, height: 1080});
         await page.locator("#ci-gitlab-mappings").getByRole("button", {name: "Remove mapping"}).click();
+        assert.equal(await page.locator("#ci-ordering").isDisabled(), true);
+        await page.locator("#ci-argocd-mappings").getByRole("button", {name: "Remove mapping"}).click();
+        assert.equal(await page.locator("#ci-ordering").isDisabled(), false);
         await submit("#ci-add-source", "/sources/" + sourceId, "PATCH");
         await page.locator('[data-ci-panel="grants"]').click();
         const grantCells = page.locator("#ci-grants tr[data-grant-id] td");

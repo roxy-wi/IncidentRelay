@@ -154,13 +154,15 @@ def create_source(integration_id, payload, *, actor_id):
         ):
             raise ChangeConflict("Source namespace is already reserved")
         mappings = [row.model_dump() for row in payload.gitlab_mappings]
-        validate_gitlab_mappings(integration, payload.ordering_mode, mappings)
+        argo = [row.model_dump() for row in payload.argocd_mappings]
+        validate_deployment_mappings(integration, payload.ordering_mode, mappings + argo)
         source = ChangeSource.create(
             integration=integration,
             owner_team=payload.owner_team_id,
             source=payload.source,
             ordering_mode=payload.ordering_mode,
             gitlab_mappings=mappings,
+            argocd_mappings=argo,
         )
         advance_revision(integration)
         audit(actor_id, "source_created", source, integration.id)
@@ -205,16 +207,21 @@ def update_source(integration_id, source_id, payload, *, actor_id):
             "active": source.active,
             "ordering_mode": source.ordering_mode,
             "gitlab_mappings": source.gitlab_mappings,
+            "argocd_mappings": source.argocd_mappings,
         }
         mappings = values.get("gitlab_mappings", source.gitlab_mappings)
         ordering = values.get("ordering_mode", source.ordering_mode)
+        argo = values.get("argocd_mappings", source.argocd_mappings)
         if "gitlab_mappings" in values or "ordering_mode" in values:
-            validate_gitlab_mappings(integration, ordering, mappings)
+            validate_deployment_mappings(integration, ordering, mappings)
+        if "argocd_mappings" in values or "ordering_mode" in values:
+            validate_deployment_mappings(integration, ordering, argo)
         source.source = source_name
         source.owner_team = owner_team_id
         source.active = values.get("active", source.active)
         source.ordering_mode = ordering
         source.gitlab_mappings = mappings
+        source.argocd_mappings = argo
         source.updated_at = utc_now()
         source.save()
         advance_revision(integration)
@@ -228,10 +235,10 @@ def update_source(integration_id, source_id, payload, *, actor_id):
         return source
 
 
-def validate_gitlab_mappings(integration, ordering_mode, mappings):
+def validate_deployment_mappings(integration, ordering_mode, mappings):
     """Configuration never grants authority; intake also checks current grants."""
     if mappings and ordering_mode != "timestamp":
-        raise ChangeConflict("GitLab webhooks require timestamp ordering")
+        raise ChangeConflict("Deployment webhooks require timestamp ordering")
     service_ids = {sid for row in mappings for sid in row["service_ids"]}
     services = list(Service.select().where(Service.id.in_(service_ids)))
     if len(services) != len(service_ids):

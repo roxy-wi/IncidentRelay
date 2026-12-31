@@ -104,6 +104,8 @@ def source_data(source, grants, teams, services, *, identity_editable):
         "source": source.source,
         "active": source.active,
         "ordering_mode": source.ordering_mode,
+        "argocd_mappings": source.argocd_mappings,
+        "argocd_webhook_path": url_for("change_events_api.receive_argocd_event", source_id=source.id),
         "gitlab_mappings": source.gitlab_mappings,
         "gitlab_webhook_path": url_for("change_events_api.receive_gitlab_event", source_id=source.id),
         "identity_editable": identity_editable,

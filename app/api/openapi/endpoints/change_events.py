@@ -1,6 +1,7 @@
 """Experimental intake contract; this does not enable production ingestion."""
 
 from app.api.openapi.common import json_body, path_param, response
+from app.api.schemas.argocd_changes import ArgoCDSync
 from app.api.schemas.change_events import ChangeEventInput
 from app.api.schemas.gitlab_changes import GitLabDeployment
 
@@ -108,6 +109,7 @@ def components():
             "correlation_status": {"type": "string", "enum": ["queued", "not_enabled"]},
         },
     }
+    schemas["ArgoCDSync"] = _openapi_schema(ArgoCDSync.model_json_schema())
     native = GitLabDeployment.model_json_schema()
     schemas.update({
         f"ChangeEvent{name}": _openapi_schema(schema)
@@ -174,6 +176,27 @@ def paths():
                     ),
                 },
             }
+        }
+    }
+    result["/api/change-events/argocd/{source_id}"] = {
+        "post": {
+            "tags": ["Change Events"],
+            "summary": "Receive an Argo CD Notifications sync phase",
+            "security": [{"bearerAuth": []}],
+            "parameters": [path_param("source_id", "Configured Change source ID")],
+            "description": (
+                "Use a Change integration credential. Match namespace and application exactly "
+                "against argocd_mappings. Requires timestamp ordering and changed grants. "
+                "Use the Application UID and operation started_at for each sync. Send finished_at "
+                "only for terminal phases. Running starts a deployment, Succeeded completes it, "
+                "Failed and Error mark it failed. Use ISO 8601 timestamps with timezone. "
+                "A changed payload for the same operation phase returns 409."
+            ),
+            "requestBody": json_body("Argo CD sync", {"$ref": "#/components/schemas/ArgoCDSync"}),
+            "responses": {
+                **result["/api/change-events"]["post"]["responses"],
+                "200": response("Exact redelivery or ignored unmatched application"),
+            },
         }
     }
     result["/api/change-events/gitlab/{source_id}"] = {

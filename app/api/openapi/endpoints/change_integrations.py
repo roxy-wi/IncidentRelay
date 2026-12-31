@@ -1,5 +1,6 @@
 """JWT and personal API-token administration of Change integrations."""
 
+from app.api.schemas.change_integrations import ArgoCDMapping
 from app.api.openapi.common import json_body, path_param, response
 
 BASE = "/api/admin/change-integrations"
@@ -7,6 +8,11 @@ ID = {"type": "integer", "minimum": 1}
 NAME = {"type": "string", "minLength": 1, "maxLength": 255}
 ACTIVE = {"type": "boolean"}
 ORDER = {"type": "string", "enum": ["timestamp", "sequence"]}
+ARGOCD_MAPPINGS = {
+    "type": "array", "maxItems": 100,
+    "description": "Exact Application namespace/name routing. Requires timestamp ordering.",
+    "items": ArgoCDMapping.model_json_schema(),
+}
 GITLAB_MAPPINGS = {
     "type": "array", "maxItems": 100,
     "description": "Exact project/environment routing; [] disables new native events. Requires timestamp ordering and current changed grants on target Services.",
@@ -122,6 +128,7 @@ def paths():
                     "source": NAME,
                     "ordering_mode": ORDER,
                     "gitlab_mappings": GITLAB_MAPPINGS,
+                    "argocd_mappings": ARGOCD_MAPPINGS,
                 },
                 required=["expected_revision", "owner_team_id", "source"],
                 created=True,
@@ -135,6 +142,7 @@ def paths():
                     "active": ACTIVE,
                     "ordering_mode": ORDER,
                     "gitlab_mappings": GITLAB_MAPPINGS,
+                    "argocd_mappings": ARGOCD_MAPPINGS,
                     "source": NAME,
                     "owner_team_id": ID,
                 },

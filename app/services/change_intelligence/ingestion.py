@@ -7,7 +7,7 @@ import time
 from contextlib import contextmanager
 from datetime import timedelta
 
-from peewee import OperationalError, SqliteDatabase
+from peewee import OperationalError, PostgresqlDatabase, SqliteDatabase
 
 from app.db import database_proxy as db
 from app.modules.common import utc_now
@@ -92,7 +92,7 @@ def _retry_intake(operation):
 def _intake_transaction(raw_token):
     """Serialize routing and authority edits with all writes and their retries."""
     with incident_core_repo.write_transaction():
-        if not isinstance(db.obj, SqliteDatabase):
+        if isinstance(db.obj, PostgresqlDatabase):
             db.execute_sql("SET LOCAL lock_timeout = '2s'")
             db.execute_sql("SET LOCAL statement_timeout = '5s'")
         token = find_machine_token(raw_token)
@@ -133,6 +133,41 @@ def ingest_gitlab_event(payload, raw_token, source_id):
         payload.status_changed_at.isoformat(),
     ])
 
+    def route(source):
+        return next((
+            row for row in source.gitlab_mappings
+            if row["project_id"] == payload.project.id and row["environment"] == payload.environment
+        ), None)
+
+    return _ingest_deployment(
+        raw_token, source_id, event_id, digest, route,
+        lambda source, row: payload.change_event(source, row["service_ids"], event_id),
+    )
+
+
+def ingest_argocd_event(payload, raw_token, source_id):
+    """Distinguish repeated syncs of one revision and redeliveries of one phase."""
+    content = payload.model_dump(mode="json", exclude_none=True)
+    digest = _content_digest({"argocd_sync": content})
+    change_id = "argocd:" + _content_digest([
+        payload.namespace, payload.application, payload.uid, payload.started_at.isoformat(),
+    ])
+    event_id = "argocd:" + _content_digest([change_id, payload.phase])
+
+    def route(source):
+        return next((
+            row for row in source.argocd_mappings
+            if row["namespace"] == payload.namespace and row["application"] == payload.application
+        ), None)
+
+    return _ingest_deployment(
+        raw_token, source_id, event_id, digest, route,
+        lambda source, row: payload.change_event(source, row, change_id, event_id),
+    )
+
+
+def _ingest_deployment(raw_token, source_id, event_id, digest, route, translate):
+    """Check prior delivery under lock before applying current service mappings."""
     def accept():
         with _intake_transaction(raw_token) as token:
             configured = ChangeSource.get_or_none(
@@ -148,16 +183,12 @@ def ingest_gitlab_event(payload, raw_token, source_id):
                 existing = _existing_event(source, event_id, digest)
                 if existing:
                     return existing
-                mapping = next((
-                    row for row in source.gitlab_mappings
-                    if row["project_id"] == payload.project.id
-                    and row["environment"] == payload.environment
-                ), None)
+                mapping = route(source)
                 if mapping is None:
                     return {"status": "ignored", "reason": "no_matching_mapping"}, False
                 if source.ordering_mode != "timestamp":
-                    raise InvalidChangeInput("GitLab webhooks require timestamp ordering")
-                event = payload.change_event(source, mapping["service_ids"], event_id)
+                    raise InvalidChangeInput("Deployment webhooks require timestamp ordering")
+                event = translate(source, mapping)
                 return _ingest_once(event, event.submitted_content(), digest, raw_token)
 
     return _retry_intake(accept)

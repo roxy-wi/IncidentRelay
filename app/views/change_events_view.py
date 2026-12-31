@@ -5,6 +5,7 @@ import json
 from flask import Blueprint, current_app, jsonify, request
 from pydantic import ValidationError
 
+from app.api.schemas.argocd_changes import ArgoCDSync
 from app.api.schemas.change_events import MAX_BODY_BYTES, ChangeEventInput
 from app.api.schemas.gitlab_changes import GitLabDeployment
 from app.services.change_intelligence.authorization import ChangeAccessDenied
@@ -12,6 +13,7 @@ from app.services.change_intelligence.ingestion import (
     ChangeEventConflict,
     ChangeIntakeBusy,
     ChangeRateLimited,
+    ingest_argocd_event,
     ingest_event,
     ingest_gitlab_event,
 )
@@ -46,6 +48,15 @@ def no_store(response):
 def receive_change_event():
     """Accept one bounded event only after global machine authentication."""
     return receive_event(ChangeEventInput, lambda payload: ingest_event(payload, get_bearer_token()))
+
+
+@change_events_bp.post("/argocd/<int:source_id>")
+def receive_argocd_event(source_id):
+    """Accept a sync phase from Argo CD Notifications."""
+    return receive_event(
+        ArgoCDSync,
+        lambda payload: ingest_argocd_event(payload, get_bearer_token(), source_id),
+    )
 
 
 @change_events_bp.post("/gitlab/<int:source_id>")

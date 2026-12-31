@@ -5,7 +5,7 @@ description: Incoming alert sources and outgoing notification channels
 
 # Integrations
 
-For deployment tracking, use [GitLab deployments → Change Intelligence](gitlab-changes.md).
+Track deployments with [Argo CD Notifications](argocd.md) or [GitLab deployments](gitlab-changes.md).
 This integration records Changes and their related Services; it does not create incoming alerts.
 
 IncidentRelay has two different integration layers. Keep them separate when configuring or troubleshooting the system.

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StrictBool, model_validator
 
+from app.api.schemas.argocd_changes import Application, Namespace
 from app.api.schemas.base import ApiModel
 from app.api.schemas.gitlab_changes import GitLabProjectId
 
@@ -53,13 +54,26 @@ class GitLabMapping(ApiModel):
     service_ids: list[PositiveId] = Field(min_length=1, max_length=100)
 
 
+class ArgoCDMapping(ApiModel):
+    """Map a namespaced Application to an environment and changed Services."""
+
+    namespace: Namespace
+    application: Application
+    environment: Name
+    service_ids: list[PositiveId] = Field(min_length=1, max_length=100)
+
+
 class SourceInput(RevisionInput):
     """Bound routing configuration and reject ambiguous project/environment pairs."""
 
+    argocd_mappings: list[ArgoCDMapping] = Field(default_factory=list, max_length=100)
     gitlab_mappings: list[GitLabMapping] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
-    def unique_gitlab_routes(self):
+    def unique_routes(self):
+        applications = [(row.namespace, row.application) for row in self.argocd_mappings]
+        if len(applications) != len(set(applications)):
+            raise ValueError("Duplicate Argo CD application mapping")
         identities = [(row.project_id, row.environment) for row in self.gitlab_mappings]
         if len(identities) != len(set(identities)):
             raise ValueError("Duplicate GitLab project/environment mapping")

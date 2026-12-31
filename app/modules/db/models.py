@@ -4139,6 +4139,7 @@ class ChangeSource(BaseModel):
         default="timestamp",
         constraints=[Check("ordering_mode IN ('timestamp', 'sequence')")],
     )
+    argocd_mappings = JSONTextField(default=list, constraints=[SQL("DEFAULT ('[]')")])
     gitlab_mappings = JSONTextField(default=list, constraints=[SQL("DEFAULT ('[]')")])
     created_at = DateTimeField(default=utc_now)
     updated_at = DateTimeField(default=utc_now)
