@@ -1032,18 +1032,7 @@ def replace_rotation_layer_restrictions(layer_id):
     if error:
         return error
 
-    restrictions = rotations_repo.replace_rotation_layer_restrictions(
-        layer.id,
-        [item.model_dump() for item in payload.restrictions],
-    )
-
-    write_audit(
-        "rotation.layer.restrictions.replace",
-        object_type="rotation",
-        object_id=layer.rotation.id,
-        team_id=layer.rotation.team.id,
-        data=payload.model_dump(),
-    )
+    restrictions = rotation_management.replace_layer_restrictions(layer, payload)
 
     return jsonify([
         serialize_rotation_layer_restriction(item)

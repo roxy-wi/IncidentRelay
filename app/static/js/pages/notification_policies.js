@@ -27,6 +27,7 @@ const NOTIFICATION_POLICY_SEVERITY_OPTIONS = [
 
 const NOTIFICATION_POLICY_SOURCE_OPTIONS = [
     "alertmanager",
+    "vmalert",
     "aws_sns",
     "azure_monitor",
     "google_cloud_monitoring",

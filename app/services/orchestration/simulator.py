@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from app.api.schemas.integrations import GenericWebhookSchema
+from app.api.schemas.vmalert import VMAlertBatch
 from app.modules.common import parse_datetime, utc_now
 from app.modules.db import orchestrations_repo
 from app.modules.db.catalog_pagination import catalog_page
@@ -191,6 +192,8 @@ def normalize_simulation_payload(
         raise OrchestrationSimulationInputError(
             "Unsupported simulation source: " + (source or "missing")
         )
+    if source == "vmalert" and isinstance(payload, list):
+        payload = {"alerts": payload}
     if not isinstance(payload, Mapping):
         raise OrchestrationSimulationInputError("Simulation payload must be an object")
     _ensure_payload_size(payload, label="Simulation payload")
@@ -205,6 +208,9 @@ def normalize_simulation_payload(
         payload = _prepare_alertmanager_payload(payload)
 
     try:
+        if source == "vmalert":
+            batch = VMAlertBatch.model_validate(payload.get("alerts", [payload]))
+            payload = batch.normalization_payload()
         if source == "webhook" and is_slack_webhook(payload):
             payload = GenericWebhookSchema.model_validate(payload).normalization_payload()
         events = normalize_for_source(

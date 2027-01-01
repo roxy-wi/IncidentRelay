@@ -23,6 +23,7 @@ The route’s `source` determines the incoming alert format. Authentication depe
 | Source              | Endpoint                                   | Documentation                                             |
 |---------------------|--------------------------------------------|-----------------------------------------------------------|
 | Alertmanager | `POST /api/integrations/alertmanager` | [Alertmanager](alertmanager.md) |
+| VictoriaMetrics vmalert | `POST /api/integrations/vmalert/api/v2/alerts` | [vmalert](vmalert.md) |
 | AWS SNS / CloudWatch | `POST /api/integrations/aws-sns/{route_id}` | [AWS SNS / CloudWatch](aws-sns-cloudwatch.md) |
 | Grafana | `POST /api/integrations/grafana` | [Grafana](grafana.md) |
 | OpenSearch Alerting | `POST /api/integrations/opensearch` | [OpenSearch](opensearch.md) |

@@ -23,6 +23,8 @@ framework or event bus.
 | Open, refresh and close episodes; request eligible discovery | `app.services.alerts.episodes` |
 | Close alert groups when resources are deleted | `app.services.alerts.resource_deletion` |
 | Delete heartbeats and routes with their runtime state | `app.services.heartbeat_management`, `app.services.route_management` |
+| Create, restore or edit routes and manage their channels | `app.services.route_management` |
+| Replace rotation layer restrictions | `app.services.rotation_management` |
 | Validate, publish and roll back orchestration versions | `app.services.orchestration.publication` |
 
 These Python entry points replace the corresponding internal repository

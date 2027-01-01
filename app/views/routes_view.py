@@ -12,7 +12,6 @@ from app.modules.db import (
 )
 from app.services.integrations.auth import create_raw_token, hash_token
 from app.services.audit import write_audit
-from app.db import database_proxy as db
 from app.services.rbac import (
     current_user,
     get_allowed_team_ids,
@@ -72,119 +71,6 @@ def route_name_conflict_response(name):
             ],
         }
     ), 409
-
-
-def mask_route_integration_config(config):
-    """Mask provider-specific secrets before audit/API output."""
-    config = dict(config or {})
-
-    sentry = dict(config.get("sentry") or {})
-    if sentry.get("webhook_secret"):
-        sentry["webhook_secret"] = "***"
-
-    if sentry:
-        config["sentry"] = sentry
-
-    return config
-
-
-def clean_route_config_string(value):
-    """Normalize optional route integration config string values."""
-    if value is None:
-        return None
-
-    value = str(value).strip()
-
-    if not value:
-        return None
-
-    return value
-
-
-def clean_sentry_base_url(value):
-    """Normalize optional Sentry base URL."""
-    value = clean_route_config_string(value)
-
-    if not value:
-        return None
-
-    return value.rstrip("/")
-
-
-def build_route_integration_config(payload, current_route=None):
-    """Build provider-specific route integration config."""
-    incoming = payload.integration_config or {}
-
-    if payload.source == "sentry":
-        incoming_sentry = dict(
-            incoming.get("sentry") or {}
-        )
-
-        current_config = (
-            current_route.integration_config or {}
-            if current_route else {}
-        )
-        current_sentry = dict(
-            current_config.get("sentry") or {}
-        )
-
-        new_secret = str(
-            incoming_sentry.get("webhook_secret") or ""
-        ).strip()
-        current_secret = current_sentry.get(
-            "webhook_secret"
-        )
-
-        secret = new_secret or current_secret
-
-        base_url = clean_sentry_base_url(
-            incoming_sentry.get("base_url")
-        )
-
-        organization_slug = clean_route_config_string(
-            incoming_sentry.get("organization_slug")
-        )
-
-        sentry_config = {}
-
-        if secret:
-            sentry_config["webhook_secret"] = secret
-
-        if base_url:
-            sentry_config["base_url"] = base_url
-
-        if organization_slug:
-            sentry_config["organization_slug"] = organization_slug
-
-        return {
-            "sentry": sentry_config,
-        }
-
-    if payload.source == "cloud_ru":
-        incoming_cloud_ru = dict(incoming.get("cloud_ru") or {})
-        topic_urn = str(incoming_cloud_ru.get("topic_urn") or "").strip()
-        return {
-            "cloud_ru": {
-                "topic_urn": topic_urn,
-            },
-        }
-
-    if payload.source == "aws_sns":
-        incoming_aws_sns = dict(
-            incoming.get("aws_sns") or {}
-        )
-
-        topic_arn = str(
-            incoming_aws_sns.get("topic_arn") or ""
-        ).strip()
-
-        return {
-            "aws_sns": {
-                "topic_arn": topic_arn,
-            },
-        }
-
-    return {}
 
 
 def validate_route_service(team_id, service_id):
@@ -402,80 +288,20 @@ def create_route():
         return matcher_preset_error
 
     raw_token = create_raw_token()
-    integration_config = build_route_integration_config(payload)
-    existing_route = routes_repo.get_route_by_team_and_name(payload.team_id, payload.name)
-
-    if existing_route and not existing_route.deleted:
-        return route_name_conflict_response(payload.name)
-
     try:
-        if existing_route:
-            route = routes_repo.restore_route(
-                existing_route.id,
-                team_id=payload.team_id,
-                name=payload.name,
-                source=payload.source,
-                rotation_id=payload.rotation_id,
-                escalation_policy_id=payload.escalation_policy_id,
-                matcher_preset_id=matcher_preset.id if matcher_preset else None,
-                matchers=payload.matchers,
-                group_by=payload.group_by,
-                enabled=payload.enabled,
-                intake_token_prefix=raw_token[:12],
-                intake_token_hash=hash_token(raw_token),
-                service_id=payload.service_id,
-                integration_config=integration_config,
-                notification_channel_mode=payload.notification_channel_mode,
-            )
-
-            routes_repo.replace_route_channels(route.id, payload.channel_ids)
-
-            audit_action = "route.restore"
-        else:
-            route = routes_repo.create_route(
-                team_id=payload.team_id,
-                name=payload.name,
-                source=payload.source,
-                rotation_id=payload.rotation_id,
-                escalation_policy_id=payload.escalation_policy_id,
-                matcher_preset_id=matcher_preset.id if matcher_preset else None,
-                matchers=payload.matchers,
-                group_by=payload.group_by,
-                enabled=payload.enabled,
-                intake_token_prefix=raw_token[:12],
-                intake_token_hash=hash_token(raw_token),
-                service_id=payload.service_id,
-                integration_config=integration_config,
-                notification_channel_mode=payload.notification_channel_mode,
-            )
-
-            routes_repo.replace_route_channels(
-                route.id,
-                payload.channel_ids,
-            )
-
-            audit_action = "route.create"
+        route, restored = route_management.create_or_restore_route(
+            payload, matcher_preset, raw_token,
+        )
+    except route_management.RouteNameConflict:
+        return route_name_conflict_response(payload.name)
     except IntegrityError as exc:
-        conflicting_route = routes_repo.get_route_by_team_and_name(payload.team_id, payload.name)
-
-        if conflicting_route:
+        # A concurrent creator can win the unique key before our insert.
+        conflict = routes_repo.get_route_by_team_and_name(payload.team_id, payload.name)
+        if conflict and not conflict.deleted:
             return route_name_conflict_response(payload.name)
-
         return handle_integrity_error(exc)
 
-    audit_data = payload.model_dump()
-    audit_data["integration_config"] = mask_route_integration_config(integration_config)
-    audit_data["intake_token"] = "***"
-
-    write_audit(
-        audit_action,
-        object_type="route",
-        object_id=route.id,
-        team_id=route.team.id,
-        data=audit_data,
-    )
-
-    trigger = "route_restored" if audit_action == "route.restore" else "route_created"
+    trigger = "route_restored" if restored else "route_created"
 
     reconcile_route_services(
         route.id,
@@ -501,7 +327,6 @@ def update_route(route_id):
 
     current_route = routes_repo.get_route(route_id)
     error = require_route_resource_write(current_route.team_id)
-    old_service_id = current_route.service_id
 
     if error:
         return error
@@ -534,53 +359,12 @@ def update_route(route_id):
     if matcher_preset_error:
         return matcher_preset_error
 
-    integration_config = build_route_integration_config(
-        payload,
-        current_route=current_route,
-    )
-
-    conflicting_route = (
-        routes_repo.get_route_by_team_and_name(
-            payload.team_id,
-            payload.name,
-            exclude_route_id=route_id,
-        )
-    )
-
-    if conflicting_route:
+    try:
+        route, old_service_id = route_management.update_route(route_id, payload, matcher_preset)
+    except route_management.RouteNameConflict:
         return route_name_conflict_response(payload.name)
-
-    route = routes_repo.update_route(
-        route_id,
-        {
-            "team": payload.team_id,
-            "name": payload.name,
-            "source": payload.source,
-            "rotation": payload.rotation_id,
-            "escalation_policy": payload.escalation_policy_id,
-            "matcher_preset": matcher_preset.id if matcher_preset else None,
-            "matchers": payload.matchers,
-            "group_by": payload.group_by,
-            "enabled": payload.enabled,
-            "service": payload.service_id,
-            "integration_config": integration_config,
-            "notification_channel_mode": payload.notification_channel_mode,
-        },
-    )
-
-    routes_repo.replace_route_channels(route.id, payload.channel_ids)
-    route = routes_repo.get_route(route_id)
-
-    audit_data = payload.model_dump()
-    audit_data["integration_config"] = mask_route_integration_config(integration_config)
-
-    write_audit(
-        "route.update",
-        object_type="route",
-        object_id=route.id,
-        team_id=route.team.id,
-        data=audit_data,
-    )
+    except IntegrityError as exc:
+        return handle_integrity_error(exc)
 
     reconcile_route_services(
         route.id,
@@ -746,16 +530,7 @@ def replace_route_channels(route_id):
     if channel_error:
         return channel_error
 
-    routes_repo.replace_route_channels(route_id, payload.channel_ids)
-    route = routes_repo.get_route(route_id)
-
-    write_audit(
-        "route.channels.replace",
-        object_type="route",
-        object_id=route_id,
-        team_id=route.team.id,
-        data=payload.model_dump(),
-    )
+    route = route_management.replace_channels(route_id, payload)
 
     return jsonify(serialize_route(route, current_user=current_user()))
 
@@ -776,16 +551,7 @@ def add_route_channel(route_id, channel_id):
     if channel_error:
         return channel_error
 
-    link = routes_repo.link_route_channel(route_id, channel_id)
-
-    write_audit(
-        "route.channel.add",
-        object_type="route",
-        object_id=route_id,
-        team_id=link.route.team.id,
-        data={"channel_id": channel_id},
-    )
-
+    link = route_management.add_channel(route_id, channel_id)
     return jsonify({"id": link.id}), 201
 
 
@@ -801,12 +567,5 @@ def delete_route_channel(route_id, channel_id):
     if error:
         return error
 
-    with db.atomic():
-        removed = routes_repo.unlink_route_channel(route_id, channel_id)
-        if removed:
-            write_audit(
-                "route.channel.remove", object_type="route", object_id=route_id,
-                team_id=route_before.team_id,
-                data={"source": "api", "channel_id": channel_id},
-            )
+    route_management.remove_channel(route_id, channel_id)
     return jsonify({"status": "deleted"})

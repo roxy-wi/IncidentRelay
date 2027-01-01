@@ -26,6 +26,7 @@ from app.services.integrations.normalizers.nagios import normalize_nagios
 from app.services.integrations.normalizers.rmon import normalize_rmon
 from app.services.integrations.normalizers.sentry import normalize_sentry
 from app.services.integrations.normalizers.uptime_kuma import normalize_uptime_kuma
+from app.services.integrations.normalizers.vmalert import normalize_vmalert
 from app.services.integrations.normalizers.webhook import normalize_webhook, normalize_yandex_monium
 from app.services.integrations.normalizers.zabbix import normalize_zabbix
 
@@ -89,6 +90,7 @@ _NORMALIZERS: Dict[str, Normalizer] = {
     "rmon": _payload_only(normalize_rmon),
     "sentry": _normalize_sentry,
     "uptime_kuma": _payload_only(normalize_uptime_kuma),
+    "vmalert": _payload_only(normalize_vmalert),
     "webhook": _payload_only(normalize_webhook),
     "yandex_monium": _payload_only(normalize_yandex_monium),
     "zabbix": _payload_only(normalize_zabbix),

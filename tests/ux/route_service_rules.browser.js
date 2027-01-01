@@ -17,6 +17,21 @@ async function main() {
         const page = await context.newPage();
         page.setDefaultTimeout(10000);
         await page.goto("/routes?team=" + fixture.teamId);
+        await page.locator("#open-route-create-modal").click();
+        await page.locator("#route-name").fill("VictoriaMetrics direct");
+        await page.locator("#route-source").selectOption("vmalert");
+        assert.ok(await page.locator("#route-vmalert-help").isVisible());
+        assert.deepEqual(JSON.parse(await page.locator("#route-group-by").inputValue()),
+            ["alertgroup", "alertname", "instance"]);
+        await page.locator("#save-route").click();
+        await page.locator("#route-intake-url").waitFor();
+        const base = fixture.baseUrl + "/api/integrations/vmalert";
+        assert.equal(await page.locator("#route-intake-url").inputValue(), base);
+        const flags = await page.locator("#route-intake-curl").inputValue();
+        assert.ok(flags.includes("-notifier.url=" + base));
+        assert.ok(flags.includes("-notifier.bearerTokenFile="));
+        assert.ok(!flags.includes(await page.locator("#route-intake-token").inputValue()));
+        await page.locator("#close-route-token-modal").click();
         await page.locator("#routes-table tr").filter({hasText: fixture.routeName}).getByRole("button", {name: "Actions"}).click();
         await page.getByRole("menuitem", {name: "Service rules"}).click();
         const matchAll = page.getByRole("checkbox", {name: "Match all"});

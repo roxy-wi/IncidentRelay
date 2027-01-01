@@ -1,6 +1,7 @@
 from peewee import IntegrityError, prefetch
 
 from app.db import database_proxy
+from app.modules.db.transactions import lock_row, write_transaction
 from app.modules.db.models import (
     Alert,
     AlertGroup,
@@ -842,24 +843,23 @@ def list_rotation_layer_restrictions(layer_id):
 
 
 def replace_rotation_layer_restrictions(layer_id, restrictions):
-    """Replace all restrictions for a layer."""
-
-    RotationLayerRestriction.delete().where(
-        RotationLayerRestriction.layer == layer_id
-    ).execute()
-
-    result = []
-    for item in restrictions:
-        result.append(
+    """Serialize replacements on the layer, including an initially empty set."""
+    with write_transaction():
+        layer = lock_row(RotationLayer.select().where(
+            RotationLayer.id == layer_id, RotationLayer.deleted == False,
+        ))
+        if layer is None:
+            raise RotationLayer.DoesNotExist
+        RotationLayerRestriction.delete().where(RotationLayerRestriction.layer == layer_id).execute()
+        return [
             RotationLayerRestriction.create(
                 layer=layer_id,
                 weekday=item.get("weekday"),
                 start_time=item["start_time"],
                 end_time=item["end_time"],
             )
-        )
-
-    return result
+            for item in restrictions
+        ]
 
 
 def set_rotation_enabled(rotation_id: int, enabled: bool):

@@ -194,6 +194,25 @@ def create_rotation(payload):
         return rotation
 
 
+def replace_layer_restrictions(layer, payload):
+    """Lock the owner before the layer and commit the schedule and audit together."""
+    with write_transaction():
+        recheck_team_write(layer.rotation.team_id)
+        rotation = lock_row(Rotation.select().where(
+            Rotation.id == layer.rotation_id, Rotation.deleted == False,
+        ))
+        if rotation is None:
+            raise Rotation.DoesNotExist
+        _require_team(rotation.team_id, "write")
+        data = payload.model_dump()
+        restrictions = rotations_repo.replace_rotation_layer_restrictions(layer.id, data["restrictions"])
+        write_audit(
+            "rotation.layer.restrictions.replace",
+            object_type="rotation", object_id=rotation.id, team_id=rotation.team_id, data=data,
+        )
+        return restrictions
+
+
 def update_rotation(rotation_id, payload):
     """Keep the current duty on legacy edits and resolve team moves in the destination."""
     with write_transaction():

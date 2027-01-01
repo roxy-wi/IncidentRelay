@@ -187,6 +187,7 @@
               <label for="route-source">{{ _("routes.form.source") }}</label>
               <select id="route-source" class="input">
                   <option value="alertmanager">Alertmanager</option>
+                  <option value="vmalert">VictoriaMetrics (vmalert)</option>
                   <option value="aws_sns">AWS SNS / CloudWatch</option>
                   <option value="grafana">Grafana</option>
                   <option value="opensearch">OpenSearch Alerting</option>
@@ -235,6 +236,9 @@
               </div>
               <div id="route-yandex-monium-help" class="help-text is-hidden">
                 {{ _("routes.form.yandex_monium_help") }}
+              </div>
+              <div id="route-vmalert-help" class="help-text is-hidden">
+                {{ _("routes.form.vmalert_help") }}
               </div>
               <div id="route-uptime-kuma-help" class="help-text is-hidden">
                 {{ _("routes.form.uptime_kuma_help") }}

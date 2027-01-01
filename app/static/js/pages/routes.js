@@ -320,6 +320,7 @@ function fillRouteSourceFilter(routes) {
     const selected = filter.val();
     const sources = {
         alertmanager: true,
+        vmalert: true,
         aws_sns: true,
         azure_monitor: true,
         google_cloud_monitoring: true,
@@ -993,9 +994,9 @@ function renderRouteDetails(route, options) {
 
     fullWidthDetails.append(
         routeDetailsItem(
-            route.source === "aws_sns"
-                ? i18n.t("routes.details.sns_webhook")
-                : i18n.t("routes.details.webhook"),
+            route.source === "vmalert" ? "-notifier.url" : i18n.t(
+                route.source === "aws_sns" ? "routes.details.sns_webhook" : "routes.details.webhook"
+            ),
             getRouteIntakeUrl(route)
         )
     );
@@ -1179,6 +1180,7 @@ function updateRouteSourceUi() {
         !isNagios
     );
     $("#route-yandex-monium-help").toggleClass("is-hidden", source !== "yandex_monium");
+    $("#route-vmalert-help").toggleClass("is-hidden", source !== "vmalert");
     $("#route-uptime-kuma-help").toggleClass(
         "is-hidden",
         !isUptimeKuma
@@ -1215,6 +1217,8 @@ function updateRouteSourceUi() {
             $("#route-group-by").val(
                 '["project_slug","issue_id"]'
             );
+        } else if (source === "vmalert") {
+            $("#route-group-by").val('["alertgroup","alertname","instance"]');
         } else if (source === "grafana") {
             $("#route-group-by").val(
                 '["alertname","grafana_folder","instance"]'
@@ -1641,6 +1645,11 @@ function getRouteIntakePath(route) {
         );
     }
 
+    if (source === "vmalert") {
+        // vmalert appends /api/v2/alerts to the notifier URL.
+        return "/api/integrations/vmalert";
+    }
+
     if (source === "alertmanager") {
         return "/api/integrations/alertmanager";
     }
@@ -1706,6 +1715,13 @@ function getAzureMonitorWebhookUrl(route, token) {
 function buildRouteIntakeCurl(route, token) {
     const url = getRouteIntakeUrl(route);
     const source = String(route.source || "").toLowerCase();
+
+    if (source === "vmalert") {
+        return [
+            "-notifier.url=" + url,
+            "-notifier.bearerTokenFile=/etc/vmalert/incidentrelay.token"
+        ].join("\n");
+    }
 
     if (source === "sentry") {
         return [
@@ -1894,6 +1910,9 @@ function showRouteIntakeDetails(route) {
     } else if (source === "yandex_monium") {
         subtitleKey = "routes.intake.yandex_monium_subtitle";
         helpKey = "routes.form.yandex_monium_help";
+    } else if (source === "vmalert") {
+        subtitleKey = "routes.intake.vmalert_subtitle";
+        helpKey = "routes.intake.vmalert_help";
     } else if (isUptimeKuma) {
         subtitleKey = "routes.intake.uptime_kuma_subtitle";
         helpKey = "routes.intake.uptime_kuma_help";
@@ -1911,6 +1930,10 @@ function showRouteIntakeDetails(route) {
             : url
     );
     $("#route-intake-token").val(token);
+    const vm = source === "vmalert";
+    $('label[for="route-intake-url"]').text(vm ? "-notifier.url" : i18n.t("routes.intake.webhook_url"));
+    $('label[for="route-intake-curl"]').text(i18n.t(vm ? "routes.intake.vmalert_flags" : "routes.intake.example_curl"));
+    $("#copy-route-intake-curl").text(i18n.t(vm ? "routes.intake.vmalert_copy" : "routes.intake.copy_curl"));
     $("#route-intake-curl").val(buildRouteIntakeCurl(route, token));
 
     $("#route-intake-token-group").toggleClass("is-hidden", isSentry || isHeartbeat || isCloudRu);

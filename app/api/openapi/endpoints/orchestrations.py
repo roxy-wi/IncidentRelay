@@ -421,7 +421,7 @@ SIMULATION_SCHEMA = {
         "when payload is used. normalized_event requires source, dedup_key and title. "
         "The latest_payload wrapper copied from alert details is accepted. "
         "Alertmanager payload accepts a webhook with an alerts array or a single "
-        "raw alert copied from the alert details."
+        "raw alert copied from the alert details. vmalert accepts its API v2 array or a single alert."
     ),
 }
 

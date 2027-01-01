@@ -15,7 +15,7 @@ It is designed for SRE, DevOps, platform, infrastructure and operations teams th
 ### Alert intake, routing and orchestration
 
 - route-based intake tokens and source-specific webhook endpoints;
-- native integrations for Alertmanager, AWS SNS / CloudWatch, Azure Monitor, Cloud.ru Cloud Eye / SMN, Datadog, Google Cloud Monitoring, Grafana, LibreNMS, Nagios, New Relic, RMON, Sentry, Uptime Kuma and Zabbix;
+- native integrations for Alertmanager, VictoriaMetrics vmalert, AWS SNS / CloudWatch, Azure Monitor, Cloud.ru Cloud Eye / SMN, Datadog, Google Cloud Monitoring, Grafana, LibreNMS, Nagios, New Relic, RMON, Sentry, Uptime Kuma and Zabbix;
 - generic webhook intake with PagerDuty Events API v2-compatible trigger, acknowledge and resolve events;
 - Global and Service Event Orchestration;
 - orchestration Builder and JSON editor, validation, simulation, shadow mode, replay, immutable published versions and rollback;
@@ -140,6 +140,7 @@ Read more: [Event Orchestration](docs/usage/event-orchestration.md) and [Explain
 | Source | Endpoint | Documentation |
 |---|---|---|
 | Alertmanager | `POST /api/integrations/alertmanager` | [Alertmanager](docs/integrations/alertmanager.md) |
+| VictoriaMetrics vmalert | `POST /api/integrations/vmalert/api/v2/alerts` | [vmalert](docs/integrations/vmalert.md) |
 | AWS SNS / CloudWatch | `POST /api/integrations/aws-sns/<route_id>` | [AWS SNS / CloudWatch](docs/integrations/aws-sns-cloudwatch.md) |
 | Google Cloud Monitoring | `POST /api/integrations/google-cloud-monitoring` | [Google Cloud Monitoring](docs/integrations/google-cloud-monitoring.md) |
 | Yandex Monium (Cloud Functions) | `POST /api/integrations/yandex-monium` | [Yandex Monium](docs/integrations/yandex-monium.md) |

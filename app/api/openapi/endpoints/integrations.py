@@ -880,7 +880,7 @@ def tags():
         {
             "name": "integrations",
             "description": (
-                "Incoming alert endpoints for Alertmanager, Grafana, RMON, "
+                "Incoming alert endpoints for Alertmanager, vmalert, Grafana, RMON, "
                 "Amazon SNS and CloudWatch, Zabbix, LibreNMS, Uptime Kuma, "
                 "generic webhooks and Sentry. Alertmanager, Grafana, RMON, "
                 "Zabbix, LibreNMS, Uptime Kuma and generic webhooks use route "
@@ -2634,6 +2634,40 @@ def paths():
 
 
     return {
+        "/api/integrations/vmalert/api/v2/alerts": {
+            "post": {
+                "tags": ["integrations"],
+                "summary": "Receive VictoriaMetrics vmalert notifications",
+                "description": (
+                    "Configure -notifier.url with the base /api/integrations/vmalert. "
+                    "vmalert appends /api/v2/alerts. Use a vmalert route Bearer token. "
+                    "Each labels object needs alertname. Original labels identify the alert. "
+                    "A missing or future endsAt means firing. An elapsed endsAt means resolved."
+                ),
+                "operationId": "receiveVMAlertAlerts",
+                "security": [{"bearerAuth": []}],
+                "requestBody": json_body("Alertmanager API v2 array from vmalert.", {
+                    "type": "array", "minItems": 1, "maxItems": 1000,
+                    "items": {
+                        "type": "object", "required": ["labels"],
+                        "properties": {
+                            "labels": {
+                                "type": "object", "required": ["alertname"],
+                                "properties": {"alertname": {"type": "string", "minLength": 1}},
+                                "additionalProperties": {"type": "string"},
+                            },
+                            "annotations": {"type": "object", "additionalProperties": {"type": "string"}},
+                            "startsAt": {"type": "string", "format": "date-time", "nullable": True},
+                            "endsAt": {"type": "string", "format": "date-time", "nullable": True},
+                            "generatorURL": {"type": "string", "nullable": True},
+                        },
+                    },
+                    "example": [{"labels": {"alertname": "HighCPU", "instance": "api:9100"},
+                                 "annotations": {"summary": "High CPU usage"}}],
+                }),
+                "responses": incoming_alert_responses("vmalert notifications accepted."),
+            }
+        },
         "/api/integrations/alertmanager": {
             "post": {
                 "tags": ["integrations"],

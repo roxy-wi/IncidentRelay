@@ -27,6 +27,7 @@ def test_registry_contains_all_supported_integration_normalizers():
         "rmon",
         "sentry",
         "uptime_kuma",
+        "vmalert",
         "webhook",
         "yandex_monium",
         "zabbix",

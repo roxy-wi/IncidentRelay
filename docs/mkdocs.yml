@@ -71,6 +71,7 @@ nav:
       - GitLab deployments (Changes): integrations/gitlab-changes.md
       - Incoming alert sources:
           - Alertmanager: integrations/alertmanager.md
+          - VictoriaMetrics vmalert: integrations/vmalert.md
           - New Relic: integrations/new-relic.md
           - OpenSearch Alerting: integrations/opensearch.md
           - Kibana Alerting: integrations/kibana.md

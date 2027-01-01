@@ -24,6 +24,7 @@ from app.api.schemas.integrations import (
     YandexMoniumWebhookSchema,
     ZabbixWebhookSchema,
 )
+from app.api.schemas.vmalert import VMAlertBatch
 from app.services.serializers.alerts import serialize_alert_processing_result
 from app.settings import Config
 from app.modules.db import channels_repo, users_repo, alerts_repo, routes_repo
@@ -66,6 +67,20 @@ from app.modules.common import utc_now
 from app.services.rbac import can_respond_team
 
 integrations_bp = Blueprint("integrations_api", __name__)
+
+
+@integrations_bp.post("/vmalert/api/v2/alerts")
+@require_alert_token()
+def vmalert_webhook():
+    """Accept the API v2 array posted directly by vmalert's notifier."""
+    route = getattr(request, "current_intake_route", None)
+    if route and route.source != "vmalert":
+        return make_error_response("route_source_mismatch", "Route source must be vmalert.", 400)
+    batch, error = validate_body(VMAlertBatch)
+    if error:
+        return error
+    payload = batch.normalization_payload()
+    return process_incoming_alerts(normalize_for_source("vmalert", payload))
 
 
 @integrations_bp.route("/alertmanager", methods=["POST"])

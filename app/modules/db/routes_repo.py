@@ -1,4 +1,5 @@
 
+from app.modules.db.transactions import lock_row, write_transaction
 from app.modules.db.models import (
     AlertRoute,
     AlertRouteChannel,
@@ -67,11 +68,20 @@ def get_route(route_id, include_deleted=False):
     return query.get()
 
 
+def lock_route(route_id):
+    """Serialize channel writers even when the route has no links yet."""
+    route = lock_row(AlertRoute.select().where(AlertRoute.id == route_id, AlertRoute.deleted == False))
+    if route is None:
+        raise AlertRoute.DoesNotExist
+    return route
+
+
 def get_route_by_team_and_name(
     team_id,
     name,
     *,
     exclude_route_id=None,
+    lock=False,
     include_deleted=True,
 ):
     """
@@ -95,7 +105,7 @@ def get_route_by_team_and_name(
             AlertRoute.deleted == False
         )
 
-    return query.first()
+    return lock_row(query) if lock else query.first()
 
 
 def get_route_by_intake_hash(token_hash):
@@ -309,12 +319,11 @@ def list_route_channels(route_id):
 
 
 def replace_route_channels(route_id, channel_ids):
-    """
-    Replace all channel links for a route.
-    """
-
-    AlertRouteChannel.delete().where(AlertRouteChannel.route == route_id).execute()
-    return [link_route_channel(route_id, channel_id) for channel_id in channel_ids]
+    """Replace the complete set atomically, including for direct repository callers."""
+    with write_transaction():
+        lock_route(route_id)
+        AlertRouteChannel.delete().where(AlertRouteChannel.route == route_id).execute()
+        return [link_route_channel(route_id, channel_id) for channel_id in channel_ids]
 
 
 def link_route_channel(route_id, channel_id):
